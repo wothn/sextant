@@ -2,13 +2,27 @@ package com.sextant.app
 
 import com.sextant.app.data.AgentDraft
 import com.sextant.app.data.AgentMessage
+import com.sextant.app.data.AgentTraceEntry
 import com.sextant.app.ui.screens.agentDraftsByMessage
+import com.sextant.app.ui.screens.agentStreamPreview
 import com.sextant.app.ui.screens.agentVisibleMessages
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class AgentChatTimelineTest {
+  @Test fun retryKeepsVisibleTextWhileTheNewStreamCatchesUp() {
+    val old = AgentTraceEntry("old", "run", "model", "DeepSeek", status = "cancelled", text = "已经生成的第一段")
+    val retry = AgentTraceEntry("retry", "run", "model", "DeepSeek")
+    assertEquals(old.text, agentStreamPreview(listOf(old, retry), running = true))
+    assertEquals(old.text, agentStreamPreview(listOf(old, retry.copy(text = "已经生成")), running = true))
+    assertEquals(old.text, agentStreamPreview(listOf(old, retry.copy(text = "重")), running = true))
+    assertEquals("全新的回复\n", agentStreamPreview(listOf(old, retry.copy(text = "全新的回复\n")), running = true))
+    assertEquals("已经生成的第一段和后续", agentStreamPreview(
+      listOf(old, retry.copy(text = "已经生成的第一段和后续")), running = true))
+    assertEquals("重试完成", agentStreamPreview(listOf(old, retry.copy(status = "completed", text = "重试完成")), running = true))
+  }
+
   private fun draft(id: String, run: String, status: String = "pending") =
     AgentDraft(id, run, "update", "transaction-$id", status = status)
 

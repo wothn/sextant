@@ -36,7 +36,7 @@ class AgentCoordinator(
     scope.launch {
       try {
         val saved = store.load()
-        if (saved.running) store.update { it.copy(status = "interrupted", activity = "上次任务中断，可继续分析；待确认草稿尚未入账。",
+        if (saved.running) store.update { it.copy(status = "interrupted", activity = "上次任务中断；待确认草稿尚未入账。",
           trace = it.trace.map { entry -> if (entry.status == "running") entry.copy(status = "interrupted") else entry }) }
         mutableReady.value = true
         initialized.complete(Unit)
@@ -68,6 +68,19 @@ class AgentCoordinator(
 
   fun send(text: String, imageIds: List<String> = emptyList(), attachments: List<AgentDocument> = emptyList(),
     onAccepted: () -> Unit = {}) = command {
+    submit(text, imageIds, attachments, onAccepted = onAccepted)
+  }
+
+  fun editLastMessage(conversationId: String?, messageId: String, text: String, onAccepted: () -> Unit = {}) = command {
+    val saved = store.load()
+    require(store.activeId.value == conversationId && !saved.running) { "对话已切换或正在回复" }
+    val last = saved.messages.lastOrNull { it.role == "user" }
+    require(last != null && last.id == messageId) { "只能编辑最近一条消息" }
+    submit(text, last.images, last.documents, replaced = last, onAccepted = onAccepted)
+  }
+
+  private suspend fun submit(text: String, imageIds: List<String>, attachments: List<AgentDocument>,
+    replaced: AgentMessage? = null, onAccepted: () -> Unit) {
     require(mutableReady.value) { "对话正在加载" }
     require((text.isNotBlank() || imageIds.isNotEmpty() || attachments.isNotEmpty()) && text.length <= 6000) {
       "请填写消息或选择附件，文字最多6000字"
@@ -86,22 +99,24 @@ class AgentCoordinator(
     val attempt = UUID.randomUUID().toString()
     store.update {
       require(!it.running) { "请等待当前任务结束，或先停止任务" }
-      it.copy(messages = it.messages + AgentMessage(UUID.randomUUID().toString(), "user", text.trim(), id,
-        images = imageIds.toList(), documents = attachments.map { document -> document.copy(upload = null) }),
+      val message = AgentMessage(replaced?.id ?: UUID.randomUUID().toString(), "user", text.trim(), id,
+        images = imageIds.toList(), documents = if (replaced == null) attachments.map { document -> document.copy(upload = null) } else attachments)
+      val previousRun = replaced?.runId
+      val messages = if (replaced == null) it.messages + message else it.messages.mapNotNull { existing ->
+        when {
+          existing.id == replaced.id -> message
+          previousRun != null && existing.runId == previousRun && existing.role == "assistant" -> null
+          else -> existing
+        }
+      }
+      it.copy(messages = messages,
+        transcript = if (previousRun == null) it.transcript else it.transcript.filterNot { turn -> turn.runId == previousRun },
+        trace = if (previousRun == null) it.trace else it.trace.filterNot { entry -> entry.runId == previousRun },
         drafts = it.drafts.map { draft -> if (draft.awaitingInput) draft.copy(status = "superseded") else draft },
         runId = id, attemptId = attempt, status = "running", activity = "准备连接 DeepSeek…", error = null)
     }
     withContext(Dispatchers.Main) { onAccepted() }
     start(id, attempt)
-  }
-
-  fun retry() = command {
-    val saved = store.load()
-    require(!saved.running && saved.runId != null) { "没有可重试的任务" }
-    require(saved.status in setOf("failed", "interrupted", "cancelled")) { "这次任务已经完成" }
-    val attempt = UUID.randomUUID().toString()
-    store.update { it.copy(status = "running", attemptId = attempt, activity = "正在恢复分析…", error = null) }
-    start(saved.runId, attempt)
   }
 
   private suspend fun start(id: String, attempt: String) {
@@ -179,7 +194,7 @@ class AgentCoordinator(
     } catch (document: AgentDocumentException) {
       fail("failed", requireNotNull(document.message), id, attemptId)
     } catch (timeout: TimeoutCancellationException) {
-      withContext(NonCancellable) { fail("failed", "任务超过15分钟，已停止。可继续分析，账本未自动修改。", id, attemptId) }
+      withContext(NonCancellable) { fail("failed", "任务超过15分钟，已停止。账本未自动修改。", id, attemptId) }
     } catch (cancelled: CancellationException) {
       withContext(NonCancellable) { fail("cancelled", "任务已停止。已确认的记账不会撤销。", id, attemptId) }
       throw cancelled

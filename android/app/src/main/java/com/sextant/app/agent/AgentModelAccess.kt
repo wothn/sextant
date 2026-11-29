@@ -7,10 +7,33 @@ import ai.koog.prompt.executor.clients.deepseek.DeepSeekModels
 import ai.koog.prompt.executor.llms.MultiLLMPromptExecutor
 import ai.koog.prompt.executor.model.PromptExecutor
 import ai.koog.prompt.message.Message
+import ai.koog.prompt.params.LLMParams
+import com.sextant.app.data.AgentReasoning
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
 import java.io.Closeable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+
+internal fun deepSeekChatParams(reasoning: AgentReasoning): LLMParams {
+  val effort = when (reasoning) {
+    AgentReasoning.LOW -> "low"
+    AgentReasoning.HIGH -> "high"
+    AgentReasoning.MAX -> "max"
+    AgentReasoning.DEFAULT, AgentReasoning.DISABLED -> null
+  }
+  return LLMParams(
+    maxTokens = 4096,
+    additionalProperties = buildMap {
+      if (reasoning != AgentReasoning.DEFAULT) {
+        put("thinking", buildJsonObject { put("type", if (effort == null) "disabled" else "enabled") })
+      }
+      effort?.let { put("reasoning_effort", JsonPrimitive(it)) }
+    },
+  )
+}
 
 /** 模型能力与客户端生命周期集中在供应商适配层。 */
 internal interface AgentModelConnection : Closeable {
@@ -20,8 +43,12 @@ internal interface AgentModelConnection : Closeable {
   fun completeResponse(message: Message.Assistant): Message.Assistant = message
 }
 
-internal class AgentModelAccess(apiKey: String, private val http: HttpClient = HttpClient(OkHttp)) : AgentModelConnection {
-  private val extensions = DeepSeekChatExtensions()
+internal class AgentModelAccess(
+  apiKey: String,
+  private val http: HttpClient = HttpClient(OkHttp),
+  logWebTools: Boolean = false,
+) : AgentModelConnection {
+  private val extensions = DeepSeekChatExtensions(logWebTools)
   private val factory = KtorKoogHttpClient.Factory(http)
   val client = DeepSeekLLMClient(apiKey = apiKey, httpClientFactory = object : KoogHttpClient.Factory {
     override fun create(

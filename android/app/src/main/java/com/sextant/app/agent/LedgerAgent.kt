@@ -1,6 +1,7 @@
 package com.sextant.app.agent
 
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import ai.koog.agents.core.agent.AIAgent
 import ai.koog.agents.core.agent.config.AIAgentConfig
 import ai.koog.agents.features.eventHandler.feature.handleEvents
@@ -8,7 +9,6 @@ import ai.koog.http.client.KoogHttpClientException
 import ai.koog.prompt.dsl.prompt
 import ai.koog.prompt.message.Message
 import ai.koog.prompt.message.RequestMetaInfo
-import ai.koog.prompt.params.LLMParams
 import ai.koog.prompt.streaming.StreamFrame
 import com.sextant.app.data.*
 import java.util.UUID
@@ -21,7 +21,9 @@ internal class LedgerAgent(
   private val repository: SextantRepository,
   private val store: AgentConversationStore,
   private val images: AgentImageStore = AgentImageStore(context),
-  private val models: (AgentSettings) -> AgentModelConnection = { AgentModelAccess(it.apiKey) },
+  private val models: (AgentSettings) -> AgentModelConnection = {
+    AgentModelAccess(it.apiKey, logWebTools = context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0)
+  },
 ) {
   suspend fun run(runId: String, settings: AgentSettings, attemptId: String? = null): String = withTimeout(15 * 60 * 1000L) {
     val conversation = store.load()
@@ -60,7 +62,7 @@ internal class LedgerAgent(
         }
         val config = AIAgentConfig(
           model = AgentModelAccess.model(settings.model, hasImages),
-          prompt = prompt("sextant-chat", params = LLMParams(maxTokens = 4096)) {
+          prompt = prompt("sextant-chat", params = deepSeekChatParams(settings.reasoning)) {
             message(Message.System(ledgerInstructions(), RequestMetaInfo.Empty))
             history.forEach { message(it) }
           },

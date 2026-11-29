@@ -2,6 +2,7 @@ package com.sextant.app.agent
 
 import ai.koog.http.client.KoogHttpClient
 import ai.koog.prompt.message.Message
+import android.util.Log
 import com.sextant.app.data.AgentWebSource
 import java.io.IOException
 import java.net.URI
@@ -11,7 +12,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.serialization.json.*
 
 /** Bridges DeepSeek's Chat Completions extensions while Koog handles standard tool calls and streaming. */
-internal class DeepSeekChatExtensions {
+internal class DeepSeekChatExtensions(private val logWebTools: Boolean = false) {
   private var assistantHistory: List<JsonObject?> = emptyList()
   var documentIds: Map<String, String> = emptyMap()
   var onWebActivity: suspend (String) -> Unit = {}
@@ -42,6 +43,9 @@ internal class DeepSeekChatExtensions {
       return flow {
         val reasoning = StringBuilder()
         var activity: String? = null
+        var webEvents = 0
+        var callChunks = 0
+        if (logWebTools) Log.d(WEB_LOG_TAG, "DeepSeek web stream started")
         client.sse(path, body, String::class, dataFilter, { data ->
           val chunk = Json.parseToJsonElement(data).jsonObject
           if (chunk.obj("error") != null) throw IOException("DeepSeek 流式响应中断")
@@ -49,15 +53,19 @@ internal class DeepSeekChatExtensions {
             val delta = choice.obj("delta")
             delta?.string("reasoning_content")?.let(reasoning::append)
             choice.obj("server_tool_event")?.let { event ->
+              if (logWebTools) logWebPayload("server_tool_event #${++webEvents}", event)
               when (event.string("type")) {
                 "step_reasoning_done" -> reasoning.clear()
-                "call_started" -> activity = when (event.obj("call")?.obj("action")?.string("type")) {
-                  "read_link", "open_page", "find_in_page" -> "正在读取网页…"
-                  else -> "正在联网搜索…"
+                "call_started" -> {
+                  activity = when (event.obj("call")?.obj("action")?.string("type")) {
+                    "read_link", "open_page", "find_in_page" -> "正在读取网页…"
+                    else -> "正在联网搜索…"
+                  }
                 }
               }
             }
             val calls = delta?.array("server_tool_calls")?.takeIf { it.isNotEmpty() }
+            if (logWebTools && calls != null) logWebPayload("server_tool_calls #${++callChunks}", calls)
             val annotations = delta?.array("annotations")?.takeIf { it.isNotEmpty() }
             if (calls != null || annotations != null) response = buildJsonObject {
               calls?.let {
@@ -78,6 +86,7 @@ internal class DeepSeekChatExtensions {
           activity = null
           emit(frame)
         }
+        if (logWebTools) Log.d(WEB_LOG_TAG, "DeepSeek web stream finished: events=$webEvents, callChunks=$callChunks")
       }
     }
   }
@@ -146,6 +155,20 @@ internal class DeepSeekChatExtensions {
 }
 
 private const val WEB_RESPONSE = "sextant_deepseek_web"
+private const val WEB_LOG_TAG = "SextantDeepSeekWeb"
+
+private fun logWebPayload(label: String, payload: JsonElement) {
+  val json = payload.toString()
+  // Keep each payload part below Logcat's byte limit and preserve surrogate pairs.
+  var start = 0
+  while (start < json.length) {
+    var end = (start + 1000).coerceAtMost(json.length)
+    if (end < json.length && json[end - 1].isHighSurrogate()) end--
+    Log.d(WEB_LOG_TAG, "$label @$start: ${json.substring(start, end)}")
+    start = end
+  }
+}
+
 private fun JsonObject.obj(key: String) = this[key] as? JsonObject
 private fun JsonObject.array(key: String) = this[key] as? JsonArray
 private fun JsonObject.string(key: String) = (this[key] as? JsonPrimitive)?.contentOrNull
