@@ -221,6 +221,7 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
   BackHandler(enabled = editing) { editingMessageId = null }
   LaunchedEffect(editing) { if (editing) composerFocus.requestFocus() }
   val runInterrupted = conversation.status in setOf("interrupted", "cancelled", "failed")
+  val streamedPrefix = remember(conversationId, conversation.runId) { mutableStateOf<String?>(null) }
   val hasInput = if (editingMessage != null) {
     revisedText.isNotBlank() || editingMessage.images.isNotEmpty() || editingMessage.documents.isNotEmpty()
   } else input.isNotBlank() || pendingImages.isNotEmpty() || pendingDocuments.isNotEmpty()
@@ -269,8 +270,9 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
             val interrupted = !running && message.runId !in answersByRun &&
               (conversation.runId != message.runId || runInterrupted)
             val output = if (running || interrupted) agentStreamPreview(entries, running) else ""
-            if (output.isNotBlank()) item(key = "answer-${message.runId}") {
-              AgentStreamingText(output)
+            if (output.isNotBlank() && message.runId !in answersByRun) item(key = "answer-${message.runId}") {
+              if (running) AgentStreamingText(output, streamedPrefix, finishing = false)
+              else AgentPreviewText(output)
             }
             item(key = "process-${message.id}") {
               AgentProcess(message.runId, entries, running,
@@ -300,7 +302,11 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
                 }) else null,
               )
             } else {
-              AgentMessageItem(message, coordinator.images)
+              val prefix = if (message.runId == conversation.runId && answersByRun[message.runId]?.lastOrNull()?.id == message.id)
+                streamedPrefix.value else null
+              if (prefix != null && prefix != message.text && message.text.startsWith(prefix)) {
+                AgentStreamingText(message.text, streamedPrefix, finishing = true)
+              } else AgentMessageItem(message, coordinator.images)
             }
             if (message.details.isNotEmpty()) AgentDetailLinks(message.details, repository)
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -620,13 +626,37 @@ private fun AgentMessageItem(message: AgentMessage, images: AgentImageStore) {
 }
 
 @Composable
-private fun AgentStreamingText(text: String) {
-  val lines = remember(text) { text.lines() }
-  Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-    lines.forEachIndexed { index, line ->
-      key(index) { Text(line.ifEmpty { "\u00a0" }, style = MaterialTheme.typography.bodyLarge) }
+private fun AgentStreamingText(text: String, prefix: MutableState<String?>, finishing: Boolean) {
+  val target by rememberUpdatedState(text)
+  val visible = prefix.value.orEmpty().takeIf { text.startsWith(it) }.orEmpty()
+  LaunchedEffect(prefix, visible != text, finishing) {
+    if (visible == text) return@LaunchedEffect
+    if (prefix.value == null) prefix.value = ""
+    var lastFrame = withFrameNanos { it }
+    var credit = 1.0
+    while (prefix.value != target) {
+      withFrameNanos { now ->
+        val current = target
+        val start = prefix.value.orEmpty().takeIf { current.startsWith(it) }?.length ?: 0
+        val remaining = current.length - start
+        val rate = if (finishing) maxOf(100.0, remaining * 5.0) else maxOf(30.0, remaining * 2.0)
+        credit += rate * (now - lastFrame).coerceAtMost(32_000_000L) / 1e9
+        lastFrame = now
+        var end = start + credit.toInt().coerceAtMost(remaining)
+        credit -= credit.toInt()
+        if (end > start && end < current.length && current[end - 1].isHighSurrogate() && current[end].isLowSurrogate()) end++
+        if (end != start || prefix.value == null || !current.startsWith(prefix.value.orEmpty())) {
+          prefix.value = current.substring(0, end)
+        }
+      }
     }
   }
+  AgentPreviewText(visible)
+}
+
+@Composable
+private fun AgentPreviewText(text: String) {
+  Text(text, Modifier.fillMaxWidth().padding(vertical = 4.dp), style = MaterialTheme.typography.bodyLarge)
 }
 
 @Composable
