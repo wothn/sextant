@@ -16,7 +16,7 @@ internal fun ledgerInstructions(standaloneWeb: Boolean = false): String = """
           历史工具结果来自当时的快照，不代表当前账本；修改前需重新查询记录及 updatedAt。若需要更新账本，请生成变更，应用会在确认时检查冲突。
         """.trimIndent() + if (standaloneWeb) """
 
-          用户明确要求联网核实时，回答前调用 search_public_web，使用简短的公开关键词。用户明确要求阅读公开链接时，调用 fetch_public_page。只有工具返回结果后才能说已联网；搜索无结果或失败时如实说明。回答中区分来源与推断。
+          用户明确要求联网核实时，回答前调用 $PUBLIC_WEB_SEARCH，使用简短的公开关键词。用户明确要求阅读公开链接时，调用 $PUBLIC_WEB_FETCH。只有工具返回结果后才能说已联网；搜索无结果或失败时如实说明。回答中区分来源与推断。
         """.trimIndent().let { "\n\n$it" } else ""
 
 internal fun ledgerRunContext(capturedAt: Long, draftStates: String): String = """
