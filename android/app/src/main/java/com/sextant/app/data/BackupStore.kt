@@ -81,6 +81,9 @@ internal class BackupStore(private val database: SextantDatabase) {
               database.budgetRuleDao().upsert(BudgetRuleEntity(it.categoryId, it.startMonth, it.onlyThisMonth, it.amountCents))
             }
           }
+          if (document.databaseVersion < 16) {
+            SextantDatabase.refreshDefaultCategories(database.openHelper.writableDatabase)
+          }
         }
         database.diagnosticPolicy.settings = AutomationSettings()
       }

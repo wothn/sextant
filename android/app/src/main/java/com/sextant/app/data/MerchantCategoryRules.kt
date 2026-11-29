@@ -34,7 +34,7 @@ private val builtInMerchants = buildMap {
   listOf("星巴克", "瑞幸咖啡", "luckincoffee", "starbucks", "蜜雪冰城", "喜茶", "奈雪的茶", "霸王茶姬")
     .forEach { put(it, "餐饮" to "奶茶咖啡") }
   listOf("肯德基", "麦当劳", "必胜客", "汉堡王", "kfc", "mcdonald's")
-    .forEach { put(it, "餐饮" to "正餐") }
+    .forEach { put(it, "餐饮" to "日常用餐") }
   listOf("滴滴出行", "滴滴快车", "曹操出行", "t3出行")
     .forEach { put(it, "交通" to "打车") }
 }

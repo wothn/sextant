@@ -52,7 +52,7 @@ abstract class SextantDatabase : RoomDatabase() {
   internal abstract fun automationDiagnosticDao(): AutomationDiagnosticDao
 
   companion object {
-    const val DATABASE_VERSION = 15
+    const val DATABASE_VERSION = 16
 
     private const val DATABASE_NAME = "sextant.db"
     const val THEME_PREFERENCE_KEY = "theme_preference"
@@ -76,7 +76,7 @@ abstract class SextantDatabase : RoomDatabase() {
 
     private fun build(context: Context): SextantDatabase = Room
       .databaseBuilder(context, SextantDatabase::class.java, DATABASE_NAME)
-      .addMigrations(MIGRATION_14_15, MIGRATION_13_14, MIGRATION_12_13, MIGRATION_11_12, MIGRATION_10_11, MIGRATION_LEGACY)
+      .addMigrations(MIGRATION_15_16, MIGRATION_14_15, MIGRATION_13_14, MIGRATION_12_13, MIGRATION_11_12, MIGRATION_10_11, MIGRATION_LEGACY)
       .addCallback(SeedCallback)
       // Room 的 AUTOMATIC 在真机上本来就会选 WAL，但那是运行时的选择：显式写下来，
       // 「监听服务写流水的同时页面在读书、两边不互相阻塞」才是这个库的既定行为。
@@ -92,7 +92,7 @@ abstract class SextantDatabase : RoomDatabase() {
      */
     internal fun createForTests(context: Context, name: String = DATABASE_NAME): SextantDatabase =
       Room.databaseBuilder(context.applicationContext, SextantDatabase::class.java, name)
-        .addMigrations(MIGRATION_14_15, MIGRATION_13_14, MIGRATION_12_13, MIGRATION_11_12, MIGRATION_10_11, MIGRATION_LEGACY)
+        .addMigrations(MIGRATION_15_16, MIGRATION_14_15, MIGRATION_13_14, MIGRATION_12_13, MIGRATION_11_12, MIGRATION_10_11, MIGRATION_LEGACY)
         .addCallback(SeedCallback)
         .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
         .allowMainThreadQueries()
@@ -147,6 +147,72 @@ abstract class SextantDatabase : RoomDatabase() {
           columns = "sourcePackage, providerReference",
           unique = true,
         )
+      }
+    }
+
+    val MIGRATION_15_16 = object : Migration(15, 16) {
+      override fun migrate(db: SupportSQLiteDatabase) = refreshDefaultCategories(db)
+    }
+
+    internal fun refreshDefaultCategories(db: SupportSQLiteDatabase) {
+      val investmentId = activeBuiltInExpenseId(db, "基金定投", null)
+      if (investmentId != null && findCategoryId(db, "投资", "expense", null) == null) {
+        db.execSQL("UPDATE categories SET name = ? WHERE id = ?", arrayOf("投资", investmentId))
+      }
+
+      replaceDefaultChild(db, "餐饮", "正餐", "餐饮", "日常用餐")
+      replaceDefaultChild(db, "餐饮", "聚餐外卖", "餐饮", "聚餐")
+      replaceDefaultChild(db, "娱乐休闲", "游戏会员", "娱乐休闲", "游戏消费", "影音会员")
+      replaceDefaultChild(db, "人情往来", "请客送礼", "人情往来", "请客", "送礼")
+      replaceDefaultChild(db, "购物", "礼物", "人情往来", "送礼")
+      if (replaceDefaultChild(db, "住房", "房租房贷", "住房", "房租")) {
+        addDefaultChildren(db, "还款", "房贷")
+      }
+    }
+
+    private fun activeBuiltInExpenseId(db: SupportSQLiteDatabase, name: String, parentId: String?): String? =
+      db.query(
+        "SELECT id FROM categories WHERE name = ? AND type = 'expense' AND isBuiltIn = 1 " +
+          "AND isActive = 1 AND parentCategoryId IS ?",
+        arrayOf<Any?>(name, parentId),
+      ).use { cursor -> if (cursor.count == 1 && cursor.moveToFirst()) cursor.getString(0) else null }
+
+    private fun replaceDefaultChild(
+      db: SupportSQLiteDatabase,
+      oldParent: String,
+      oldName: String,
+      newParent: String,
+      vararg newNames: String,
+    ): Boolean {
+      val oldParentId = activeBuiltInExpenseId(db, oldParent, null) ?: return false
+      val oldId = activeBuiltInExpenseId(db, oldName, oldParentId) ?: return false
+      val newParentId = activeBuiltInExpenseId(db, newParent, null) ?: return false
+      addDefaultChildren(db, newParent, *newNames)
+
+      for (table in listOf("transactions", "recurring_expenses", "merchant_category_rules", "budgets")) {
+        db.execSQL("UPDATE $table SET categoryId = ? WHERE categoryId = ?", arrayOf(newParentId, oldId))
+      }
+      // 同月份、同类型已有一级预算时保留其金额，旧规则仍留在已停用的分类下。
+      db.execSQL(
+        """
+        INSERT OR IGNORE INTO budget_rules (categoryId, startMonth, onlyThisMonth, amountCents)
+        SELECT ?, startMonth, onlyThisMonth, amountCents FROM budget_rules WHERE categoryId = ?
+        """.trimIndent(),
+        arrayOf(newParentId, oldId),
+      )
+      db.execSQL("UPDATE categories SET parentCategoryId = ? WHERE parentCategoryId = ?", arrayOf(oldParentId, oldId))
+      db.execSQL("UPDATE categories SET isActive = 0 WHERE id = ?", arrayOf(oldId))
+      return true
+    }
+
+    private fun addDefaultChildren(db: SupportSQLiteDatabase, parentName: String, vararg names: String) {
+      val parentId = activeBuiltInExpenseId(db, parentName, null) ?: return
+      val now = System.currentTimeMillis()
+      names.forEachIndexed { index, name ->
+        val item = defaultCategories.single { it.parentName == parentName && it.name == name && it.type == "expense" }
+        if (findCategoryId(db, item.name, item.type, parentId) == null) {
+          insertDefaultCategory(db, item, parentId, now + index)
+        }
       }
     }
 
@@ -309,6 +375,7 @@ abstract class SextantDatabase : RoomDatabase() {
         MIGRATION_12_13.migrate(db)
         MIGRATION_13_14.migrate(db)
         MIGRATION_14_15.migrate(db)
+        MIGRATION_15_16.migrate(db)
 
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_transactions_date ON transactions(transactionDate)")
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_transactions_type_date ON transactions(type, transactionDate)")
@@ -465,24 +532,7 @@ abstract class SextantDatabase : RoomDatabase() {
             categoryIds[item.name to item.type] = existingId
             return@forEachIndexed
           }
-          val categoryId = UUID.randomUUID().toString()
-          db.execSQL(
-            """
-            INSERT INTO categories
-              (id, name, type, color, includeInSpending, parentCategoryId, isBuiltIn, isActive, createdAt)
-            VALUES (?, ?, ?, ?, ?, ?, 1, 1, ?)
-            """.trimIndent(),
-            arrayOf<Any?>(
-              categoryId,
-              item.name,
-              item.type,
-              item.color.toLong(),
-              item.includeInSpending,
-              parentId,
-              now + index,
-            ),
-          )
-          categoryIds[item.name to item.type] = categoryId
+          categoryIds[item.name to item.type] = insertDefaultCategory(db, item, parentId, now + index)
         }
 
         defaultPaymentMethods.forEach { item ->
@@ -492,23 +542,36 @@ abstract class SextantDatabase : RoomDatabase() {
           )
         }
       }
+    }
 
-      private fun findCategoryId(
-        db: SupportSQLiteDatabase,
-        name: String,
-        type: String,
-        parentCategoryId: String?,
-      ): String? {
-        val sql = if (parentCategoryId == null) {
-          "SELECT id FROM categories WHERE name = ? AND type = ? AND parentCategoryId IS NULL LIMIT 1"
-        } else {
-          "SELECT id FROM categories WHERE name = ? AND type = ? AND parentCategoryId = ? LIMIT 1"
-        }
-        val args = if (parentCategoryId == null) arrayOf(name, type) else arrayOf(name, type, parentCategoryId)
-        db.query(sql, args).use { cursor ->
-          return if (cursor.moveToFirst()) cursor.getString(0) else null
-        }
-      }
+    private fun insertDefaultCategory(
+      db: SupportSQLiteDatabase,
+      item: SeedCategory,
+      parentId: String?,
+      createdAt: Long,
+    ): String {
+      val id = UUID.randomUUID().toString()
+      db.execSQL(
+        """
+        INSERT INTO categories
+          (id, name, type, color, includeInSpending, parentCategoryId, isBuiltIn, isActive, createdAt)
+        VALUES (?, ?, ?, ?, ?, ?, 1, 1, ?)
+        """.trimIndent(),
+        arrayOf<Any?>(id, item.name, item.type, item.color.toLong(), item.includeInSpending, parentId, createdAt),
+      )
+      return id
+    }
+
+    private fun findCategoryId(
+      db: SupportSQLiteDatabase,
+      name: String,
+      type: String,
+      parentCategoryId: String?,
+    ): String? {
+      return db.query(
+        "SELECT id FROM categories WHERE name = ? AND type = ? AND parentCategoryId IS ? LIMIT 1",
+        arrayOf<Any?>(name, type, parentCategoryId),
+      ).use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
     }
   }
 }
@@ -528,10 +591,10 @@ private data class SeedPaymentMethod(
 
 private val defaultCategories = listOf(
   SeedCategory("餐饮", "expense", 0xFFFF7043.toInt(), 1),
-  SeedCategory("正餐", "expense", 0xFFFF7043.toInt(), 1, "餐饮"),
+  SeedCategory("日常用餐", "expense", 0xFFFF7043.toInt(), 1, "餐饮"),
   SeedCategory("奶茶咖啡", "expense", 0xFFFF7043.toInt(), 1, "餐饮"),
   SeedCategory("零食水果", "expense", 0xFFFF7043.toInt(), 1, "餐饮"),
-  SeedCategory("聚餐外卖", "expense", 0xFFFF7043.toInt(), 1, "餐饮"),
+  SeedCategory("聚餐", "expense", 0xFFFF7043.toInt(), 1, "餐饮"),
   SeedCategory("交通", "expense", 0xFF42A5F5.toInt(), 1),
   SeedCategory("公交地铁", "expense", 0xFF42A5F5.toInt(), 1, "交通"),
   SeedCategory("打车", "expense", 0xFF42A5F5.toInt(), 1, "交通"),
@@ -543,9 +606,8 @@ private val defaultCategories = listOf(
   SeedCategory("服饰鞋包", "expense", 0xFFF97316.toInt(), 1, "购物"),
   SeedCategory("数码家电", "expense", 0xFFF97316.toInt(), 1, "购物"),
   SeedCategory("美妆个护", "expense", 0xFFF97316.toInt(), 1, "购物"),
-  SeedCategory("礼物", "expense", 0xFFF97316.toInt(), 1, "购物"),
   SeedCategory("住房", "expense", 0xFFD97706.toInt(), 1),
-  SeedCategory("房租房贷", "expense", 0xFFD97706.toInt(), 1, "住房"),
+  SeedCategory("房租", "expense", 0xFFD97706.toInt(), 1, "住房"),
   SeedCategory("水电燃气", "expense", 0xFFD97706.toInt(), 1, "住房"),
   SeedCategory("物业维修", "expense", 0xFFD97706.toInt(), 1, "住房"),
   SeedCategory("家居家装", "expense", 0xFFD97706.toInt(), 1, "住房"),
@@ -556,7 +618,8 @@ private val defaultCategories = listOf(
   SeedCategory("快递洗衣", "expense", 0xFF26A69A.toInt(), 1, "生活服务"),
   SeedCategory("娱乐休闲", "expense", 0xFFAB47BC.toInt(), 1),
   SeedCategory("电影演出", "expense", 0xFFAB47BC.toInt(), 1, "娱乐休闲"),
-  SeedCategory("游戏会员", "expense", 0xFFAB47BC.toInt(), 1, "娱乐休闲"),
+  SeedCategory("游戏消费", "expense", 0xFFAB47BC.toInt(), 1, "娱乐休闲"),
+  SeedCategory("影音会员", "expense", 0xFFAB47BC.toInt(), 1, "娱乐休闲"),
   SeedCategory("运动健身", "expense", 0xFFAB47BC.toInt(), 1, "娱乐休闲"),
   SeedCategory("旅行", "expense", 0xFFAB47BC.toInt(), 1, "娱乐休闲"),
   SeedCategory("学习成长", "expense", 0xFF5C6BC0.toInt(), 1),
@@ -565,7 +628,8 @@ private val defaultCategories = listOf(
   SeedCategory("考试证书", "expense", 0xFF5C6BC0.toInt(), 1, "学习成长"),
   SeedCategory("人情往来", "expense", 0xFFEC407A.toInt(), 1),
   SeedCategory("红包礼金", "expense", 0xFFEC407A.toInt(), 1, "人情往来"),
-  SeedCategory("请客送礼", "expense", 0xFFEC407A.toInt(), 1, "人情往来"),
+  SeedCategory("请客", "expense", 0xFFEC407A.toInt(), 1, "人情往来"),
+  SeedCategory("送礼", "expense", 0xFFEC407A.toInt(), 1, "人情往来"),
   SeedCategory("家庭支出", "expense", 0xFFEC407A.toInt(), 1, "人情往来"),
   SeedCategory("工资", "income", 0xFF66BB6A.toInt(), 1),
   SeedCategory("基本工资", "income", 0xFF66BB6A.toInt(), 1, "工资"),
@@ -581,15 +645,16 @@ private val defaultCategories = listOf(
   SeedCategory("其他收入", "income", 0xFF42A5F5.toInt(), 1),
   SeedCategory("礼金红包", "income", 0xFF42A5F5.toInt(), 1, "其他收入"),
   SeedCategory("退款返现", "income", 0xFF42A5F5.toInt(), 1, "其他收入"),
-  SeedCategory("基金定投", "expense", 0xFF0F9F9A.toInt(), 0),
-  SeedCategory("基金", "expense", 0xFF0F9F9A.toInt(), 0, "基金定投"),
-  SeedCategory("股票", "expense", 0xFF0F9F9A.toInt(), 0, "基金定投"),
-  SeedCategory("养老金", "expense", 0xFF0F9F9A.toInt(), 0, "基金定投"),
+  SeedCategory("投资", "expense", 0xFF0F9F9A.toInt(), 0),
+  SeedCategory("基金", "expense", 0xFF0F9F9A.toInt(), 0, "投资"),
+  SeedCategory("股票", "expense", 0xFF0F9F9A.toInt(), 0, "投资"),
+  SeedCategory("养老金", "expense", 0xFF0F9F9A.toInt(), 0, "投资"),
   SeedCategory("储蓄", "expense", 0xFF26A69A.toInt(), 0),
   SeedCategory("应急金", "expense", 0xFF26A69A.toInt(), 0, "储蓄"),
   SeedCategory("目标储蓄", "expense", 0xFF26A69A.toInt(), 0, "储蓄"),
   SeedCategory("还款", "expense", 0xFFEF5350.toInt(), 0),
   SeedCategory("信用卡还款", "expense", 0xFFEF5350.toInt(), 0, "还款"),
+  SeedCategory("房贷", "expense", 0xFFEF5350.toInt(), 0, "还款"),
   SeedCategory("贷款还款", "expense", 0xFFEF5350.toInt(), 0, "还款"),
 )
 
