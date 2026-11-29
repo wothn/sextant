@@ -25,8 +25,35 @@ class MainActivity : ComponentActivity() {
   private var widgetRecurringId by mutableStateOf<String?>(null)
   private var openAgent by mutableStateOf(false)
 
+  private var sharedItems by mutableStateOf(emptyList<Intent>())
+
+  @Suppress("DEPRECATION")
+  private fun receiveShare(source: Intent) {
+    if (source.action != Intent.ACTION_SEND) return
+    val type = source.type.orEmpty()
+    val image = type.startsWith("image/")
+    if (!image && type != "text/plain") return
+    val clip = source.clipData?.let { if (it.itemCount > 0) it.getItemAt(0) else null }
+    val text = (source.getCharSequenceExtra(Intent.EXTRA_TEXT) ?: clip?.text)?.toString().orEmpty()
+    val uri = if (image) source.getParcelableExtra<android.net.Uri>(Intent.EXTRA_STREAM) ?: clip?.uri else null
+    if (image && (uri?.scheme != "content" || uri.authority?.substringAfterLast('@') == "$packageName.updates")) {
+      android.widget.Toast.makeText(this, "无法读取分享的图片", android.widget.Toast.LENGTH_SHORT).show()
+      return
+    }
+    if (text.isBlank() && uri == null) return
+    sharedItems += Intent().setData(uri).putExtra(Intent.EXTRA_TEXT, text)
+  }
+
+  override fun onSaveInstanceState(outState: Bundle) {
+    super.onSaveInstanceState(outState)
+    outState.putParcelableArrayList("agentShares", ArrayList(sharedItems))
+  }
+
+  @Suppress("DEPRECATION")
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    if (savedInstanceState == null) receiveShare(intent)
+    else sharedItems = savedInstanceState.getParcelableArrayList<Intent>("agentShares").orEmpty()
     enableEdgeToEdge()
     requestedEditTransactionId = intent.getStringExtra(AutomationNotifier.EXTRA_EDIT_TRANSACTION_ID)
     readWidgetRequest(intent)
@@ -74,6 +101,8 @@ class MainActivity : ComponentActivity() {
             intent.removeExtra(com.sextant.app.widget.WidgetNavigation.EXTRA_DESTINATION)
             intent.removeExtra(com.sextant.app.widget.WidgetNavigation.EXTRA_RECURRING_ID)
           },
+          sharedItem = sharedItems.firstOrNull(),
+          consumeShare = { item -> sharedItems = sharedItems.filterNot { it === item } },
           openAgent = openAgent,
           onAgentRequestConsumed = { openAgent = false; intent.removeExtra("openAgent") },
         )
@@ -84,6 +113,7 @@ class MainActivity : ComponentActivity() {
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
     setIntent(intent)
+    receiveShare(intent)
     requestedEditTransactionId = intent.getStringExtra(AutomationNotifier.EXTRA_EDIT_TRANSACTION_ID)
     readWidgetRequest(intent)
     openAgent = intent.getBooleanExtra("openAgent", false)

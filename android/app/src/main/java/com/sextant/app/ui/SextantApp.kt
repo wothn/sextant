@@ -102,6 +102,8 @@ fun SextantApp(
   widgetDestination: String? = null,
   widgetRecurringId: String? = null,
   onWidgetRequestConsumed: () -> Unit = {},
+  sharedItem: android.content.Intent? = null,
+  consumeShare: (android.content.Intent) -> Unit = {},
   openAgent: Boolean = false,
   onAgentRequestConsumed: () -> Unit = {},
 ) {
@@ -237,8 +239,8 @@ fun SextantApp(
   }
 
   val useRail = LocalConfiguration.current.screenWidthDp >= 600 && !calendarOpen
-  LaunchedEffect(openAgent) {
-    if (openAgent) {
+  LaunchedEffect(openAgent, sharedItem) {
+    if (openAgent || sharedItem != null) {
       showQuickEntry = false
       editingId = null
       pendingDelete = null
@@ -272,6 +274,8 @@ fun SextantApp(
             AgentChatScreen(
               (androidx.compose.ui.platform.LocalContext.current.applicationContext as com.sextant.app.SextantApplication).agentCoordinator,
               repository,
+              sharedItem = sharedItem,
+              consumeShare = consumeShare,
               onBack = { showAgent = false },
             )
           }

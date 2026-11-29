@@ -72,7 +72,7 @@ import kotlinx.serialization.json.Json
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository, onBack: () -> Unit) {
+fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository, sharedItem: android.content.Intent?, consumeShare: (android.content.Intent) -> Unit, onBack: () -> Unit) {
   val calendarRequest by com.sextant.app.agent.CalendarAccess.request.collectAsState()
   val calendarPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
     calendarRequest?.complete(com.sextant.app.agent.CalendarAccess.permissions.all { result[it] == true })
@@ -146,7 +146,7 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
       }
     }
   }
-  val importing = preparingAttachment != null
+  val importing = preparingAttachment != null || sharedItem != null
   var showSettings by rememberSaveable { mutableStateOf(false) }
   var showModelMenu by remember { mutableStateOf(false) }
   var settings by remember { mutableStateOf(AgentSettings()) }
@@ -191,6 +191,31 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
   var editingMessageId by rememberSaveable(conversationId) { mutableStateOf<String?>(null) }
   var revisedText by rememberSaveable(conversationId) { mutableStateOf("") }
   val editingMessage = lastUserMessage?.takeIf { it.id == editingMessageId && !conversation.running }
+  LaunchedEffect(sharedItem, ready, conversationId, preparingAttachment) {
+    val item = sharedItem ?: return@LaunchedEffect
+    if (!ready || preparingAttachment != null) return@LaunchedEffect
+    editingMessageId = null
+    attachmentError = null
+    try {
+      val uri = item.data
+      if (uri != null) {
+        require(pendingImages.size < AgentImageStore.MAX_IMAGES) { "每条消息最多4张图片" }
+        val id = coordinator.images.import(uri)
+        if (conversationId != coordinator.conversationId.value) {
+          withContext(NonCancellable) { coordinator.images.removePending(id) }
+          return@LaunchedEffect
+        }
+        pendingImages += id
+      }
+      val sharedText = item.getStringExtra(android.content.Intent.EXTRA_TEXT).orEmpty()
+      if (sharedText.isNotBlank()) input = listOf(input, sharedText).filter { it.isNotBlank() }.joinToString("\n")
+    } catch (cancelled: CancellationException) {
+      throw cancelled
+    } catch (error: Exception) {
+      attachmentError = error.message ?: "分享内容读取失败"
+    }
+    consumeShare(item)
+  }
   val editing = editingMessage != null
   val composerFocus = remember { FocusRequester() }
   BackHandler(enabled = editing) { editingMessageId = null }
@@ -332,7 +357,7 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
         })
       }
     }
-    if (!editing && (importing || attachmentError != null)) Text(attachmentError ?: preparingAttachment.orEmpty(),
+    if (!editing && (importing || attachmentError != null)) Text(attachmentError ?: preparingAttachment ?: "正在接收分享…",
       modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall,
       color = if (attachmentError != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
     Surface(
