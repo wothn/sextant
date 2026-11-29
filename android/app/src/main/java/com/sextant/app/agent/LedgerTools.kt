@@ -101,7 +101,7 @@ private suspend fun buildDraft(repository: SextantRepository, ledger: AgentLedge
     args.description ?: before?.description.orEmpty(), date, before?.updatedAt, before)
 }
 
-internal fun ledgerTools(repository: SextantRepository, store: AgentConversationStore, runId: String, attemptId: String?, ledger: AgentLedgerQuery, trace: AgentTraceRecorder): ToolRegistry {
+internal fun ledgerTools(context: android.content.Context, repository: SextantRepository, store: AgentConversationStore, runId: String, attemptId: String?, ledger: AgentLedgerQuery, trace: AgentTraceRecorder): ToolRegistry {
   val schemaTool = object : SimpleTool<SchemaArgs>(typeToken<SchemaArgs>(), "inspect_ledger_schema", "查看可查询的账本表结构、字段、时间和消费统计口径。查询前先查看结构。") {
     override suspend fun execute(args: SchemaArgs): String = trace.tool("inspect_ledger_schema", Json.encodeToString(SchemaArgs.serializer(), args), "正在查看账本结构…") {
       toolResult({ "账本结构与统计口径已读取" }) { ledger.schema() }
@@ -131,5 +131,21 @@ internal fun ledgerTools(repository: SextantRepository, store: AgentConversation
       }
     }
   }
-  return ToolRegistry { tool(schemaTool); tool(queryTool); tool(changeTool); tool(detailTool) }
+  suspend fun deviceAction(name: String, arguments: String, action: suspend () -> String): String {
+    val state = store.load()
+    check(state.ownsRun(runId, attemptId)) { "任务已停止" }
+    val earlier = state.trace.lastOrNull { it.runId == runId && it.title == name && it.arguments == arguments }
+    if (earlier?.status == "completed") return earlier.result
+    if (earlier != null && earlier.status != "failed") return "上次执行结果未知，请核对系统应用"
+    return trace.tool(name, arguments, "正在处理手机提醒…") { toolResult({ it }) { action() } }
+  }
+  val calendarTool = object : SimpleTool<CalendarArgs>(typeToken<CalendarArgs>(), "create_calendar_event",
+    "用户要求添加日程时直接创建。start 为设备本地 ISO 日期时间，minutes 为时长。仅明确每周重复时设置 weekly。") {
+    override suspend fun execute(args: CalendarArgs) = deviceAction("create_calendar_event", Json.encodeToString(args)) { createCalendarEvent(context, args) }
+  }
+  val alarmTool = object : SimpleTool<AlarmArgs>(typeToken<AlarmArgs>(), "set_clock_alarm",
+    "用户要求设闹钟时向系统时钟发送请求。hour 为24小时制，minute 为分钟。weekdays 周一=1 至周日=7，空表示下次该时间响一次。指定未来日期的单次提醒用日历。") {
+    override suspend fun execute(args: AlarmArgs) = deviceAction("set_clock_alarm", Json.encodeToString(args)) { setClockAlarm(context, args) }
+  }
+  return ToolRegistry { tool(calendarTool); tool(alarmTool); tool(schemaTool); tool(queryTool); tool(changeTool); tool(detailTool) }
 }

@@ -53,7 +53,7 @@ internal class LedgerAgent(
     val session = AgentRunSession(store, runId, attemptId, latest.id, previous)
     AgentLedgerQuery.capture(context, repository).use { ledger ->
       val trace = AgentTraceRecorder(store, runId, attemptId = attemptId)
-      val registry = ledgerTools(repository, store, runId, attemptId, ledger, trace)
+      val registry = ledgerTools(context, repository, store, runId, attemptId, ledger, trace)
       models(settings).use { access ->
         access.configureExtensions(markers.entries.associate { (id, marker) -> marker to documentIds.getValue(id) }) { activity ->
           store.update(persist = false) { state ->

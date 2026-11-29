@@ -73,6 +73,13 @@ import kotlinx.serialization.json.Json
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository, onBack: () -> Unit) {
+  val calendarRequest by com.sextant.app.agent.CalendarAccess.request.collectAsState()
+  val calendarPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+    calendarRequest?.complete(com.sextant.app.agent.CalendarAccess.permissions.all { result[it] == true })
+  }
+  LaunchedEffect(calendarRequest) {
+    if (calendarRequest != null) calendarPermission.launch(com.sextant.app.agent.CalendarAccess.permissions)
+  }
   val conversation by coordinator.state.collectAsState()
   val commandError by coordinator.error.collectAsState()
   val ready by coordinator.ready.collectAsState()
@@ -227,6 +234,11 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
         draftItems(draftsByMessage[message.id].orEmpty(), ledger, !conversation.running, coordinator)
         if (message.role == "user" && message.runId != null) {
           val entries = traceByRun[message.runId].orEmpty()
+          entries.filter { it.title in setOf("create_calendar_event", "set_clock_alarm") && it.status == "completed" }.forEach { entry ->
+            item(key = "device-${entry.id}") {
+              OutlinedCard { Text(entry.summary, Modifier.padding(16.dp)) }
+            }
+          }
           val running = conversation.running && conversation.runId == message.runId
           if (entries.isNotEmpty() || running) {
             val interrupted = !running && message.runId !in answersByRun &&
