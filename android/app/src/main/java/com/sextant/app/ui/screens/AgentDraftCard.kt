@@ -25,7 +25,7 @@ import com.sextant.app.ui.util.formatCurrency
 
 internal fun LazyListScope.draftItems(drafts: List<AgentDraft>, ledger: AppState, enabled: Boolean, coordinator: AgentCoordinator) {
   val groups = drafts.groupBy { if (it.status == "candidate") it.choiceGroup ?: it.id else it.id }
-  groups.entries.toList().asReversed().forEach { (id, group) ->
+  groups.forEach { (id, group) ->
     item(key = id) {
       if (group.first().status == "candidate") CandidateList(group, enabled, coordinator::choose)
       else DraftCard(group.single(), ledger, enabled, coordinator)

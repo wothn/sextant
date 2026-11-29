@@ -36,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.ClipEntry
@@ -244,49 +245,11 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
     }
     HorizontalDivider()
     Box(Modifier.weight(1f).widthIn(max = 760.dp).fillMaxWidth()) {
-    LazyColumn(Modifier.fillMaxSize(), state = list, reverseLayout = true,
-      contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-      // Emit in reverse chronological order so index zero remains the bottom anchor.
-      item(key = "chat-bottom-anchor") { Spacer(Modifier.height(1.dp)) }
-      commandError?.let { error -> item(key = "chat-command-error") {
-        Text(error, color = MaterialTheme.colorScheme.error)
-        TextButton(onClick = coordinator::dismissError) { Text("知道了") }
-      } }
-      if (conversation.status == "failed") item(key = "chat-status") {
-        Text(conversation.error ?: conversation.activity, color = MaterialTheme.colorScheme.error)
-      }
-      draftItems(draftsByMessage[null].orEmpty(), ledger, !conversation.running, coordinator)
-      messages.asReversed().forEach { message ->
-        draftItems(draftsByMessage[message.id].orEmpty(), ledger, !conversation.running, coordinator)
-        if (message.role == "user" && message.runId != null) {
-          val entries = traceByRun[message.runId].orEmpty()
-          entries.filter { it.title in setOf("create_calendar_event", "set_clock_alarm") && it.status == "completed" }.forEach { entry ->
-            item(key = "device-${entry.id}") {
-              OutlinedCard { Text(entry.summary, Modifier.padding(16.dp)) }
-            }
-          }
-          val running = conversation.running && conversation.runId == message.runId
-          if (entries.isNotEmpty() || running) {
-            val interrupted = !running && message.runId !in answersByRun &&
-              (conversation.runId != message.runId || runInterrupted)
-            val output = if (running || interrupted) agentStreamPreview(entries, running) else ""
-            if (output.isNotBlank() && message.runId !in answersByRun) item(key = "answer-${message.runId}") {
-              if (running) AgentStreamingText(output, streamedPrefix, finishing = false)
-              else AgentPreviewText(output)
-            }
-            item(key = "process-${message.id}") {
-              AgentProcess(message.runId, entries, running,
-                status = if (conversation.runId == message.runId) conversation.status else when {
-                  entries.any { it.status == "interrupted" } -> "interrupted"
-                  entries.any { it.status == "cancelled" } -> "cancelled"
-                  entries.lastOrNull()?.status == "failed" -> "failed"
-                  else -> "completed"
-                },
-                activity = if (running) conversation.activity else "",
-              )
-            }
-          }
-        }
+    // Keep the reading position anchored to the top of the visible message as its text grows.
+    LazyColumn(Modifier.fillMaxSize().nestedScroll(chatScroll.userScroll), state = list,
+      contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.Bottom)) {
+      messages.forEach { message ->
         val answerKey = if (message.runId != null && answersByRun[message.runId]?.lastOrNull()?.id == message.id) {
           "answer-${message.runId}"
         } else message.id
@@ -323,7 +286,48 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
             }
           }
         }
+        if (message.role == "user" && message.runId != null) {
+          val entries = traceByRun[message.runId].orEmpty()
+          val running = conversation.running && conversation.runId == message.runId
+          if (entries.isNotEmpty() || running) {
+            item(key = "process-${message.id}") {
+              AgentProcess(message.runId, entries, running,
+                status = if (conversation.runId == message.runId) conversation.status else when {
+                  entries.any { it.status == "interrupted" } -> "interrupted"
+                  entries.any { it.status == "cancelled" } -> "cancelled"
+                  entries.lastOrNull()?.status == "failed" -> "failed"
+                  else -> "completed"
+                },
+                activity = if (running) conversation.activity else "",
+                chatScroll = chatScroll,
+              )
+            }
+            val interrupted = !running && message.runId !in answersByRun &&
+              (conversation.runId != message.runId || runInterrupted)
+            val output = if (running || interrupted) agentStreamPreview(entries, running) else ""
+            if (output.isNotBlank() && message.runId !in answersByRun) item(key = "answer-${message.runId}") {
+              if (running) AgentStreamingText(output, streamedPrefix, finishing = false)
+              else AgentPreviewText(output)
+            }
+          }
+          entries.filter { it.title in setOf("create_calendar_event", "set_clock_alarm") && it.status == "completed" }
+            .asReversed().forEach { entry ->
+              item(key = "device-${entry.id}") {
+                OutlinedCard { Text(entry.summary, Modifier.padding(16.dp)) }
+              }
+            }
+        }
+        draftItems(draftsByMessage[message.id].orEmpty(), ledger, !conversation.running, coordinator)
       }
+      draftItems(draftsByMessage[null].orEmpty(), ledger, !conversation.running, coordinator)
+      if (conversation.status == "failed") item(key = "chat-status") {
+        Text(conversation.error ?: conversation.activity, color = MaterialTheme.colorScheme.error)
+      }
+      commandError?.let { error -> item(key = "chat-command-error") {
+        Text(error, color = MaterialTheme.colorScheme.error)
+        TextButton(onClick = coordinator::dismissError) { Text("知道了") }
+      } }
+      item(key = "chat-bottom-anchor") { Spacer(Modifier.height(1.dp)) }
     }
     if (ready && input.isBlank() && pendingImages.isEmpty() && pendingDocuments.isEmpty() && messages.isEmpty() && !conversation.running && commandError == null && conversation.error == null && conversation.drafts.isEmpty()) {
       Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -332,7 +336,7 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
         AssistChip(onClick = { input = "这个月的钱主要花在哪些地方？" }, label = { Text("看看本月开支") })
       }
     }
-    if (list.canScrollBackward) {
+    if (!chatScroll.following) {
       SmallFloatingActionButton(
         onClick = chatScroll::requestBottom,
         modifier = Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = 12.dp),

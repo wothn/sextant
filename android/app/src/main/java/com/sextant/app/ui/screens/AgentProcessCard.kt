@@ -35,7 +35,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 @Composable
-internal fun AgentProcess(runId: String, entries: List<AgentTraceEntry>, running: Boolean, status: String, activity: String) {
+internal fun AgentProcess(runId: String, entries: List<AgentTraceEntry>, running: Boolean, status: String, activity: String, chatScroll: AgentChatScrollState) {
   val visibleEntries = remember(entries) {
     entries.filter { it.kind != "model" || it.reasoning.isNotBlank() || it.summary.isNotBlank() }
   }
@@ -83,22 +83,20 @@ internal fun AgentProcess(runId: String, entries: List<AgentTraceEntry>, running
         null, Modifier.size(18.dp), tint = muted)
     }
     AnimatedVisibility(expanded) {
-      AgentProcessBody(visibleEntries, running)
+      AgentProcessBody(visibleEntries, running, chatScroll)
     }
   }
 }
 
 @Composable
-private fun AgentProcessBody(entries: List<AgentTraceEntry>, running: Boolean) {
+private fun AgentProcessBody(entries: List<AgentTraceEntry>, running: Boolean, chatScroll: AgentChatScrollState) {
   val scroll = rememberScrollState()
   if (running) {
-    LaunchedEffect(scroll) {
-      var previousMax = scroll.maxValue
-      snapshotFlow { scroll.maxValue }.collect { max ->
-        if (!scroll.isScrollInProgress && max != Int.MAX_VALUE && (previousMax == Int.MAX_VALUE || scroll.value >= previousMax)) {
+    LaunchedEffect(scroll, chatScroll) {
+      snapshotFlow { scroll.maxValue to chatScroll.following }.collect { (max, _) ->
+        if (chatScroll.following && max != Int.MAX_VALUE) {
           scroll.scrollTo(max)
         }
-        previousMax = max
       }
     }
   }
