@@ -21,11 +21,15 @@ import kotlinx.serialization.json.Json
 enum class AgentReasoning { DEFAULT, DISABLED, LOW, HIGH, MAX }
 
 @Serializable
+enum class AgentWebMode { BUILT_IN, STANDALONE }
+
+@Serializable
 data class AgentSettings(
   val apiKey: String = "",
   val model: String = "deepseek-flash",
   val reasoning: AgentReasoning = AgentReasoning.DEFAULT,
   val customModel: String? = null,
+  val webMode: AgentWebMode = AgentWebMode.BUILT_IN,
 )
 
 /** Key 只存于 noBackup 私有目录，使用 Android Keystore AES/GCM 加密。 */

@@ -443,6 +443,19 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
                     }
                   }
                 }
+                Spacer(Modifier.height(16.dp))
+                Text("联网方式", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(8.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                  AgentWebMode.entries.forEach { mode ->
+                    val label = if (mode == AgentWebMode.BUILT_IN) "内置联网" else "搜索与抓取"
+                    AgentModelOption(label, mode == settings.webMode, !savingSettings) {
+                      if (mode != settings.webMode) saveSettings(settings.copy(webMode = mode))
+                    }
+                  }
+                }
+                Text("内置联网仅适用于 deepseek-flash。使用独立搜索与抓取时，DeepSeek 会按成功请求额外收取 API 费用。",
+                  style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
               }
             }
           }

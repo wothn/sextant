@@ -6,13 +6,17 @@ import android.util.Log
 import com.sextant.app.data.AgentWebSource
 import java.io.IOException
 import java.net.URI
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.reflect.KClass
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.serialization.json.*
 
 /** Bridges DeepSeek's Chat Completions extensions while Koog handles standard tool calls and streaming. */
-internal class DeepSeekChatExtensions(private val logWebTools: Boolean = false) {
+internal class DeepSeekChatExtensions(
+  private val logWebTools: Boolean = false,
+  private val builtInWeb: Boolean = true,
+) {
   private var assistantHistory: List<JsonObject?> = emptyList()
   var documentIds: Map<String, String> = emptyMap()
   var onWebActivity: suspend (String) -> Unit = {}
@@ -39,21 +43,35 @@ internal class DeepSeekChatExtensions(private val logWebTools: Boolean = false) 
       if (request == null || !AgentModelAccess.supportsExtendedChat(request.string("model").orEmpty())) {
         return client.sse(path, requestBody, requestBodyType, dataFilter, decodeStreamingResponse, processStreamingChunk, parameters, headers)
       }
-      val body = extendRequest(request)
+      val outgoing = extendRequest(request)
       return flow {
+        val requestId = if (logWebTools) webRequestIds.incrementAndGet() else 0L
         val reasoning = StringBuilder()
         var activity: String? = null
-        var webEvents = 0
-        var callChunks = 0
-        if (logWebTools) Log.d(WEB_LOG_TAG, "DeepSeek web stream started")
-        client.sse(path, body, String::class, dataFilter, { data ->
+        var responseId: String? = null
+        var finishReason: String? = null
+        var events = 0
+        var totalCalls = 0
+        if (logWebTools) {
+          val toolTypes = outgoing.array("tools").orEmpty().mapNotNull { (it as? JsonObject)?.string("type") }
+          val choice = outgoing.string("tool_choice") ?: if ("tool_choice" in outgoing) "object-or-null" else "default"
+          val thinking = outgoing.obj("thinking")?.string("type") ?: "default"
+          val history = assistantHistory.count { it?.array("server_tool_calls")?.isNotEmpty() == true }
+          Log.d(WEB_LOG_TAG, "request=$requestId model=${outgoing.string("model")} tools=$toolTypes choice=$choice thinking=$thinking webHistory=$history")
+        }
+        client.sse(path, outgoing.toString(), String::class, dataFilter, { data ->
           val chunk = Json.parseToJsonElement(data).jsonObject
+          if (logWebTools && responseId == null) responseId = chunk.string("id")
           if (chunk.obj("error") != null) throw IOException("DeepSeek 流式响应中断")
           chunk.array("choices")?.firstOrNull()?.let { it as? JsonObject }?.let { choice ->
             val delta = choice.obj("delta")
             delta?.string("reasoning_content")?.let(reasoning::append)
             choice.obj("server_tool_event")?.let { event ->
-              if (logWebTools) logWebPayload("server_tool_event #${++webEvents}", event)
+              if (logWebTools) {
+                events++
+                val call = event.obj("call")
+                Log.d(WEB_LOG_TAG, "request=$requestId event=${event.string("type")} action=${call?.obj("action")?.string("type")} status=${call?.string("status")} error=${call?.obj("error")?.string("code")}")
+              }
               when (event.string("type")) {
                 "step_reasoning_done" -> reasoning.clear()
                 "call_started" -> {
@@ -65,7 +83,9 @@ internal class DeepSeekChatExtensions(private val logWebTools: Boolean = false) 
               }
             }
             val calls = delta?.array("server_tool_calls")?.takeIf { it.isNotEmpty() }
-            if (logWebTools && calls != null) logWebPayload("server_tool_calls #${++callChunks}", calls)
+            if (logWebTools && calls != null) {
+              totalCalls = calls.sumOf { (it as? JsonObject)?.array("calls")?.size ?: 0 }
+            }
             val annotations = delta?.array("annotations")?.takeIf { it.isNotEmpty() }
             if (calls != null || annotations != null) response = buildJsonObject {
               calls?.let {
@@ -74,7 +94,9 @@ internal class DeepSeekChatExtensions(private val logWebTools: Boolean = false) 
               }
               annotations?.let { put("annotations", it) }
             }
-            if (choice.string("finish_reason") == "content_filter") throw IOException("DeepSeek 未能返回回复")
+            val reason = choice.string("finish_reason")
+            if (reason != null) finishReason = reason
+            if (reason == "content_filter") throw IOException("DeepSeek 未能返回回复")
           }
           // Koog requires a fingerprint, while the service can omit it on web tool events.
           val compatible = if (chunk.string("system_fingerprint") == null) {
@@ -86,12 +108,12 @@ internal class DeepSeekChatExtensions(private val logWebTools: Boolean = false) 
           activity = null
           emit(frame)
         }
-        if (logWebTools) Log.d(WEB_LOG_TAG, "DeepSeek web stream finished: events=$webEvents, callChunks=$callChunks")
+        if (logWebTools) Log.d(WEB_LOG_TAG, "request=$requestId response=$responseId finish=$finishReason events=$events calls=$totalCalls")
       }
     }
   }
 
-  private fun extendRequest(request: JsonObject): String {
+  private fun extendRequest(request: JsonObject): JsonObject {
     var assistantIndex = 0
     val messages = requireNotNull(request.array("messages"))
     val replayWeb = assistantHistory.any { it != null }
@@ -120,12 +142,12 @@ internal class DeepSeekChatExtensions(private val logWebTools: Boolean = false) 
     return buildJsonObject {
       request.forEach(::put)
       put("messages", JsonArray(extended))
-      put("tools", buildJsonArray {
+      if (builtInWeb) put("tools", buildJsonArray {
         request.array("tools")?.forEach { add(it) }
         add(buildJsonObject { put("type", "deepseek_web_search") })
         add(buildJsonObject { put("type", "deepseek_read_url") })
       })
-    }.toString()
+    }
   }
 
   private fun addDocuments(message: JsonObject): JsonObject {
@@ -156,18 +178,7 @@ internal class DeepSeekChatExtensions(private val logWebTools: Boolean = false) 
 
 private const val WEB_RESPONSE = "sextant_deepseek_web"
 private const val WEB_LOG_TAG = "SextantDeepSeekWeb"
-
-private fun logWebPayload(label: String, payload: JsonElement) {
-  val json = payload.toString()
-  // Keep each payload part below Logcat's byte limit and preserve surrogate pairs.
-  var start = 0
-  while (start < json.length) {
-    var end = (start + 1000).coerceAtMost(json.length)
-    if (end < json.length && json[end - 1].isHighSurrogate()) end--
-    Log.d(WEB_LOG_TAG, "$label @$start: ${json.substring(start, end)}")
-    start = end
-  }
-}
+private val webRequestIds = AtomicLong()
 
 private fun JsonObject.obj(key: String) = this[key] as? JsonObject
 private fun JsonObject.array(key: String) = this[key] as? JsonArray

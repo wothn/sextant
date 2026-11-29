@@ -22,7 +22,8 @@ internal class LedgerAgent(
   private val store: AgentConversationStore,
   private val images: AgentImageStore = AgentImageStore(context),
   private val models: (AgentSettings) -> AgentModelConnection = {
-    AgentModelAccess(it.apiKey, logWebTools = context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0)
+    AgentModelAccess(it.apiKey, logWebTools = context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0,
+      standaloneSearch = it.webMode == AgentWebMode.STANDALONE)
   },
 ) {
   suspend fun run(runId: String, settings: AgentSettings, attemptId: String? = null): String = withTimeout(15 * 60 * 1000L) {
@@ -53,8 +54,8 @@ internal class LedgerAgent(
     val session = AgentRunSession(store, runId, attemptId, latest.id, previous)
     AgentLedgerQuery.capture(context, repository).use { ledger ->
       val trace = AgentTraceRecorder(store, runId, attemptId = attemptId)
-      val registry = ledgerTools(context, repository, store, runId, attemptId, ledger, trace)
       models(settings).use { access ->
+        val registry = ledgerTools(context, repository, store, runId, attemptId, ledger, trace, access.standaloneWeb)
         access.configureExtensions(markers.entries.associate { (id, marker) -> marker to documentIds.getValue(id) }) { activity ->
           store.update(persist = false) { state ->
             if (state.ownsRun(runId, attemptId)) state.copy(activity = activity) else state
@@ -63,7 +64,7 @@ internal class LedgerAgent(
         val config = AIAgentConfig(
           model = AgentModelAccess.model(settings.model, hasImages),
           prompt = prompt("sextant-chat", params = deepSeekChatParams(settings.reasoning)) {
-            message(Message.System(ledgerInstructions(), RequestMetaInfo.Empty))
+            message(Message.System(ledgerInstructions(access.standaloneWeb != null), RequestMetaInfo.Empty))
             history.forEach { message(it) }
           },
           maxAgentIterations = 40,

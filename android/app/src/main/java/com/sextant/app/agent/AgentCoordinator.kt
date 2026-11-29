@@ -180,7 +180,7 @@ class AgentCoordinator(
       val result = LedgerAgent(context, repository, store, images).run(id, config, attemptId)
       val turn = store.load().transcript.firstOrNull { it.runId == id }
       val protocol = turn?.let(AgentTranscriptCodec::decode).orEmpty()
-      val sources = deepSeekWebSources(protocol)
+      val sources = (deepSeekWebSources(protocol) + standaloneWebSources(protocol)).distinctBy { it.url }
       val details = ledgerDetailsFrom(protocol)
       store.update { current -> if (!current.ownsRun(id, attemptId)) current else current.copy(
         messages = current.messages + AgentMessage(UUID.randomUUID().toString(), "assistant", result, id, sources = sources, details = details),

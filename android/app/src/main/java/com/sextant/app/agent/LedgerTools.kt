@@ -101,7 +101,7 @@ private suspend fun buildDraft(repository: SextantRepository, ledger: AgentLedge
     args.description ?: before?.description.orEmpty(), date, before?.updatedAt, before)
 }
 
-internal fun ledgerTools(context: android.content.Context, repository: SextantRepository, store: AgentConversationStore, runId: String, attemptId: String?, ledger: AgentLedgerQuery, trace: AgentTraceRecorder): ToolRegistry {
+internal fun ledgerTools(context: android.content.Context, repository: SextantRepository, store: AgentConversationStore, runId: String, attemptId: String?, ledger: AgentLedgerQuery, trace: AgentTraceRecorder, web: DeepSeekStandaloneWeb? = null): ToolRegistry {
   val schemaTool = object : SimpleTool<SchemaArgs>(typeToken<SchemaArgs>(), "inspect_ledger_schema", "查看可查询的账本表结构、字段、时间和消费统计口径。查询前先查看结构。") {
     override suspend fun execute(args: SchemaArgs): String = trace.tool("inspect_ledger_schema", Json.encodeToString(SchemaArgs.serializer(), args), "正在查看账本结构…") {
       toolResult({ "账本结构与统计口径已读取" }) { ledger.schema() }
@@ -147,5 +147,23 @@ internal fun ledgerTools(context: android.content.Context, repository: SextantRe
     "用户要求设闹钟时向系统时钟发送请求。hour 为24小时制，minute 为分钟。weekdays 周一=1 至周日=7，空表示下次该时间响一次。指定未来日期的单次提醒用日历。") {
     override suspend fun execute(args: AlarmArgs) = deviceAction("set_clock_alarm", Json.encodeToString(args)) { setClockAlarm(context, args) }
   }
-  return ToolRegistry { tool(calendarTool); tool(alarmTool); tool(schemaTool); tool(queryTool); tool(changeTool); tool(detailTool) }
+  return ToolRegistry {
+    tool(calendarTool); tool(alarmTool); tool(schemaTool); tool(queryTool); tool(changeTool); tool(detailTool)
+    if (web != null) {
+      tool(object : SimpleTool<WebSearchArgs>(typeToken<WebSearchArgs>(), PUBLIC_WEB_SEARCH,
+        "用独立联网接口搜索公开资料。query 为 1–128 字的公开关键词，禁止发送个人信息、账本内容或密钥。") {
+        override suspend fun execute(args: WebSearchArgs) =
+          trace.tool(PUBLIC_WEB_SEARCH, Json.encodeToString(args), "正在联网搜索…") {
+            toolResult({ "搜索完成，返回 ${JSONObject(it).getJSONArray("results").length()} 条来源" }) { web.search(args.query) }
+          }
+      })
+      tool(object : SimpleTool<WebFetchArgs>(typeToken<WebFetchArgs>(), PUBLIC_WEB_FETCH,
+        "用独立抓取接口读取公开 HTTP(S) 网页。使用用户给出的公开链接或搜索返回的链接，禁止发送私有链接或密钥。") {
+        override suspend fun execute(args: WebFetchArgs) =
+          trace.tool(PUBLIC_WEB_FETCH, Json.encodeToString(args), "正在抓取公开网页…") {
+            toolResult({ "已读取网页" }) { web.fetch(args.url) }
+          }
+      })
+    }
+  }
 }

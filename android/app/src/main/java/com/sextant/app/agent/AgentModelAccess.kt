@@ -38,6 +38,7 @@ internal fun deepSeekChatParams(reasoning: AgentReasoning): LLMParams {
 /** 模型能力与客户端生命周期集中在供应商适配层。 */
 internal interface AgentModelConnection : Closeable {
   val executor: PromptExecutor
+  val standaloneWeb: DeepSeekStandaloneWeb? get() = null
   fun configureExtensions(documentIds: Map<String, String>, onWebActivity: suspend (String) -> Unit) = Unit
   fun prepareRequest(messages: List<Message>) = Unit
   fun completeResponse(message: Message.Assistant): Message.Assistant = message
@@ -47,8 +48,10 @@ internal class AgentModelAccess(
   apiKey: String,
   private val http: HttpClient = HttpClient(OkHttp),
   logWebTools: Boolean = false,
+  standaloneSearch: Boolean = false,
 ) : AgentModelConnection {
-  private val extensions = DeepSeekChatExtensions(logWebTools)
+  override val standaloneWeb = if (standaloneSearch) DeepSeekStandaloneWeb(apiKey, http) else null
+  private val extensions = DeepSeekChatExtensions(logWebTools, builtInWeb = !standaloneSearch)
   private val factory = KtorKoogHttpClient.Factory(http)
   val client = DeepSeekLLMClient(apiKey = apiKey, httpClientFactory = object : KoogHttpClient.Factory {
     override fun create(

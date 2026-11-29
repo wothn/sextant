@@ -142,6 +142,8 @@ private fun AgentToolEntry(entry: AgentTraceEntry) {
   val title = when (entry.title) {
     "inspect_ledger_schema" -> "读取账本结构"
     "query_ledger" -> "查询账本"
+    "search_public_web" -> "联网搜索"
+    "fetch_public_page" -> "抓取公开网页"
     "prepare_transaction_change" -> "准备记账变更"
     "show_ledger_details" -> "整理账本明细"
     else -> entry.title
