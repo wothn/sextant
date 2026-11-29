@@ -105,18 +105,16 @@ fun CategoryManagement(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                   Text("${if (browsingParent != null) "子分类" else type.label + "分类"} · $count 个",
                     color = SextantColors.TextMuted, style = MaterialTheme.typography.labelLarge)
-                  SextantSurface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
-                    CategoryBrowser(
-                      categories = group, parentId = browsingParentId,
-                      onParentChange = { browsingParentId = it },
-                      actions = { category ->
-                        CategoryActions(category, categories,
-                          onAddChild = { parentForNewChildId = category.id },
-                          onEdit = { editingCategoryId = category.id },
-                          onArchive = { pendingArchiveId = category.id })
-                      },
-                    )
-                  }
+                  CategoryBrowser(
+                    categories = group, parentId = browsingParentId,
+                    onParentChange = { browsingParentId = it },
+                    actions = { category ->
+                      CategoryActions(category, categories,
+                        onAddChild = { parentForNewChildId = category.id },
+                        onEdit = { editingCategoryId = category.id },
+                        onArchive = { pendingArchiveId = category.id })
+                    },
+                  )
                 }
               }
             }

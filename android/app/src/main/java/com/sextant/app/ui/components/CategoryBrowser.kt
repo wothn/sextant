@@ -97,7 +97,7 @@ fun CategoryBrowser(
             else -> null
           },
           trailing = {
-            if (children > 0) {
+            if (children > 0 && selectable) {
               // 管理上下文里整行点击已经进子级，箭头只做提示，不再是一个需要辨认的额外按钮。
               CategoryDrillInButton(
                 category = category,

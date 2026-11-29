@@ -191,7 +191,6 @@ private fun SettingsOverview(
     SextantFlexibleHeader(
       title = "设置",
       scrollState = listState,
-      subtitle = "管理账本、外观与数据",
       modifier = Modifier.padding(horizontal = 20.dp),
     )
     LazyColumn(
@@ -221,13 +220,12 @@ private fun SettingsOverview(
       }
       item {
         SettingsSection("外观") {
-          Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+          Column(Modifier.padding(horizontal = 4.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
               SettingsIcon(Icons.Outlined.Palette)
               Spacer(Modifier.width(12.dp))
               Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("显示主题", style = MaterialTheme.typography.titleMedium)
-                Text(themePreference.description(), color = SextantColors.TextMuted, style = MaterialTheme.typography.bodyMedium)
               }
             }
             SextantSegmentedButtonGroup(
@@ -262,18 +260,14 @@ private fun SettingsOverview(
           }
           SettingsEntry(
             title = "导出备份",
-            description = "保存完整账本与设置",
             icon = Icons.Outlined.ArrowDownward,
             enabled = !isBusy,
-            trailingLabel = if (isBusy) null else "导出",
             onClick = onBackupExport,
           )
           SettingsEntry(
             title = "从备份恢复",
-            description = "覆盖当前账本，恢复前需确认",
             icon = Icons.Outlined.ArrowUpward,
             enabled = !isBusy,
-            trailingLabel = "导入",
             onClick = onBackupImport,
           )
         }
@@ -309,9 +303,7 @@ private fun SettingsSection(title: String, content: @Composable ColumnScope.() -
       color = SextantColors.TextMuted,
       style = MaterialTheme.typography.titleSmall.sextantEmphasized(),
     )
-    SextantSurface(modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
-      Column(content = content)
-    }
+    Column(content = content)
   }
 }
 
@@ -344,41 +336,22 @@ private fun AutomationOverview(
     "微信".takeIf { settings.wechatEnabled },
     "支付宝".takeIf { settings.alipayEnabled },
   ).joinToString("、")
-  SextantSurface(
-    modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large)
-      .clickable(role = Role.Button, onClick = onClick),
-    shape = MaterialTheme.shapes.large,
-  ) {
-    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-      Row(verticalAlignment = Alignment.CenterVertically) {
-        SettingsIcon(Icons.Outlined.AutoAwesome, highlighted = true)
-        Spacer(Modifier.width(12.dp))
-        Text("自动记账", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-        Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = SextantColors.TextMuted)
-      }
-      Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(
-          if (settings.enabled) "记账开关已开启" else "记账开关未开启",
-          style = MaterialTheme.typography.headlineSmall.sextantEmphasized(),
-        )
-        Text(
-          when {
-            !settings.enabled -> "识别支付通知与页面，减少手动录入"
-            sources.isEmpty() -> "尚未启用支付应用，进入配置"
-            else -> "$sources · 授权与运行状态请进入查看"
-          },
-          color = SextantColors.TextMuted,
-          style = MaterialTheme.typography.bodyMedium,
-        )
-      }
-    }
-  }
+  SettingsEntry(
+    title = "自动记账",
+    icon = Icons.Outlined.AutoAwesome,
+    trailingLabel = when {
+      !settings.enabled -> "已关闭"
+      sources.isEmpty() -> "未选择支付应用"
+      else -> sources
+    },
+    onClick = onClick,
+  )
 }
 
 @Composable
 private fun SettingsEntry(
   title: String,
-  description: String,
+  description: String? = null,
   icon: ImageVector,
   enabled: Boolean = true,
   trailingLabel: String? = null,
@@ -392,7 +365,7 @@ private fun SettingsEntry(
       .fillMaxWidth()
       .clip(MaterialTheme.shapes.large)
       .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-      .padding(horizontal = 20.dp, vertical = 16.dp),
+      .padding(horizontal = 4.dp, vertical = 12.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
     SettingsIcon(icon, enabled = enabled)
@@ -402,7 +375,7 @@ private fun SettingsEntry(
       verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
       Text(title, color = titleColor, style = MaterialTheme.typography.titleMedium)
-      Text(description, color = descriptionColor, style = MaterialTheme.typography.bodyMedium)
+      if (description != null) Text(description, color = descriptionColor, style = MaterialTheme.typography.bodyMedium)
     }
     Spacer(Modifier.width(12.dp))
     when {
@@ -418,23 +391,9 @@ private fun SettingsEntry(
 }
 
 @Composable
-private fun SettingsIcon(icon: ImageVector, enabled: Boolean = true, highlighted: Boolean = false) {
-  SextantSurface(
-    modifier = Modifier.size(44.dp),
-    color = if (enabled && highlighted) SextantColors.AccentSoft else SextantColors.SurfaceContainer,
-    shape = MaterialTheme.shapes.large,
-  ) {
-    Icon(
-      imageVector = icon,
-      contentDescription = null,
-      tint = when {
-        !enabled -> SextantColors.TextSubtle
-        highlighted -> SextantColors.AccentStrong
-        else -> SextantColors.TextMuted
-      },
-      modifier = Modifier.padding(9.dp),
-    )
-  }
+private fun SettingsIcon(icon: ImageVector, enabled: Boolean = true) {
+  Icon(icon, contentDescription = null, modifier = Modifier.size(24.dp),
+    tint = if (enabled) SextantColors.TextMuted else SextantColors.TextSubtle)
 }
 
 private enum class SettingsDestination {
@@ -449,13 +408,6 @@ private fun ThemePreference.label(): String = when (this) {
   ThemePreference.Dark -> "深色"
   ThemePreference.System -> "系统"
   ThemePreference.Dynamic -> "壁纸"
-}
-
-private fun ThemePreference.description(): String = when (this) {
-  ThemePreference.Light -> "始终使用明亮界面"
-  ThemePreference.Dark -> "始终使用深色界面"
-  ThemePreference.System -> "跟随手机的系统设置"
-  ThemePreference.Dynamic -> "跟随壁纸取色，需要 Android 12 及以上"
 }
 
 private fun BackupSummary.restoreMessage(): String =

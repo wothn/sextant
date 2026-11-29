@@ -17,8 +17,8 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.ui.unit.dp
 import com.sextant.app.data.AppState
 import com.sextant.app.data.SextantRepository
@@ -31,7 +31,6 @@ import com.sextant.app.ui.util.displayName
 @Composable
 fun MerchantCategoryRulesScreen(state: AppState, repository: SextantRepository, onNavigateBack: () -> Unit) {
   var query by rememberSaveable { mutableStateOf("") }
-  var showExplanation by rememberSaveable { mutableStateOf(false) }
   val rules = state.merchantCategoryRules.filter { it.merchantName.contains(query.trim(), ignoreCase = true) }
   var editingKey by rememberSaveable { mutableStateOf<String?>(null) }
   var deletingKey by rememberSaveable { mutableStateOf<String?>(null) }
@@ -65,55 +64,49 @@ fun MerchantCategoryRulesScreen(state: AppState, repository: SextantRepository, 
     LazyColumn(
       modifier = Modifier.weight(1f),
       contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 20.dp + LocalBottomBarInset.current),
-      verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-      item(key = "explanation") {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-          Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("规则说明", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-            SextantTextButton(onClick = { showExplanation = !showExplanation }) {
-              Text(if (showExplanation) "收起" else "展开")
-            }
-          }
-          if (showExplanation) {
-            Text("消费入账时优先使用你记住的分类，其次匹配常见商户。无法确定时保留未分类。", color = SextantColors.TextMuted)
-            Text("内置：星巴克、瑞幸等 → 奶茶咖啡；肯德基、麦当劳等 → 正餐；滴滴出行等 → 打车。", color = SextantColors.TextMuted, style = MaterialTheme.typography.bodySmall)
-            Text("编辑有已识别商户的消费记录时，可选择「以后该商户也使用此分类」。规则按完整商户名匹配，不合并不同门店。", color = SextantColors.TextMuted, style = MaterialTheme.typography.bodySmall)
-            Text("修改或删除规则只影响以后的消费，不会改动已有流水。", color = SextantColors.TextMuted, style = MaterialTheme.typography.bodySmall)
-          }
-        }
-      }
-      item(key = "count") {
-        Text(if (query.isBlank()) "已记住 ${rules.size} 个商户" else "找到 ${rules.size} 个商户", style = MaterialTheme.typography.titleMedium)
-      }
-      if (rules.isEmpty()) {
-        item(key = "empty") {
-          EmptyCard(
-            title = if (state.merchantCategoryRules.isEmpty()) "还没有记住的商户分类" else "没有找到匹配的商户",
-            description = if (state.merchantCategoryRules.isEmpty()) "编辑已识别商户的消费记录，勾选「以后该商户也使用此分类」即可添加。" else "试试其他商户名称，或清空搜索查看全部规则。",
+      item {
+        if (rules.isNotEmpty()) {
+          Text(
+            if (query.isBlank()) "已记住 ${rules.size} 个商户" else "找到 ${rules.size} 个商户",
+            color = SextantColors.TextMuted, style = MaterialTheme.typography.labelLarge,
           )
+        } else {
+          Text(
+            if (state.merchantCategoryRules.isEmpty()) "暂无商户规则" else "没有找到匹配的商户",
+            style = MaterialTheme.typography.titleMedium,
+          )
+          if (state.merchantCategoryRules.isEmpty()) {
+            Text("编辑消费记录时，勾选「以后该商户也使用此分类」即可添加。",
+              color = SextantColors.TextMuted, style = MaterialTheme.typography.bodyMedium)
+          }
         }
       }
       items(rules, key = { it.merchantKey }) { rule ->
-        SextantCard {
-          Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        var menuOpen by remember { mutableStateOf(false) }
+        Row(
+          Modifier.fillMaxWidth().clickable(onClickLabel = "修改分类") {
+            selectedCategoryId = rule.categoryId
+            parentId = null
+            editingKey = rule.merchantKey
+          }.heightIn(min = 64.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Column(Modifier.weight(1f).padding(vertical = 10.dp, horizontal = 4.dp)) {
             Text(rule.merchantName, style = MaterialTheme.typography.titleMedium)
-            Text(state.categories.firstOrNull { it.id == rule.categoryId && it.type == TransactionType.Expense }
-              ?.displayName(state.categories) ?: "分类已停用或变更，请重新选择", color = SextantColors.TextMuted)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-              SextantTextButton(
-                onClick = {
-                  selectedCategoryId = rule.categoryId
-                  parentId = null
-                  editingKey = rule.merchantKey
-                },
-                modifier = Modifier.semantics { contentDescription = "修改${rule.merchantName}的分类" },
-              ) { Text("修改分类") }
-              SextantTextButton(
-                onClick = { deletingKey = rule.merchantKey },
-                contentColor = SextantColors.Danger,
-                modifier = Modifier.semantics { contentDescription = "删除${rule.merchantName}的规则" },
-              ) { Text("删除规则") }
+            val category = state.categories.firstOrNull { it.id == rule.categoryId && it.type == TransactionType.Expense }
+            Text(category?.displayName(state.categories) ?: "分类已停用或变更，请重新选择",
+              color = SextantColors.TextMuted, style = MaterialTheme.typography.bodyMedium)
+          }
+          Box {
+            SextantIconButton(onClick = { menuOpen = true }) {
+              Icon(Icons.Outlined.MoreVert, contentDescription = "${rule.merchantName}的更多操作")
+            }
+            SextantDropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+              SextantDropdownMenuItem(text = { Text("删除规则", color = SextantColors.Danger) }, onClick = {
+                menuOpen = false
+                deletingKey = rule.merchantKey
+              })
             }
           }
         }
