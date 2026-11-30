@@ -11,7 +11,15 @@ internal class LedgerCalendar(items: List<TransactionListItem>) {
   val years = items.groupBy { it.transaction.transactionDate.toLocalDate().year }
     .mapValues { LedgerCalculations.summarize(it.value) }
   val summaries = days.mapValues { LedgerCalculations.summarize(it.value) }
+
+  fun weeks(month: YearMonth): List<CalendarWeek> = calendarDays(month).chunked(7).map { row ->
+    val dates = row.filterNotNull()
+    val entries = dates.flatMap { days[it].orEmpty() }
+    CalendarWeek(dates, LedgerCalculations.summarize(entries), entries.size)
+  }
 }
+
+internal data class CalendarWeek(val dates: List<LocalDate>, val summary: Summary, val entryCount: Int)
 
 /** Monday first, with blanks only to complete the first and last week. */
 internal fun calendarDays(month: YearMonth): List<LocalDate?> {

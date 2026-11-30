@@ -333,7 +333,6 @@ fun SextantApp(
                       if (calendar) LedgerCalendarScreen(
                         state = pageData,
                         filter = filter,
-                        onFilterChanged = { filter = it },
                         onBack = { showCalendar = false },
                         onTransactionClick = { saveAction.dismissError(); editingId = it.transaction.id },
                       ) else HomeScreen(

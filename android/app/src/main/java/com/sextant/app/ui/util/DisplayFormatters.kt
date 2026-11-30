@@ -197,6 +197,15 @@ fun calendarAmount(cents: Long): String = when {
 
 fun calendarDateLabel(date: LocalDate): String = "${date.year}年${date.monthValue}月${date.dayOfMonth}日"
 
+fun calendarDayLabel(date: LocalDate): String =
+  "${date.monthValue}月${date.dayOfMonth}日 ${weekdayLabels[date.dayOfWeek.value - 1]}"
+
+/** Calendar weeks are clipped to the displayed month. */
+fun calendarWeekLabel(start: LocalDate, end: LocalDate): String {
+  val firstDay = "${start.monthValue}月${start.dayOfMonth}日"
+  return if (start == end) firstDay else "$firstDay–${end.dayOfMonth}日"
+}
+
 fun spendingShareLabel(amountCents: Long, totalCents: Long): String {
   if (totalCents <= 0) return "—"
   val percent = amountCents.toDouble() / totalCents * 100

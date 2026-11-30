@@ -52,4 +52,37 @@ class LedgerCalendarTest {
     assertEquals("1.0万", calendarAmount(1000000))
     assertEquals("1.0亿", calendarAmount(10000000000))
   }
+
+  @Test fun monthWeeksExcludeNeighboringDatesAndReconcileWithMonthTotals() {
+    val month = YearMonth.of(2026, 11)
+    fun entry(date: LocalDate, type: TransactionType, cents: Long, counted: Boolean = true): TransactionListItem {
+      val timestamp = date.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+      return TransactionListItem(
+        Transaction("$timestamp-$type-$cents", null, null, cents, type, "", timestamp, timestamp, timestamp),
+        "", 0, "", counted,
+      )
+    }
+    val first = month.atDay(1)
+    val last = month.atEndOfMonth()
+    val calendar = LedgerCalendar(listOf(
+      entry(first.minusDays(1), TransactionType.Expense, 800),
+      entry(first, TransactionType.Expense, 100),
+      entry(first.plusDays(1), TransactionType.Income, 500),
+      entry(first.plusDays(1), TransactionType.Expense, 300, counted = false),
+      entry(last, TransactionType.Transfer, 900),
+      entry(last.plusDays(1), TransactionType.Income, 700),
+    ))
+
+    val weeks = calendar.weeks(month)
+    assertEquals(listOf(1, 7, 7, 7, 7, 1), weeks.map { it.dates.size })
+    assertEquals((1..month.lengthOfMonth()).map(month::atDay), weeks.flatMap { it.dates })
+    assertEquals(listOf(1, 2, 0, 0, 0, 1), weeks.map { it.entryCount })
+    assertEquals(Summary(0, 100), weeks.first().summary)
+    assertEquals(Summary(500, 0), weeks[1].summary)
+    assertEquals(Summary(0, 0), weeks.last().summary)
+    assertEquals(
+      calendar.months[month],
+      Summary(weeks.sumOf { it.summary.incomeCents }, weeks.sumOf { it.summary.expenseCents }),
+    )
+  }
 }
