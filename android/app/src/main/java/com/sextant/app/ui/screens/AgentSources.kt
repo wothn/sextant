@@ -20,6 +20,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.SubcomposeAsyncImage
 import com.sextant.app.data.AgentWebSource
+import com.sextant.app.ui.components.limitBottomSheetHeight
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -38,7 +39,7 @@ internal fun AgentSources(sources: List<AgentWebSource>) {
   }
   if (expanded) {
     val handler = LocalUriHandler.current
-    ModalBottomSheet(onDismissRequest = { expanded = false }) {
+    ModalBottomSheet(onDismissRequest = { expanded = false }, modifier = Modifier.limitBottomSheetHeight()) {
       Text("回答来源", Modifier.padding(horizontal = 24.dp, vertical = 8.dp), style = MaterialTheme.typography.titleLarge)
       LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
         items(sources) { source ->

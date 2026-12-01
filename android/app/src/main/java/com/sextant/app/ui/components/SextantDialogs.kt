@@ -12,14 +12,33 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
 import com.sextant.app.ui.theme.SextantColors
 import com.sextant.app.ui.theme.SextantSheetShape
+import kotlin.math.roundToInt
 
 // ---------------------------------------------------------------------------
 // 底部面板与日期时间
 // ---------------------------------------------------------------------------
+
+private const val BottomSheetTopGapFraction = 0.15f
+
+@Composable
+internal fun Modifier.limitBottomSheetHeight(): Modifier {
+  val topInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top)
+  return layout { measurable, constraints ->
+    // 将预留空间放在面板上方，拖拽锚点就仍然以窗口底部为基准。
+    val topGap = maxOf(
+      topInsets.getTop(this),
+      (constraints.maxHeight * BottomSheetTopGapFraction).roundToInt(),
+    ).coerceAtMost(constraints.maxHeight)
+    val sheet = measurable.measure(constraints.offset(vertical = -topGap))
+    layout(sheet.width, sheet.height + topGap) { sheet.placeRelative(0, topGap) }
+  }.consumeWindowInsets(topInsets)
+}
 
 /** 底部面板：28dp 顶部圆角、Surface 底、统一拖动柄、无描边。 */
 @Composable
@@ -30,8 +49,7 @@ fun SextantBottomSheet(
   content: @Composable ColumnScope.() -> Unit,
 ) {
   ModalBottomSheet(onDismissRequest = onDismissRequest, sheetState = sheetState, sheetGesturesEnabled = sheetGesturesEnabled,
-    // 顶部安全区固定在面板外，避免拖动时内容高度随 top inset 改变，反复重建拖拽锚点。
-    modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)),
+    modifier = Modifier.limitBottomSheetHeight(),
     contentWindowInsets = { WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom) },
     shape = SextantSheetShape,
     containerColor = SextantColors.SurfaceContainerLow, contentColor = SextantColors.Text, tonalElevation = 0.dp,

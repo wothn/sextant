@@ -123,7 +123,7 @@ fun LedgerFilterSheet(
 
   val focus = LocalFocusManager.current
   val scrollState = rememberScrollState()
-  val sheetHeight = (LocalConfiguration.current.screenHeightDp * 0.92f).dp
+  val categoryPageHeight = (LocalConfiguration.current.screenHeightDp * 0.72f).dp
 
   val typeCategories = state.categories.filter { draft.type == null || it.type == draft.type }
   val selectedCategory = typeCategories.firstOrNull { it.id == draft.categoryId }
@@ -144,7 +144,7 @@ fun LedgerFilterSheet(
       FilterCategoryPage(
         categories = typeCategories,
         selectedId = draft.categoryId,
-        modifier = Modifier.fillMaxWidth().height(sheetHeight * 0.78f),
+        modifier = Modifier.fillMaxWidth().height(categoryPageHeight),
         onBack = { choosingCategory = false },
         onSelect = { id ->
           draft = draft.copy(categoryId = id)
@@ -152,7 +152,7 @@ fun LedgerFilterSheet(
         },
       )
     } else {
-      Column(Modifier.fillMaxWidth().heightIn(max = sheetHeight)) {
+      Column(Modifier.fillMaxWidth()) {
         // 标题固定，长条件列表滚动时始终可见。
         Row(
           Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 4.dp),

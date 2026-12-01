@@ -34,7 +34,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -118,11 +117,9 @@ fun RecurringExpenseEditor(
   ) {
     val focus = LocalFocusManager.current
     BackHandler(enabled = panel != RecurringPanel.Form) { panel = RecurringPanel.Form }
-    val panelHeight = (LocalConfiguration.current.screenHeightDp * 0.86f).dp
     Column(
       Modifier
         .fillMaxWidth()
-        .then(if (panel == RecurringPanel.Form) Modifier.heightIn(max = panelHeight) else Modifier.height(panelHeight))
         .padding(horizontal = 24.dp),
     ) {
       Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {

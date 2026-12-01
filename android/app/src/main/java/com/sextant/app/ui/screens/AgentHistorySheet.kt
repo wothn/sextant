@@ -15,6 +15,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.sextant.app.data.AgentConversationSummary
+import com.sextant.app.ui.components.limitBottomSheetHeight
 import com.sextant.app.ui.util.agentConversationDate
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -27,6 +28,7 @@ internal fun AgentHistorySheet(
   onSelect: (String) -> Unit,
 ) {
   ModalBottomSheet(onDismissRequest = onDismiss,
+    modifier = Modifier.limitBottomSheetHeight(),
     sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
     Text("对话历史", style = MaterialTheme.typography.titleLarge,
       modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))

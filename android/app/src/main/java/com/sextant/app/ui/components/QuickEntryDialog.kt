@@ -26,7 +26,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -138,10 +137,8 @@ fun QuickEntryDialog(
     sheetGesturesEnabled = panel == EntryPanel.Form && !saving,
   ) {
     SextantPredictiveBackHandler(enabled = panel != EntryPanel.Form || saving) { if (!saving) returnOneLevel() }
-    val panelHeight = (LocalConfiguration.current.screenHeightDp * 0.86f).dp
     Column(
       Modifier.fillMaxWidth()
-        .then(if (panel == EntryPanel.Form) Modifier.heightIn(max = panelHeight) else Modifier.height(panelHeight))
         .padding(horizontal = 24.dp),
     ) {
       Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {

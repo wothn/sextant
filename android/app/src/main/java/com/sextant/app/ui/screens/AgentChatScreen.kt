@@ -59,6 +59,7 @@ import com.sextant.app.agent.AgentSpeechException
 import com.sextant.app.data.*
 import com.sextant.app.ui.components.LocalSnackbarHostState
 import com.sextant.app.ui.components.SextantAlertDialog
+import com.sextant.app.ui.components.limitBottomSheetHeight
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -429,6 +430,7 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
           }
           if (showModelMenu) {
             ModalBottomSheet(onDismissRequest = { showModelMenu = false },
+              modifier = Modifier.limitBottomSheetHeight(),
               sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
               Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
                 .padding(start = 24.dp, end = 24.dp, bottom = 24.dp)) {
