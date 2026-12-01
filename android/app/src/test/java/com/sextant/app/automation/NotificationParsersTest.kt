@@ -178,10 +178,28 @@ class NotificationParsersTest {
   }
 
   @Test
-  fun skipsTransferNotifications() {
+  fun recordsExplicitPersonalTransfersForSupportedApps() {
+    for (source in listOf(WECHAT_PACKAGE, ALIPAY_PACKAGE)) {
+      val incoming = notification(source, "转账提醒", "收到 张三 的转账 88.00 元")
+      val outgoing = notification(source, "转账提醒", "向 李四 转账成功 ¥25.00")
+      val received = (NotificationParserRegistry.parse(incoming) as LocalParseOutcome.Parsed).candidate
+      val sent = (NotificationParserRegistry.parse(outgoing) as LocalParseOutcome.Parsed).candidate
+
+      assertEquals(TransactionType.Income, received.direction)
+      assertEquals(AutomationKind.TransferIn, received.kind)
+      assertEquals("张三", received.counterparty)
+      assertEquals(8_800L, received.amountCents)
+      assertEquals(TransactionType.Expense, sent.direction)
+      assertEquals(AutomationKind.TransferOut, sent.kind)
+      assertEquals("李四", sent.counterparty)
+      assertEquals(2_500L, sent.amountCents)
+    }
+  }
+
+  @Test
+  fun skipsAccountAndUnspecifiedTransfers() {
     val notices = listOf(
       notification(ALIPAY_PACKAGE, "余额宝转出到卡成功", "余额宝转出到卡100元成功，本次余额宝快速到账服务由中信银行提供"),
-      notification(WECHAT_PACKAGE, "微信支付", "收到 张三 的转账 88.00 元"),
       notification(ALIPAY_PACKAGE, "交易提醒", "转入 ¥100.00，资金已到账"),
       notification(WECHAT_PACKAGE, "交易提醒", "转出 ¥100.00"),
     )
