@@ -67,11 +67,13 @@ fun QuickEntryDialog(
   var amountText by rememberSaveable(editing?.transaction?.id) { mutableStateOf(editing?.transaction?.amountCents?.let(::formatAmountPlain).orEmpty()) }
   var categoryId by rememberSaveable(editing?.transaction?.id) { mutableStateOf(if (editing != null) editing.transaction.categoryId else state.categories.firstOrNull { it.type == TransactionType.Expense }?.id) }
   var paymentMethodId by rememberSaveable(editing?.transaction?.id) {
-    val requested = editing?.transaction?.paymentMethodId ?: initialPaymentMethodId
-    mutableStateOf(
-      requested?.takeIf { id -> state.paymentMethods.any { it.id == id } }
-        ?: state.paymentMethods.firstOrNull()?.id,
-    )
+    val initialMethodId = if (editing != null) {
+      editing.transaction.paymentMethodId
+    } else {
+      initialPaymentMethodId?.takeIf { id -> state.paymentMethods.any { it.id == id } }
+        ?: state.paymentMethods.firstOrNull()?.id
+    }
+    mutableStateOf(initialMethodId)
   }
   var description by rememberSaveable(editing?.transaction?.id) { mutableStateOf(editing?.transaction?.description.orEmpty()) }
   var transactionDate by rememberSaveable(editing?.transaction?.id) { mutableStateOf(editing?.transaction?.transactionDate ?: System.currentTimeMillis()) }

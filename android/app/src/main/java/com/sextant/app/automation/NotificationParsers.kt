@@ -22,7 +22,7 @@ object NotificationParserRegistry {
     val directionMatch = ruleMatch?.let { it.direction to it.directionEvidence }
       ?: findDirection(content)
       ?: return LocalParseOutcome.Insufficient("direction_missing")
-    val kind = findKind(content, directionMatch.first)
+    val kind = ruleMatch?.kind ?: findKind(content, directionMatch.first)
     val reference = REFERENCE_REGEX.find(content)?.groupValues?.getOrNull(1)?.trim()?.takeIf(String::isNotBlank)
     val merchant = ruleMatch?.merchant.cleanParty()
       ?: extractMerchant(content, directionMatch.first)
@@ -53,10 +53,14 @@ object NotificationParserRegistry {
   fun isPlausibleFinancial(notification: CapturedNotification): Boolean {
     if (notification.sourcePackage !in SUPPORTED_PACKAGES) return false
     val title = notification.title.trim()
-    val content = normalizeContent(notification.normalizedText())
-    if (content.isBlank()) return false
+    val notificationText = notification.normalizedText()
+    val content = normalizeContent(notificationText)
+    if (content.isBlank() || WITHDRAWAL_NOTICE.containsMatchIn(notificationText) ||
+      ACCOUNT_TRANSFER_NOTICE.containsMatchIn(notificationText) ||
+      REPAYMENT_NOTICE.containsMatchIn(notificationText)) return false
     val ruleMatch = findRuleMatch(notification.sourcePackage, content)
     if (isPromotionalOrNonPayment(content) && !hasConfirmedPaymentSignal(content)) return false
+    if (TRANSFER_NOTICE.containsMatchIn(notificationText) && ruleMatch?.kind == null) return false
     if (ruleMatch != null) return true
 
     val trustedSource = when (notification.sourcePackage) {
@@ -84,7 +88,7 @@ object NotificationParserRegistry {
       ALIPAY_PACKAGE -> ALIPAY_RULES
       else -> return null
     }
-    return rules.firstNotNullOfOrNull { rule ->
+    return (PERSONAL_TRANSFER_RULES + rules).firstNotNullOfOrNull { rule ->
       val match = rule.pattern.find(content) ?: return@firstNotNullOfOrNull null
       val amountText = match.groups["amount"]?.value ?: return@firstNotNullOfOrNull null
       PaymentRuleMatch(
@@ -93,6 +97,7 @@ object NotificationParserRegistry {
         directionEvidence = DIRECTION_EVIDENCE_REGEX.find(match.value)?.value ?: match.value.take(60),
         merchant = rule.merchantGroup?.let { match.groups[it]?.value },
         counterparty = rule.counterpartyGroup?.let { match.groups[it]?.value },
+        kind = rule.kind,
       )
     }
   }
@@ -107,14 +112,7 @@ object NotificationParserRegistry {
 
   private fun findKind(content: String, direction: TransactionType): AutomationKind = when {
     content.contains("退款") || content.contains("退回") -> AutomationKind.Refund
-    content.contains("还款") -> AutomationKind.Repayment
-    content.contains("充值") -> AutomationKind.Recharge
-    content.contains("红包") -> AutomationKind.RedPacket
-    content.contains("转账") || content.contains("转入") || content.contains("转出") -> {
-      if (direction == TransactionType.Income) AutomationKind.TransferIn else AutomationKind.TransferOut
-    }
     direction == TransactionType.Income && (content.contains("收款") || content.contains("到账")) -> AutomationKind.Receipt
-    direction == TransactionType.Expense && content.contains("提现") -> AutomationKind.Withdrawal
     else -> AutomationKind.Purchase
   }
 
@@ -138,6 +136,7 @@ private data class PaymentRule(
   val pattern: Regex,
   val merchantGroup: String? = null,
   val counterpartyGroup: String? = null,
+  val kind: AutomationKind? = null,
 )
 
 private data class PaymentRuleMatch(
@@ -146,6 +145,7 @@ private data class PaymentRuleMatch(
   val directionEvidence: String,
   val merchant: String? = null,
   val counterparty: String? = null,
+  val kind: AutomationKind? = null,
 )
 
 fun parseAmountCents(value: String): Long? = runCatching {
@@ -193,11 +193,28 @@ private const val AMOUNT_CAPTURE = "(?<amount>[0-9]+(?:,[0-9]{3})*(?:\\.[0-9]{1,
 private const val OPTIONAL_CURRENCY = "[¥￥]?\\s*"
 private val PAY_TO_MERCHANT_REGEX = Regex("向\\s*(?!你|您)([^，,。；;]{1,40}?)\\s*付款")
 private val AMOUNTLESS_INCOMING_REGEX = Regex(
-  "(?:向你|向您)(?:付款|转账)|(?:给你|给您)转了一笔钱|收到[^，,。；;]{0,30}(?:转账|付款)|发来(?:一笔转账|一个红包)",
+  "(?:向你|向您)(?:付款|转账)|(?:给你|给您)转了一笔钱|收到[^，,。；;]{0,30}(?:转账|付款)|发来一笔转账",
 )
 private val DIRECTION_EVIDENCE_REGEX = Regex(
   "退款成功|退款到账|收到退款|已退款|成功收款|收款成功|收款到账|已收款|向你付款|向您付款|收到转账|到账|转入|" +
-    "付款码|已支付|已扣费|已续费|支付成功|付款成功|成功付款|已付款|向[^，,。；;]{1,40}付款|支出|消费|扣款|扣费|充值成功|还款成功",
+    "付款码|已支付|已扣费|已续费|支付成功|付款成功|成功付款|已付款|向[^，,。；;]{1,40}付款|支出|消费|扣款|扣费|充值成功",
+)
+
+private const val TRANSFER_PARTY = "(?<counterparty>(?!(?:一笔|本人|自己|我的|余额宝|零钱通|零钱|余额|银行卡))[^\\s，,。；;][^，,。；;]{0,39}?)"
+
+private val PERSONAL_TRANSFER_RULES = listOf(
+  PaymentRule(
+    TransactionType.Income,
+    Regex("(?:收到|来自)\\s*$TRANSFER_PARTY\\s*的?\\s*转账\\s*$OPTIONAL_CURRENCY$AMOUNT_CAPTURE\\s*元?"),
+    counterpartyGroup = "counterparty",
+    kind = AutomationKind.TransferIn,
+  ),
+  PaymentRule(
+    TransactionType.Expense,
+    Regex("(?:向|给)\\s*$TRANSFER_PARTY\\s*转账(?:成功)?\\s*$OPTIONAL_CURRENCY$AMOUNT_CAPTURE\\s*元?"),
+    counterpartyGroup = "counterparty",
+    kind = AutomationKind.TransferOut,
+  ),
 )
 
 private val WECHAT_RULES = listOf(
@@ -209,7 +226,6 @@ private val WECHAT_RULES = listOf(
     Regex("收到\\s*(?<counterparty>[^，,。；;]{1,40}?)\\s*的?(?:转账|付款)\\s*$OPTIONAL_CURRENCY$AMOUNT_CAPTURE\\s*元?"),
     counterpartyGroup = "counterparty",
   ),
-  PaymentRule(TransactionType.Income, Regex("(?:收到红包|红包到账|红包已存入零钱)[^0-9¥￥]{0,30}$OPTIONAL_CURRENCY$AMOUNT_CAPTURE\\s*元?")),
   PaymentRule(TransactionType.Income, Regex("(?:转账到账|转入|到账)\\s*$OPTIONAL_CURRENCY$AMOUNT_CAPTURE\\s*元?")),
   PaymentRule(
     TransactionType.Expense,
@@ -243,11 +259,27 @@ private val ALIPAY_RULES = listOf(
   PaymentRule(TransactionType.Expense, Regex("(?:支付|付款)\\s*[¥￥]\\s*$AMOUNT_CAPTURE\\s*元?")),
 )
 
+private val WITHDRAWAL_NOTICE = Regex(
+  """(?m)^\s*(?:你已|您已|已|零钱|余额)?\s*提现(?:成功|到账|已到账|申请|处理中|通知|结果|失败|至|到|\s*[¥￥\d０-９])""",
+)
+
+private val ACCOUNT_TRANSFER_NOTICE = Regex(
+  """(?m)^\s*(?:余额宝|零钱通|零钱|余额|银行卡)(?:资金)?\s*(?:已|成功)?(?:转入|转出|转账)|(?:转入|转出|转账)\s*(?:到|至|给)\s*(?:本人|自己|我的|银行卡)""",
+)
+
+private val TRANSFER_NOTICE = Regex(
+  """(?m)^\s*(?:(?:余额宝|零钱通|零钱|余额|银行卡)(?:资金)?\s*)?(?:(?:已|成功)?(?:转入|转出|转账)(?=\s*(?:$|[¥￥\d０-９，,。:：]|成功|到账|通知|提醒|到|至|给|从))|(?:收到|来自|向|给)[^，,。；;\n]{0,40}(?:的?转账|转了一笔钱)|(?:你|您)?(?:有|收到|发来|发出)一笔转账)""",
+)
+
+private val REPAYMENT_NOTICE = Regex(
+  """(?m)^\s*(?:(?:信用卡|花呗|借呗|白条|账单|贷款)(?:自动)?\s*)?(?:已|成功|自动)?还款(?=\s*(?:$|[¥￥\d０-９，,。:：]|成功|已完成|完成|到账|通知|提醒|金额|扣款|失败|处理中))""",
+)
+
 private val INCOMING_KEYWORDS = listOf(
   "退款成功", "已退款", "退款到账", "成功收款", "收款成功", "已收款", "收款到账", "到账", "转入", "收到", "退回",
 )
 private val OUTGOING_KEYWORDS = listOf(
-  "已支付", "已扣费", "支付成功", "付款成功", "成功付款", "已付款", "扣款", "消费", "转出", "充值成功", "还款成功", "发出",
+  "已支付", "已扣费", "支付成功", "付款成功", "成功付款", "已付款", "扣款", "消费", "转出", "充值成功", "发出",
 )
 private val STRONG_FINANCIAL_SIGNALS = INCOMING_KEYWORDS + OUTGOING_KEYWORDS + listOf(
   "向你付款", "向您付款", "给你转了一笔钱", "给您转了一笔钱", "转账成功", "一笔转账", "一笔钱", "收款通知", "付款通知",

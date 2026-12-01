@@ -190,11 +190,10 @@ fun SextantApp(
   }
   LaunchedEffect(requestedEditTransactionId) {
     val id = requestedEditTransactionId ?: return@LaunchedEffect
-    repository.findTransaction(id)?.let { item ->
+    if (repository.findTransaction(id) != null) {
       showQuickEntry = false
       pendingDelete = null
       saveAction.dismissError()
-      filter = LedgerFilter.forMonth(item.transaction.transactionDate)
       tab = Tab.Home
       showCalendar = false
       showAgent = false
