@@ -9,6 +9,61 @@ import org.junit.Test
 
 class NotificationParsersTest {
   @Test
+  fun skipsCreditCardRepaymentNotices() {
+    for (source in listOf(WECHAT_PACKAGE, ALIPAY_PACKAGE)) {
+      val notice = notification(source, "交易提醒", "信用卡还款成功 ¥100.00")
+      assertEquals(LocalParseOutcome.NotFinancial, NotificationParserRegistry.parse(notice))
+    }
+  }
+
+  @Test
+  fun rechargeIsAnOrdinaryExpense() {
+    val notice = notification(ALIPAY_PACKAGE, "交易提醒", "充值成功 ¥20.00")
+    val candidate = (NotificationParserRegistry.parse(notice) as LocalParseOutcome.Parsed).candidate
+    assertEquals(TransactionType.Expense, candidate.direction)
+    assertEquals(AutomationKind.Purchase, candidate.kind)
+    assertEquals(2_000L, candidate.amountCents)
+  }
+
+  @Test
+  fun repaymentPromotionDoesNotBlockPurchase() {
+    val notice = notification(ALIPAY_PACKAGE, "交易提醒", "已支付 ¥4.49。查看还款计划")
+    val candidate = (NotificationParserRegistry.parse(notice) as LocalParseOutcome.Parsed).candidate
+    assertEquals(AutomationKind.Purchase, candidate.kind)
+  }
+
+  @Test
+  fun skipsWithdrawalNoticesForSupportedApps() {
+    for (source in listOf(WECHAT_PACKAGE, ALIPAY_PACKAGE)) {
+      val notice = notification(source, "交易提醒", "提现成功，余额已扣款 ¥20.00，预计今日到账")
+      assertEquals(false, NotificationParserRegistry.isPlausibleFinancial(notice))
+      assertEquals(LocalParseOutcome.NotFinancial, NotificationParserRegistry.parse(notice))
+    }
+  }
+
+  @Test
+  fun purchaseWithWithdrawalPromotionRemainsPurchase() {
+    val result = NotificationParserRegistry.parse(
+      notification(ALIPAY_PACKAGE, "交易提醒", "已支付 ¥4.49。享免费提现等更多专属服务"),
+    ) as LocalParseOutcome.Parsed
+
+    assertEquals(TransactionType.Expense, result.candidate.direction)
+    assertEquals(AutomationKind.Purchase, result.candidate.kind)
+    assertEquals(449L, result.candidate.amountCents)
+  }
+
+  @Test
+  fun alipayExpenseWithRedPacketPromotionRemainsPurchase() {
+    val result = NotificationParserRegistry.parse(
+      notification(ALIPAY_PACKAGE, "交易提醒", "你有一笔4.49元的支出，点击领3元电费红包。"),
+    ) as LocalParseOutcome.Parsed
+
+    assertEquals(TransactionType.Expense, result.candidate.direction)
+    assertEquals(AutomationKind.Purchase, result.candidate.kind)
+    assertEquals(449L, result.candidate.amountCents)
+  }
+
+  @Test
   fun parsesWechatExpenseWithoutTreatingOrderNumberAsAmount() {
     val result = NotificationParserRegistry.parse(
       notification(
@@ -114,18 +169,26 @@ class NotificationParsersTest {
   }
 
   @Test
-  fun parsesWechatIncomingPaymentAndTransferCounterparty() {
+  fun parsesWechatIncomingPayment() {
     val paidToUser = NotificationParserRegistry.parse(
       notification(WECHAT_PACKAGE, "微信支付", "向你付款 100.00 元"),
     ) as LocalParseOutcome.Parsed
-    val transfer = NotificationParserRegistry.parse(
-      notification(WECHAT_PACKAGE, "微信支付", "收到 张三 的转账 88.00 元"),
-    ) as LocalParseOutcome.Parsed
-
     assertEquals(TransactionType.Income, paidToUser.candidate.direction)
     assertEquals(10_000L, paidToUser.candidate.amountCents)
-    assertEquals(AutomationKind.TransferIn, transfer.candidate.kind)
-    assertEquals("张三", transfer.candidate.counterparty)
+  }
+
+  @Test
+  fun skipsTransferNotifications() {
+    val notices = listOf(
+      notification(ALIPAY_PACKAGE, "余额宝转出到卡成功", "余额宝转出到卡100元成功，本次余额宝快速到账服务由中信银行提供"),
+      notification(WECHAT_PACKAGE, "微信支付", "收到 张三 的转账 88.00 元"),
+      notification(ALIPAY_PACKAGE, "交易提醒", "转入 ¥100.00，资金已到账"),
+      notification(WECHAT_PACKAGE, "交易提醒", "转出 ¥100.00"),
+    )
+    for (notice in notices) {
+      assertEquals(false, NotificationParserRegistry.isPlausibleFinancial(notice))
+      assertEquals(LocalParseOutcome.NotFinancial, NotificationParserRegistry.parse(notice))
+    }
   }
 
   @Test
