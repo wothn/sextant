@@ -20,8 +20,12 @@ class DiagnosticExportCoordinator(
   private val scope: CoroutineScope,
 ) {
   private val appContext = context.applicationContext
+  private val preferences = appContext.getSharedPreferences("diagnostic_export", Context.MODE_PRIVATE)
   private val mutableState = MutableStateFlow(DiagnosticExportState())
   val state = mutableState.asStateFlow()
+
+  val lastExportUri: Uri?
+    get() = preferences.getString("last_export_uri", null)?.let(Uri::parse)
 
   fun export(uri: Uri) {
     val current = mutableState.value
@@ -32,6 +36,7 @@ class DiagnosticExportCoordinator(
         withContext(Dispatchers.IO) {
           val stream = appContext.contentResolver.openOutputStream(uri, "wt") ?: error("output unavailable")
           stream.bufferedWriter(Charsets.UTF_8).use { it.write(report) }
+          preferences.edit().putString("last_export_uri", uri.toString()).apply()
         }
         mutableState.value = DiagnosticExportState(message = "诊断日志已导出。")
       } catch (cancelled: CancellationException) {

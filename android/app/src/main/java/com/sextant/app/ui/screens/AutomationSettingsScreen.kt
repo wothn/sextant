@@ -14,8 +14,11 @@ import com.sextant.app.ui.components.SextantSwitch
 import com.sextant.app.ui.components.SectionTitle
 
 import android.Manifest
+import android.app.Activity
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
+import android.provider.DocumentsContract
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.BackHandler
@@ -87,6 +90,13 @@ import com.sextant.app.ui.util.diagnosticStageLabel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CoroutineScope
 
+private fun diagnosticDocumentIntent(action: String, lastExportUri: Uri?): Intent =
+  Intent(action).apply {
+    addCategory(Intent.CATEGORY_OPENABLE)
+    type = "application/json"
+    lastExportUri?.let { putExtra(DocumentsContract.EXTRA_INITIAL_URI, it) }
+  }
+
 @Composable
 fun AutomationSettingsScreen(
   state: AppState,
@@ -107,8 +117,19 @@ fun AutomationSettingsScreen(
   val recentDiagnostics by repository.recentDiagnostics.collectAsState(initial = emptyList())
   val diagnosticError by repository.diagnosticWriteError.collectAsState()
   val diagnosticExport by app.diagnosticExporter.state.collectAsState()
-  val diagnosticExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-    if (uri != null) app.diagnosticExporter.export(uri)
+  val diagnosticExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+    if (result.resultCode == Activity.RESULT_OK) result.data?.data?.let(app.diagnosticExporter::export)
+  }
+  val diagnosticOpenLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+    if (result.resultCode == Activity.RESULT_OK) {
+      result.data?.data?.let { uri ->
+        val viewLog = Intent(Intent.ACTION_VIEW)
+          .setDataAndType(uri, "text/plain")
+          .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        runCatching { context.startActivity(viewLog) }
+          .onFailure { message = "无法打开日志，请在文件管理器中查看。" }
+      }
+    }
   }
   LaunchedEffect(diagnosticExport.message) {
     diagnosticExport.message?.let { snackbarMessage ->
@@ -284,9 +305,16 @@ fun AutomationSettingsScreen(
                     diagnosticError?.let { Text(it, color = SextantColors.Danger) }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                       SextantTonalButton(enabled = !diagnosticExport.busy, onClick = {
-                        runCatching { diagnosticExportLauncher.launch("sextant-diagnostics-${System.currentTimeMillis()}.json") }
+                        val saveLog = diagnosticDocumentIntent(Intent.ACTION_CREATE_DOCUMENT, app.diagnosticExporter.lastExportUri)
+                          .putExtra(Intent.EXTRA_TITLE, "sextant-diagnostics-${System.currentTimeMillis()}.json")
+                        runCatching { diagnosticExportLauncher.launch(saveLog) }
                           .onFailure { message = "当前系统无法打开文件保存位置。" }
                       }) { Text(if (diagnosticExport.busy) "正在导出" else "导出诊断日志") }
+                      SextantTextButton(enabled = !diagnosticExport.busy, onClick = {
+                        val openLog = diagnosticDocumentIntent(Intent.ACTION_OPEN_DOCUMENT, app.diagnosticExporter.lastExportUri)
+                        runCatching { diagnosticOpenLauncher.launch(openLog) }
+                          .onFailure { message = "当前系统无法打开文件选择器。" }
+                      }) { Text("查找已导出日志") }
                       SextantTextButton(enabled = diagnosticCount > 0, onClick = {
                         scope.launch {
                           runCatching { repository.clearAutomationDiagnostics() }
