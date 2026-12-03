@@ -93,6 +93,7 @@ internal fun SettingsScreen(
   themePreference: ThemePreference,
   onThemePreferenceChanged: (ThemePreference) -> Unit,
   destination: SettingsDestination,
+  settingsVisit: String?,
   onNavigate: (SettingsDestination) -> Unit,
 ) {
   val pages = rememberSaveableStateHolder()
@@ -110,7 +111,7 @@ internal fun SettingsScreen(
   SextantPageContent(targetState = destination, depth = { if (it == SettingsDestination.Overview) 0 else 1 }) { page ->
     pages.SaveableStateProvider(page) {
       when (page) {
-        SettingsDestination.Overview -> SettingsOverview(state, repository, themePreference, onNavigate)
+        SettingsDestination.Overview -> SettingsOverview(state, repository, themePreference, settingsVisit, onNavigate)
         SettingsDestination.CategoryManagement -> CategoryManagement(state.categories, repository, onBack)
         SettingsDestination.PaymentMethodManagement -> PaymentMethodManagement(state.allPaymentMethods, repository, onBack)
         SettingsDestination.Automation -> AutomationSettingsScreen(state, repository, onBack)
@@ -133,10 +134,12 @@ private fun SettingsOverview(
   state: AppState,
   repository: SextantRepository,
   themePreference: ThemePreference,
+  settingsVisit: String?,
   onNavigate: (SettingsDestination) -> Unit,
 ) {
   val updates = (LocalContext.current.applicationContext as SextantApplication).updateCoordinator
-  val updateState by updates.state.collectAsState()
+  val stateWithFeedback by updates.state.collectAsState()
+  val updateState = stateWithFeedback.feedbackFor(settingsVisit)
   val access = rememberAutomationAccess(repository)
   val automation = automationAvailability(state.automationSettings, access.listener, access.pageAuthorized)
   Column(Modifier.fillMaxSize()) {
@@ -197,7 +200,11 @@ private fun SettingsOverview(
                 else -> null
               },
               enabled = updates.supported && !updateState.busy,
-              onClick = { if (updateState.release != null) updates.showRelease() else updates.check() },
+              onClick = {
+                if (settingsVisit != null) {
+                  if (updateState.release != null) updates.showRelease(settingsVisit) else updates.check(settingsVisit = settingsVisit)
+                }
+              },
             )
           }
         }

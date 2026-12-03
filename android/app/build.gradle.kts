@@ -103,6 +103,7 @@ android {
 
   testOptions {
     unitTests {
+      isIncludeAndroidResources = true
       all {
         it.jvmArgs(
           "--add-opens=java.base/java.lang=ALL-UNNAMED",
@@ -170,6 +171,9 @@ dependencies {
 
   debugImplementation("androidx.compose.ui:ui-tooling")
 
+  testImplementation(composeBom)
+  testImplementation("androidx.compose.ui:ui-test-junit4")
+  testImplementation("org.robolectric:robolectric:4.16")
   testImplementation("junit:junit:4.13.2")
   testImplementation("io.ktor:ktor-client-mock:3.3.3")
 }

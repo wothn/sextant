@@ -28,8 +28,9 @@ import com.sextant.app.ui.util.releaseNotesForDisplay
 import com.sextant.app.update.UpdateCoordinator
 
 @Composable
-fun AppUpdateDialog(coordinator: UpdateCoordinator, showStandaloneMessage: Boolean = true) {
-  val state by coordinator.state.collectAsState()
+fun AppUpdateDialog(coordinator: UpdateCoordinator, settingsVisit: String?) {
+  val latest by coordinator.state.collectAsState()
+  val state = latest.feedbackFor(settingsVisit)
   val context = LocalContext.current
   val lifecycle = LocalLifecycleOwner.current.lifecycle
 
@@ -99,7 +100,7 @@ fun AppUpdateDialog(coordinator: UpdateCoordinator, showStandaloneMessage: Boole
         }
       },
     )
-  } else if (showStandaloneMessage && state.message != null) {
+  } else if (state.message != null) {
     SextantAlertDialog(
       onDismissRequest = coordinator::dismissMessage,
       title = { Text("检查更新") },

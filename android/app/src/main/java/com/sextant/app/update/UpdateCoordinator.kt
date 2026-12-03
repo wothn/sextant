@@ -27,8 +27,12 @@ data class UpdateState(
   val ready: Boolean = false,
   val showDialog: Boolean = false,
   val message: String? = null,
+  val feedbackVisit: String? = null,
 ) {
   val busy: Boolean get() = checking || downloading
+
+  fun feedbackFor(settingsVisit: String?): UpdateState =
+    if (feedbackVisit == null || feedbackVisit == settingsVisit) this else copy(showDialog = false, message = null)
 }
 
 /** Application-scoped work survives navigation and Activity recreation. Installation remains explicit. */
@@ -46,10 +50,10 @@ class UpdateCoordinator internal constructor(
   val supported: Boolean = context.packageName == "com.sextant.app"
   private val apkFile get() = File(context.cacheDir, "updates/sextant-update.apk")
 
-  fun check(automatic: Boolean = false) {
+  fun check(automatic: Boolean = false, settingsVisit: String? = null) {
     if (mutableState.value.busy) return
     if (!supported) {
-      if (!automatic) mutableState.update { it.copy(message = "调试版不支持覆盖安装正式版，请使用 GitHub Release 正式版") }
+      if (!automatic) mutableState.update { it.copy(feedbackVisit = settingsVisit, message = "调试版不支持覆盖安装正式版，请使用 GitHub Release 正式版") }
       return
     }
     val now = System.currentTimeMillis()
@@ -60,7 +64,7 @@ class UpdateCoordinator internal constructor(
       if (mutableState.value.release != null) return
       preferences.edit().putLong("last_automatic_attempt", now).apply()
     }
-    mutableState.update { it.copy(checking = true, message = null) }
+    mutableState.update { it.copy(checking = true, message = null, feedbackVisit = settingsVisit) }
     scope.launch {
       try {
         val release = source.latest(PackageInfoCompat.getLongVersionCode(installed))
@@ -78,14 +82,16 @@ class UpdateCoordinator internal constructor(
     }
   }
 
-  fun showRelease() { mutableState.update { it.copy(showDialog = it.release != null, message = null) } }
+  fun showRelease(settingsVisit: String? = null) {
+    mutableState.update { it.copy(showDialog = it.release != null, message = null, feedbackVisit = settingsVisit) }
+  }
   fun dismiss() { mutableState.update { it.copy(showDialog = false, message = null) } }
   fun dismissMessage() { mutableState.update { it.copy(message = null) } }
 
   fun download() {
     val release = mutableState.value.release ?: return
     if (mutableState.value.busy) return
-    mutableState.update { it.copy(downloading = true, ready = false, progress = 0f, message = null) }
+    mutableState.update { it.copy(feedbackVisit = null, downloading = true, ready = false, progress = 0f, message = null) }
     scope.launch {
       try {
         source.download(release, apkFile) { progress -> mutableState.update { it.copy(progress = progress) } }

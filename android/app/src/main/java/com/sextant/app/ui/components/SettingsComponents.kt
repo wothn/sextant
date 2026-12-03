@@ -124,7 +124,9 @@ internal fun SettingsEntry(
     verticalAlignment = Alignment.CenterVertically,
   ) {
     Box(
-      Modifier.size(34.dp).background(SextantColors.AccentSoft, RoundedCornerShape(10.dp)),
+      Modifier.size(34.dp).then(
+        if (status != null) Modifier.background(SextantColors.AccentSoft, RoundedCornerShape(10.dp)) else Modifier,
+      ),
       contentAlignment = Alignment.Center,
     ) {
       Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp),

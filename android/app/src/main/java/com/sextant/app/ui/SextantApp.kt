@@ -239,10 +239,10 @@ fun SextantApp(
   }
 
   val settingsSubpage = tab == Tab.Settings && settingsDestination != SettingsDestination.Overview
-  com.sextant.app.ui.components.AppUpdateDialog(
-    updateCoordinator,
-    showStandaloneMessage = tab != Tab.Settings || settingsSubpage || showAgent,
-  )
+  val settingsVisit = if (tab == Tab.Settings && !settingsSubpage && !showAgent) {
+    rememberSaveable { java.util.UUID.randomUUID().toString() }
+  } else null
+  com.sextant.app.ui.components.AppUpdateDialog(updateCoordinator, settingsVisit)
   val useRail = LocalConfiguration.current.screenWidthDp >= 600 && !calendarOpen && !settingsSubpage
   LaunchedEffect(openAgent, sharedItem) {
     if (openAgent || sharedItem != null) {
@@ -368,6 +368,7 @@ fun SextantApp(
                     backupCoordinator = backupCoordinator,
                     themePreference = themePreference,
                     destination = settingsDestination,
+                    settingsVisit = settingsVisit,
                     onNavigate = { settingsDestination = it },
                     onThemePreferenceChanged = { preference ->
                       themeSaveAction.launch { repository.setThemePreference(preference) }
