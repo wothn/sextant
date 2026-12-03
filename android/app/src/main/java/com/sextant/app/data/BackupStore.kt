@@ -44,8 +44,7 @@ internal class BackupStore(private val database: SextantDatabase) {
    * 整个「清空 + 写回」是一个事务：中途任何一条数据触发约束冲突都会整体回滚，用户看到
    * 「恢复失败，原有数据未被修改」，而不是一个半新半旧的账本。
    */
-  suspend fun restore(content: String): BackupSummary {
-    val document = BackupCodec.decodeAndValidate(content)
+  suspend fun restore(document: BackupDocument): BackupSummary {
     try {
       database.diagnosticPolicy.mutex.withLock {
         database.withTransaction {

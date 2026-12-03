@@ -21,13 +21,17 @@ import kotlinx.coroutines.withContext
 sealed interface BackupOutcome {
   data object ExportSucceeded : BackupOutcome
   data class ExportFailed(val cause: Throwable) : BackupOutcome
+  data class PreviewFailed(val cause: Throwable) : BackupOutcome
   data class RestoreSucceeded(val summary: BackupSummary) : BackupOutcome
   data class RestoreFailed(val cause: Throwable) : BackupOutcome
 }
 
+data class BackupPreview(val exportedAt: Long, val summary: BackupSummary)
+
 data class BackupOperationState(
   val isBusy: Boolean = false,
   val outcome: BackupOutcome? = null,
+  val preview: BackupPreview? = null,
 )
 
 /**
@@ -49,25 +53,46 @@ class BackupCoordinator(
 ) {
   private val appContext = context.applicationContext
   private val _state = MutableStateFlow(BackupOperationState())
+  private var preparedBackup: BackupDocument? = null
 
   val state: StateFlow<BackupOperationState> = _state.asStateFlow()
 
   /** 导出完整账本到用户选定的文件。重复调用会被忽略：同一时刻只允许一次备份操作。 */
+  @Synchronized
   fun export(uri: Uri) {
     start(onFailure = BackupOutcome::ExportFailed) {
       val content = repository.exportBackup()
       // 只有读写文件这一小段要显式切到 IO：导出本身由 Room 在自己的线程上完成。
       withContext(Dispatchers.IO) { appContext.writeText(uri, content) }
-      BackupOutcome.ExportSucceeded
+      BackupOperationState(outcome = BackupOutcome.ExportSucceeded)
     }
   }
 
-  /** 用用户选定的备份文件覆盖当前账本。重复调用会被忽略。 */
-  fun restore(uri: Uri) {
-    start(onFailure = BackupOutcome::RestoreFailed) {
-      val content = withContext(Dispatchers.IO) { appContext.readBackupText(uri) }
-      BackupOutcome.RestoreSucceeded(repository.restoreBackup(content))
+  @Synchronized
+  fun inspect(uri: Uri) {
+    start(onFailure = BackupOutcome::PreviewFailed) {
+      val document = withContext(Dispatchers.IO) {
+        BackupCodec.decodeAndValidate(appContext.readBackupText(uri))
+      }
+      synchronized(this) { preparedBackup = document }
+      BackupOperationState(preview = BackupPreview(document.exportedAt, document.summary()))
     }
+  }
+
+  @Synchronized
+  fun confirmRestore() {
+    if (_state.value.preview == null) return
+    val document = preparedBackup ?: return
+    start(onFailure = BackupOutcome::RestoreFailed) {
+      BackupOperationState(outcome = BackupOutcome.RestoreSucceeded(repository.restoreBackup(document)))
+    }
+  }
+
+  @Synchronized
+  fun dismissPreview() {
+    if (_state.value.preview == null) return
+    preparedBackup = null
+    _state.update { it.copy(preview = null) }
   }
 
   /** 用户看过结果提示后调用。 */
@@ -75,8 +100,9 @@ class BackupCoordinator(
     _state.update { it.copy(outcome = null) }
   }
 
-  private fun start(onFailure: (Throwable) -> BackupOutcome, work: suspend () -> BackupOutcome) {
+  private fun start(onFailure: (Throwable) -> BackupOutcome, work: suspend () -> BackupOperationState) {
     if (_state.value.isBusy) return
+    preparedBackup = null
     _state.value = BackupOperationState(isBusy = true)
     scope.launch {
       val outcome = try {
@@ -86,9 +112,9 @@ class BackupCoordinator(
         _state.value = BackupOperationState()
         throw cancelled
       } catch (error: Throwable) {
-        onFailure(error)
+        BackupOperationState(outcome = onFailure(error))
       }
-      _state.value = BackupOperationState(isBusy = false, outcome = outcome)
+      _state.value = outcome
     }
   }
 }

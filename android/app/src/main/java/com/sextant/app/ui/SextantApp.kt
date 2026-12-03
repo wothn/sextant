@@ -81,6 +81,7 @@ import com.sextant.app.ui.screens.LedgerCalendarScreen
 import com.sextant.app.ui.screens.AgentChatScreen
 import com.sextant.app.ui.screens.PlansScreen
 import com.sextant.app.ui.screens.SettingsScreen
+import com.sextant.app.ui.screens.SettingsDestination
 import com.sextant.app.ui.theme.SextantColors
 import com.sextant.app.ui.util.LedgerFilterSaver
 import kotlinx.coroutines.launch
@@ -108,8 +109,8 @@ fun SextantApp(
   onAgentRequestConsumed: () -> Unit = {},
 ) {
   val updateCoordinator = (androidx.compose.ui.platform.LocalContext.current.applicationContext as com.sextant.app.SextantApplication).updateCoordinator
-  com.sextant.app.ui.components.AppUpdateDialog(updateCoordinator)
   var tab by rememberSaveable { mutableStateOf(Tab.Home) }
+  var settingsDestination by rememberSaveable { mutableStateOf(SettingsDestination.Overview) }
   var showAgent by rememberSaveable { mutableStateOf(false) }
   var showCalendar by rememberSaveable { mutableStateOf(false) }
   val calendarOpen = tab == Tab.Home && showCalendar && !showAgent
@@ -237,7 +238,12 @@ fun SextantApp(
     onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
   }
 
-  val useRail = LocalConfiguration.current.screenWidthDp >= 600 && !calendarOpen
+  val settingsSubpage = tab == Tab.Settings && settingsDestination != SettingsDestination.Overview
+  com.sextant.app.ui.components.AppUpdateDialog(
+    updateCoordinator,
+    showStandaloneMessage = tab != Tab.Settings || settingsSubpage || showAgent,
+  )
+  val useRail = LocalConfiguration.current.screenWidthDp >= 600 && !calendarOpen && !settingsSubpage
   LaunchedEffect(openAgent, sharedItem) {
     if (openAgent || sharedItem != null) {
       showQuickEntry = false
@@ -250,7 +256,7 @@ fun SextantApp(
   Scaffold(
     snackbarHost = { SnackbarHost(snackbarHostState) },
     bottomBar = {
-      if (!calendarOpen && !useRail && !showAgent) LedgerBottomBar(
+      if (!calendarOpen && !settingsSubpage && !useRail && !showAgent) LedgerBottomBar(
         selectedTab = tab,
         onTabSelected = { tab = it },
       )
@@ -361,6 +367,8 @@ fun SextantApp(
                     repository = repository,
                     backupCoordinator = backupCoordinator,
                     themePreference = themePreference,
+                    destination = settingsDestination,
+                    onNavigate = { settingsDestination = it },
                     onThemePreferenceChanged = { preference ->
                       themeSaveAction.launch { repository.setThemePreference(preference) }
                     },

@@ -6,7 +6,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -39,11 +38,11 @@ fun MerchantCategoryRulesScreen(state: AppState, repository: SextantRepository, 
   val save = rememberSaveAction("merchant-rule-edit") { editingKey = null }
   val delete = rememberSaveAction("merchant-rule-delete") { deletingKey = null }
   Column(Modifier.fillMaxSize().imePadding()) {
-    Row(Modifier.padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-      SextantIconButton(onClick = onNavigateBack) {
-        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回自动记账")
-      }
-      SectionTitle("商户分类")
+    SettingsHeader("商户分类", onNavigateBack, backDescription = "返回自动记账")
+    if (state.merchantCategoryRules.isEmpty()) {
+      EmptyCard("还没有商户规则", "编辑消费记录时，勾选「以后该商户也使用此分类」即可添加。",
+        modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp))
+      return@Column
     }
     SextantTextField(
       value = query,
@@ -59,7 +58,7 @@ fun MerchantCategoryRulesScreen(state: AppState, repository: SextantRepository, 
       } else {
         null
       },
-      modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+      modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 14.dp),
     )
     LazyColumn(
       modifier = Modifier.weight(1f),
@@ -73,13 +72,9 @@ fun MerchantCategoryRulesScreen(state: AppState, repository: SextantRepository, 
           )
         } else {
           Text(
-            if (state.merchantCategoryRules.isEmpty()) "暂无商户规则" else "没有找到匹配的商户",
+            "没有找到匹配的商户",
             style = MaterialTheme.typography.titleMedium,
           )
-          if (state.merchantCategoryRules.isEmpty()) {
-            Text("编辑消费记录时，勾选「以后该商户也使用此分类」即可添加。",
-              color = SextantColors.TextMuted, style = MaterialTheme.typography.bodyMedium)
-          }
         }
       }
       items(rules, key = { it.merchantKey }) { rule ->

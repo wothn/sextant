@@ -1,79 +1,64 @@
 package com.sextant.app.ui.screens
 
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.getValue
-import com.sextant.app.ui.components.SextantSurface
-import com.sextant.app.ui.components.SextantTextButton
-import com.sextant.app.ui.components.SextantTonalButton
-import com.sextant.app.ui.components.EmptyCard
-import com.sextant.app.ui.components.SextantHeading
-import com.sextant.app.ui.components.LocalBottomBarInset
-import com.sextant.app.ui.components.LocalSnackbarHostState
-import com.sextant.app.ui.components.SextantIconButton
-import com.sextant.app.ui.components.SextantSwitch
-import com.sextant.app.ui.components.SectionTitle
-
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.DocumentsContract
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.compose.BackHandler
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.Storefront
-import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
+import androidx.compose.material.icons.outlined.AccessibilityNew
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.ExpandMore
-import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import com.sextant.app.ui.components.rememberAutosave
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
-import com.sextant.app.ui.components.SextantPageContent
-import com.sextant.app.ui.components.SextantDetailTile
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.sextant.app.SextantApplication
 import com.sextant.app.automation.ALIPAY_PACKAGE
 import com.sextant.app.automation.ListenerConnectionState
+import com.sextant.app.automation.NotificationListenerStatus
 import com.sextant.app.automation.WECHAT_PACKAGE
 import com.sextant.app.automation.isPaymentPageServiceEnabled
 import com.sextant.app.data.AppState
@@ -81,14 +66,378 @@ import com.sextant.app.data.AutomationEventStatus
 import com.sextant.app.data.AutomationEventSummary
 import com.sextant.app.data.AutomationSettings
 import com.sextant.app.data.SextantRepository
+import com.sextant.app.ui.components.EmptyCard
+import com.sextant.app.ui.components.LocalSnackbarHostState
+import com.sextant.app.ui.components.SettingsActionSheet
+import com.sextant.app.ui.components.SettingsDivider
+import com.sextant.app.ui.components.SettingsEntry
+import com.sextant.app.ui.components.SettingsGroup
+import com.sextant.app.ui.components.SettingsGroupSurface
+import com.sextant.app.ui.components.SettingsHeader
+import com.sextant.app.ui.components.SettingsRowCopy
+import com.sextant.app.ui.components.SextantPageContent
+import com.sextant.app.ui.components.SextantPredictiveBackHandler
+import com.sextant.app.ui.components.SextantSwitch
+import com.sextant.app.ui.components.SextantTextButton
+import com.sextant.app.ui.components.rememberAutosave
 import com.sextant.app.ui.theme.SextantColors
-import com.sextant.app.ui.util.timestampLabel
-import com.sextant.app.ui.util.diagnosticTimestampLabel
 import com.sextant.app.ui.util.diagnosticChannelLabel
 import com.sextant.app.ui.util.diagnosticReasonLabel
 import com.sextant.app.ui.util.diagnosticStageLabel
-import kotlinx.coroutines.launch
+import com.sextant.app.ui.util.diagnosticTimestampLabel
+import com.sextant.app.ui.util.timestampLabel
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+
+internal data class AutomationAccess(
+  val listener: NotificationListenerStatus,
+  val pageAuthorized: Boolean,
+  val resultAuthorized: Boolean,
+)
+
+@Composable
+internal fun rememberAutomationAccess(repository: SextantRepository, permissionRevision: Int = 0): AutomationAccess {
+  val context = LocalContext.current
+  val lifecycle = LocalLifecycleOwner.current.lifecycle
+  val scope = rememberCoroutineScope()
+  val connection = repository.notificationListenerConnection
+  val listener by connection.status.collectAsState()
+  var pageAuthorized by remember { mutableStateOf(isPaymentPageServiceEnabled(context)) }
+  var resultAuthorized by remember(context, permissionRevision) {
+    mutableStateOf(Build.VERSION.SDK_INT < 33 ||
+      context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
+  }
+  DisposableEffect(lifecycle, connection, context, permissionRevision) {
+    val observer = LifecycleEventObserver { _, event ->
+      if (event == Lifecycle.Event.ON_RESUME) {
+        pageAuthorized = isPaymentPageServiceEnabled(context)
+        resultAuthorized = Build.VERSION.SDK_INT < 33 ||
+          context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        scope.launch { connection.rebind(context) }
+      }
+    }
+    lifecycle.addObserver(observer)
+    onDispose { lifecycle.removeObserver(observer) }
+  }
+  return AutomationAccess(listener, pageAuthorized, resultAuthorized)
+}
+
+internal data class AutomationAvailability(val status: String, val summary: String)
+
+internal fun automationAvailability(
+  settings: AutomationSettings,
+  listener: NotificationListenerStatus,
+  pageAuthorized: Boolean,
+): AutomationAvailability {
+  val notificationReady = listener.authorized && listener.connection == ListenerConnectionState.Connected
+  val pageReady = pageAuthorized && settings.paymentPageEnabled
+  val apps = listOfNotNull(
+    "微信".takeIf { settings.wechatEnabled },
+    "支付宝".takeIf { settings.alipayEnabled },
+  ).joinToString("、")
+  return when {
+    !settings.enabled -> AutomationAvailability("已关闭",
+      if (listener.authorized || pageAuthorized) "开启后可识别支付信息" else "请先授权一种读取方式")
+    apps.isEmpty() -> AutomationAvailability("待设置", "请选择要识别的支付应用")
+    notificationReady && pageReady -> AutomationAvailability("运行中", "$apps · 通知和页面读取")
+    notificationReady -> AutomationAvailability("运行中", "$apps · 支付通知")
+    pageReady -> AutomationAvailability("运行中", "$apps · 支付页面")
+    listener.authorized -> AutomationAvailability("待设置", "支付通知监听尚未连接")
+    pageAuthorized -> AutomationAvailability("待设置", "请开启支付页面识别")
+    else -> AutomationAvailability("待设置", "需要授权一种读取方式")
+  }
+}
+
+private enum class AutomationPage { Overview, Events, Merchants, Diagnostics }
+private enum class AutomationPermission { Listener, Page, Result }
+
+@Composable
+internal fun AutomationSettingsScreen(
+  state: AppState,
+  repository: SextantRepository,
+  onNavigateBack: () -> Unit,
+) {
+  val context = LocalContext.current
+  val app = context.applicationContext as SextantApplication
+  val scope = rememberCoroutineScope()
+  val snackbar = LocalSnackbarHostState.current
+  var permissionRevision by remember { mutableIntStateOf(0) }
+  val access = rememberAutomationAccess(repository, permissionRevision)
+  val connection = repository.notificationListenerConnection
+  var destination by rememberSaveable { mutableStateOf(AutomationPage.Overview) }
+  var permission by rememberSaveable { mutableStateOf<AutomationPermission?>(null) }
+  var draft by remember(state.automationSettings) { mutableStateOf(state.automationSettings) }
+  val pages = rememberSaveableStateHolder()
+  val systemSettings = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+    scope.launch { connection.rebind(context) }
+  }
+  val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+    permissionRevision++
+    if (!granted) scope.launch { snackbar.showSnackbar("未允许结果通知，自动入账仍会继续。") }
+  }
+  val autosave = rememberAutosave(
+    spec = draft,
+    load = { repository.loadAutomationSettings() },
+    save = { repository.updateAutomationSettings(it as AutomationSettings) },
+  )
+  val onBack = { destination = AutomationPage.Overview }
+  SextantPredictiveBackHandler(enabled = destination != AutomationPage.Overview, onBack = onBack)
+  SextantPageContent(targetState = destination, depth = { if (it == AutomationPage.Overview) 0 else 1 }) { page ->
+    pages.SaveableStateProvider(page) {
+      when (page) {
+        AutomationPage.Overview -> {
+          val availability = automationAvailability(draft, access.listener, access.pageAuthorized)
+          Column(Modifier.fillMaxSize()) {
+            SettingsHeader("自动记账", onNavigateBack)
+            LazyColumn(
+              contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
+              verticalArrangement = Arrangement.spacedBy(15.dp),
+            ) {
+              item {
+                SettingsGroupSurface {
+                  InlineSwitch("启用自动记账", "${availability.status} · ${availability.summary}", draft.enabled,
+                    enabled = access.listener.authorized || access.pageAuthorized || draft.enabled,
+                  ) { draft = draft.copy(enabled = it) }
+                }
+              }
+              autosave.failure?.let { reason ->
+                item { Text("$reason 再改一次开关会重试。", color = SextantColors.Danger) }
+              }
+              item {
+                SettingsGroup("读取方式") {
+                  SettingsEntry("支付通知", Icons.Outlined.Notifications, "读取微信和支付宝的支付通知",
+                    value = when {
+                      !access.listener.authorized -> "未授权"
+                      access.listener.connection == ListenerConnectionState.Connected -> "已连接"
+                      else -> "未连接"
+                    }) { permission = AutomationPermission.Listener }
+                  SettingsDivider()
+                  SettingsEntry("支付页面", Icons.Outlined.AccessibilityNew, "通过无障碍服务读取支付信息",
+                    value = if (access.pageAuthorized) "已授权" else "未授权") { permission = AutomationPermission.Page }
+                }
+              }
+              item {
+                SettingsGroup("记账偏好") {
+                  InlineSwitch("微信", null, draft.wechatEnabled) { draft = draft.copy(wechatEnabled = it) }
+                  SettingsDivider()
+                  InlineSwitch("支付宝", null, draft.alipayEnabled) { draft = draft.copy(alipayEnabled = it) }
+                  SettingsDivider()
+                  InlineSwitch("识别商户并补全记账", "从支付页面补全商户，保留手动备注", draft.paymentPageEnabled) {
+                    draft = draft.copy(paymentPageEnabled = it)
+                  }
+                  SettingsDivider()
+                  InlineSwitch("入账结果通知", "可从通知打开交易或撤销入账", draft.resultNotificationsEnabled) {
+                    draft = draft.copy(resultNotificationsEnabled = it)
+                  }
+                  if (draft.resultNotificationsEnabled && !access.resultAuthorized && Build.VERSION.SDK_INT >= 33) {
+                    SettingsDivider()
+                    SettingsEntry("允许结果通知", Icons.Outlined.Notifications, value = "未授权") {
+                      permission = AutomationPermission.Result
+                    }
+                  }
+                }
+              }
+              item {
+                SettingsGroup("记录与规则") {
+                  SettingsEntry("最近处理", Icons.Outlined.History, "查看识别和入账结果") { destination = AutomationPage.Events }
+                  SettingsDivider()
+                  SettingsEntry("商户分类", Icons.Outlined.Storefront, "管理商户的自动分类") { destination = AutomationPage.Merchants }
+                  SettingsDivider()
+                  SettingsEntry("识别诊断", Icons.AutoMirrored.Outlined.ReceiptLong, "查看、导出或清空本机日志") { destination = AutomationPage.Diagnostics }
+                }
+              }
+            }
+          }
+        }
+        AutomationPage.Events -> Column(Modifier.fillMaxSize()) {
+          SettingsHeader("最近处理", onBack)
+          LazyColumn(
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            if (state.automationEvents.isEmpty()) {
+              item { EmptyCard("还没有处理记录", "收到支付通知或识别支付页面后，可在这里查看入账结果。") }
+            }
+            items(state.automationEvents, key = { it.id }) { event ->
+              SettingsGroupSurface {
+                Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
+                  AutomationEventRow(event, scope) {
+                    val queued = app.automationCoordinator.retry(event.id)
+                    if (queued) "已重新加入处理队列。" else "原始信息不可用，请检查账本后手动补记。"
+                  }
+                }
+              }
+            }
+          }
+        }
+        AutomationPage.Merchants -> MerchantCategoryRulesScreen(state, repository, onNavigateBack = onBack)
+        AutomationPage.Diagnostics -> DiagnosticsSettings(draft, { draft = it }, repository, autosave.failure, onBack)
+      }
+    }
+  }
+
+  permission?.let { selected ->
+    val title = when (selected) {
+      AutomationPermission.Listener -> "支付通知"
+      AutomationPermission.Page -> "支付页面"
+      AutomationPermission.Result -> "结果通知"
+    }
+    SettingsActionSheet(
+      title = title, onDismiss = { permission = null },
+      actionLabel = if (selected == AutomationPermission.Result) "允许通知" else "打开系统设置",
+      onAction = {
+        permission = null
+        runCatching {
+          when (selected) {
+            AutomationPermission.Result -> notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+            AutomationPermission.Listener -> systemSettings.launch(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+            AutomationPermission.Page -> systemSettings.launch(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+          }
+        }.onFailure { scope.launch { snackbar.showSnackbar("当前系统无法打开所需的授权设置。") } }
+      },
+    ) {
+      val description = when (selected) {
+        AutomationPermission.Listener -> "仅读取微信和支付宝的支付通知。可在 Android 的通知使用权设置中管理授权。"
+        AutomationPermission.Page -> if (draft.diagnosticsEnabled && draft.diagnosticContentEnabled)
+          "无障碍服务在本机识别支付结果与账单详情。诊断内容记录已开启，会加密保留读取的文字。"
+        else "无障碍服务在本机识别支付结果与账单详情，可在 Android 的无障碍设置中管理授权。"
+        AutomationPermission.Result -> "授权后，入账结果会显示在 Android 通知栏。"
+      }
+      Text(description, color = SextantColors.TextMuted)
+      if (selected == AutomationPermission.Listener) {
+        access.listener.lastCapturedAt?.let {
+          Text("最近捕获：${timestampLabel(it)}", color = SextantColors.TextMuted)
+        }
+      }
+      if (selected == AutomationPermission.Page) {
+        Text("支付完成后短暂停留，或打开账单详情补记。页面识别目前支持已完成的人民币消费，转账和退款仍通过通知记录。",
+          color = SextantColors.TextMuted, style = MaterialTheme.typography.bodyMedium)
+      }
+    }
+  }
+}
+
+@Composable
+private fun DiagnosticsSettings(
+  draft: AutomationSettings,
+  onDraftChanged: (AutomationSettings) -> Unit,
+  repository: SextantRepository,
+  saveError: String?,
+  onBack: () -> Unit,
+) {
+  val context = LocalContext.current
+  val exporter = (context.applicationContext as SextantApplication).diagnosticExporter
+  val scope = rememberCoroutineScope()
+  val snackbar = LocalSnackbarHostState.current
+  val count by repository.diagnosticEntryCount.collectAsState(initial = 0)
+  val recent by repository.recentDiagnostics.collectAsState(initial = emptyList())
+  val writeError by repository.diagnosticWriteError.collectAsState()
+  val export by exporter.state.collectAsState()
+  var confirmClear by rememberSaveable { mutableStateOf(false) }
+  val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+    if (result.resultCode == Activity.RESULT_OK) result.data?.data?.let(exporter::export)
+  }
+  val openLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+    if (result.resultCode == Activity.RESULT_OK) {
+      result.data?.data?.let { uri ->
+        val viewLog = Intent(Intent.ACTION_VIEW).setDataAndType(uri, "text/plain")
+          .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        runCatching { context.startActivity(viewLog) }.onFailure {
+          scope.launch { snackbar.showSnackbar("无法打开日志，请在文件管理器中查看。") }
+        }
+      }
+    }
+  }
+  LaunchedEffect(Unit) { repository.cleanupAutomationDiagnostics() }
+  LaunchedEffect(export.message) {
+    export.message?.let {
+      snackbar.showSnackbar(it)
+      exporter.dismissMessage()
+    }
+  }
+
+  Column(Modifier.fillMaxSize()) {
+    SettingsHeader("识别诊断", onBack)
+    LazyColumn(
+      contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
+      verticalArrangement = Arrangement.spacedBy(15.dp),
+    ) {
+      item {
+        SettingsGroup("记录内容") {
+          InlineSwitch("记录诊断日志", "排查重复记账或漏识别", draft.diagnosticsEnabled) { enabled ->
+            onDraftChanged(draft.copy(diagnosticsEnabled = enabled, diagnosticContentEnabled = enabled && draft.diagnosticContentEnabled))
+          }
+          if (draft.diagnosticsEnabled) {
+            SettingsDivider()
+            InlineSwitch("记录支付内容", "将通知正文和页面文字加密保存在本机", draft.diagnosticContentEnabled) {
+              onDraftChanged(draft.copy(diagnosticContentEnabled = it))
+            }
+          }
+        }
+      }
+      item {
+        Text("日志仅保存在本机，最多保留 7 天、5000 条。导出的日志为可读文本，可能包含个人信息。",
+          Modifier.padding(horizontal = 4.dp), color = SextantColors.TextMuted,
+          style = MaterialTheme.typography.bodyMedium)
+      }
+      item {
+        SettingsGroup("本机日志") {
+          SettingsEntry(if (export.busy) "正在导出" else "导出诊断日志", Icons.Outlined.Download, enabled = !export.busy) {
+            val intent = diagnosticDocumentIntent(Intent.ACTION_CREATE_DOCUMENT, exporter.lastExportUri)
+              .putExtra(Intent.EXTRA_TITLE, "sextant-diagnostics-${System.currentTimeMillis()}.json")
+            runCatching { exportLauncher.launch(intent) }.onFailure {
+              scope.launch { snackbar.showSnackbar("当前系统无法打开文件保存位置。") }
+            }
+          }
+          SettingsDivider()
+          SettingsEntry("查找已导出日志", Icons.Outlined.FolderOpen, enabled = !export.busy) {
+            runCatching { openLauncher.launch(diagnosticDocumentIntent(Intent.ACTION_OPEN_DOCUMENT, exporter.lastExportUri)) }
+              .onFailure { scope.launch { snackbar.showSnackbar("当前系统无法打开文件选择器。") } }
+          }
+        }
+      }
+      item {
+        Column {
+          if (count > 0) {
+            SextantTextButton(onClick = { confirmClear = true }, contentColor = SextantColors.Danger) { Text("清空日志") }
+          }
+          Text("已有 $count 条日志", Modifier.padding(horizontal = 4.dp), color = SextantColors.TextMuted)
+          writeError?.let { Text(it, color = SextantColors.Danger) }
+          saveError?.let { Text("$it 再改一次开关会重试。", color = SextantColors.Danger) }
+        }
+      }
+      if (recent.isNotEmpty()) {
+        item {
+          SettingsGroup("最近日志") {
+            recent.forEachIndexed { index, entry ->
+              if (index > 0) SettingsDivider()
+              SettingsRowCopy(
+                "${diagnosticChannelLabel(entry.channel)} · ${diagnosticStageLabel(entry.stage)} · ${diagnosticReasonLabel(entry.reason)}",
+                diagnosticTimestampLabel(entry.at),
+                Modifier.fillMaxWidth().padding(12.dp),
+              )
+            }
+          }
+        }
+      }
+    }
+  }
+
+  if (confirmClear) {
+    SettingsActionSheet(
+      title = "清空诊断日志？", onDismiss = { confirmClear = false },
+      actionLabel = "清空日志", destructive = true,
+      onAction = {
+        confirmClear = false
+        scope.launch {
+          runCatching { repository.clearAutomationDiagnostics() }
+            .onSuccess { snackbar.showSnackbar("诊断日志已清空。") }
+            .onFailure { snackbar.showSnackbar("清空失败，请重试。") }
+        }
+      },
+    ) { Text("将清空本机诊断记录。") }
+  }
+}
 
 private fun diagnosticDocumentIntent(action: String, lastExportUri: Uri?): Intent =
   Intent(action).apply {
@@ -98,337 +447,25 @@ private fun diagnosticDocumentIntent(action: String, lastExportUri: Uri?): Inten
   }
 
 @Composable
-fun AutomationSettingsScreen(
-  state: AppState,
-  repository: SextantRepository,
-
-  onNavigateBack: () -> Unit,
-) {
-  val context = LocalContext.current
-  var merchantRulesOpen by rememberSaveable { mutableStateOf(false) }
-  val pages = rememberSaveableStateHolder()
-  val listState = rememberLazyListState()
-  var draft by remember(state.automationSettings) { mutableStateOf(state.automationSettings) }
-  var message by remember { mutableStateOf<String?>(null) }
-  val scope = rememberCoroutineScope()
-  val snackbar = LocalSnackbarHostState.current
-  val app = context.applicationContext as SextantApplication
-  val diagnosticCount by repository.diagnosticEntryCount.collectAsState(initial = 0)
-  val recentDiagnostics by repository.recentDiagnostics.collectAsState(initial = emptyList())
-  val diagnosticError by repository.diagnosticWriteError.collectAsState()
-  val diagnosticExport by app.diagnosticExporter.state.collectAsState()
-  val diagnosticExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-    if (result.resultCode == Activity.RESULT_OK) result.data?.data?.let(app.diagnosticExporter::export)
-  }
-  val diagnosticOpenLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-    if (result.resultCode == Activity.RESULT_OK) {
-      result.data?.data?.let { uri ->
-        val viewLog = Intent(Intent.ACTION_VIEW)
-          .setDataAndType(uri, "text/plain")
-          .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        runCatching { context.startActivity(viewLog) }
-          .onFailure { message = "无法打开日志，请在文件管理器中查看。" }
-      }
-    }
-  }
-  LaunchedEffect(diagnosticExport.message) {
-    diagnosticExport.message?.let { snackbarMessage ->
-      snackbar.showSnackbar(snackbarMessage)
-      app.diagnosticExporter.dismissMessage()
-    }
-  }
-  LaunchedEffect(Unit) { repository.cleanupAutomationDiagnostics() }
-  // 这些开关改一下就生效，不该再要求点一次「保存设置」。开关自己就是草稿，改动由这里
-  // 合并后落库；界面对成功保持沉默，只有失败才出声。
-  val autosave = rememberAutosave(
-    spec = draft,
-    load = { repository.loadAutomationSettings() },
-    save = { repository.updateAutomationSettings(it as AutomationSettings) },
-  )
-  LaunchedEffect(autosave.failure) {
-    autosave.failure?.let { reason -> snackbar.showSnackbar("$reason 再改一次开关会重试。") }
-  }
-  val connection = repository.notificationListenerConnection
-  val listenerStatus by connection.status.collectAsState()
-  val listenerEnabled = listenerStatus.authorized
-  val listenerConnected = listenerStatus.connection == ListenerConnectionState.Connected
-  var pageAuthorized by remember { mutableStateOf(isPaymentPageServiceEnabled(context)) }
-  var resultNotificationAuthorized by remember {
-    mutableStateOf(Build.VERSION.SDK_INT < 33 || context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED)
-  }
-  val pageAccessLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-    pageAuthorized = isPaymentPageServiceEnabled(context)
-  }
-
-  val notificationAccessLauncher = rememberLauncherForActivityResult(
-    ActivityResultContracts.StartActivityForResult(),
-  ) {
-    scope.launch { connection.rebind(context) }
-
-  }
-  val notificationPermissionLauncher = rememberLauncherForActivityResult(
-    ActivityResultContracts.RequestPermission(),
-  ) { granted ->
-    resultNotificationAuthorized = granted
-    message = if (granted) null else "未允许结果通知，自动入账仍会继续。"
-  }
-
-  // 从系统设置返回时（onResume）重新确认授权状态，并顺手尝试恢复一次绑定。
-  // 首次进入页面也主动查一次，因为状态是进程级的，可能还是上一次会话的旧值。
-  val lifecycleOwner = LocalLifecycleOwner.current
-  DisposableEffect(lifecycleOwner, connection) {
-    val observer = LifecycleEventObserver { _, event ->
-      if (event == Lifecycle.Event.ON_RESUME) {
-        pageAuthorized = isPaymentPageServiceEnabled(context)
-        resultNotificationAuthorized = Build.VERSION.SDK_INT < 33 || context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED
-        scope.launch { connection.rebind(context) }
-      }
-    }
-    lifecycleOwner.lifecycle.addObserver(observer)
-    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-  }
-
-  BackHandler(enabled = merchantRulesOpen) { merchantRulesOpen = false }
-  SextantPageContent(targetState = merchantRulesOpen, depth = { if (it) 1 else 0 }, modifier = Modifier.fillMaxSize()) { rulesOpen ->
-    pages.SaveableStateProvider(rulesOpen) {
-      if (rulesOpen) {
-        MerchantCategoryRulesScreen(state, repository, onNavigateBack = { merchantRulesOpen = false })
-      } else {
-        Column(Modifier.fillMaxSize()) {
-          Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            SextantIconButton(onClick = onNavigateBack) {
-              Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回设置")
-            }
-            SectionTitle("自动记账")
-          }
-          LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 28.dp + LocalBottomBarInset.current),
-            verticalArrangement = Arrangement.spacedBy(24.dp),
-          ) {
-            item(key = "enabled") {
-              SextantSurface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
-                InlineSwitch(
-                  title = "启用自动记账",
-                  description = when {
-                    !listenerEnabled && !pageAuthorized -> "先授权下方任一读取方式，再开启记账"
-                    !draft.enabled -> "开启后，根据已授权的支付信息生成流水"
-                    !draft.wechatEnabled && !draft.alipayEnabled -> "尚未启用支付应用，请在下方选择"
-                    else -> "记账开关已开启，读取状态见下方"
-                  },
-                  checked = draft.enabled,
-                  enabled = listenerEnabled || pageAuthorized || draft.enabled,
-                ) { draft = draft.copy(enabled = it) }
-              }
-            }
-            autosave.failure?.let { reason ->
-              item(key = "saveError") {
-                Text("$reason 再改一次开关会重试。", color = SextantColors.Danger, style = MaterialTheme.typography.bodyMedium)
-              }
-            }
-            message?.let { value -> item(key = "message") { Text(value, color = SextantColors.TextMuted, style = MaterialTheme.typography.bodyMedium) } }
-            item(key = "access") {
-              AutomationSection("读取方式") {
-                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
-                  AuthorizationSection(
-                    title = "支付通知",
-                    status = when {
-                      !listenerEnabled -> "未授权"
-                      listenerConnected -> "已授权 · 已连接"
-                      else -> "已授权 · 未连接"
-                    },
-                    ready = listenerConnected && listenerEnabled,
-                    needsAttention = listenerEnabled && !listenerConnected,
-                    description = "仅处理微信、支付宝的支付通知，普通聊天不会保存或上传。",
-                    action = if (listenerEnabled) "管理授权" else "授权通知读取",
-                    onClick = {
-                      runCatching { notificationAccessLauncher.launch(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
-                        .onFailure { message = "当前系统无法打开通知使用权设置。" }
-                    },
-                  )
-                  listenerStatus.lastCapturedAt?.let { capturedAt ->
-                    Text("最近捕获：${timestampLabel(capturedAt)}", color = SextantColors.TextMuted, style = MaterialTheme.typography.bodyMedium)
-                  }
-                  AuthorizationSection(
-                    title = "支付页面",
-                    status = if (pageAuthorized) "已授权" else "未授权",
-                    ready = pageAuthorized,
-                    description = if (draft.diagnosticsEnabled && draft.diagnosticContentEnabled)
-                      "通过无障碍服务在本机解析支付信息。诊断内容记录已开启，会加密保留支付页面可读文字。"
-                      else "通过无障碍服务读取支付信息，仅在本机解析，不保存或上传原始页面，也不会自动操作支付。",
-                    action = if (pageAuthorized) "管理授权" else "授权页面读取",
-                    onClick = {
-                      runCatching { pageAccessLauncher.launch(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
-                        .onFailure { message = "当前系统无法打开无障碍设置。" }
-                    },
-                  )
-                }
-              }
-            }
-            item(key = "options") {
-              AutomationSection("记账偏好") {
-                Column {
-                  InlineSwitch("微信", "识别微信支付信息", draft.wechatEnabled) { draft = draft.copy(wechatEnabled = it) }
-                  InlineSwitch("支付宝", "识别支付宝支付信息", draft.alipayEnabled) { draft = draft.copy(alipayEnabled = it) }
-                  InlineSwitch("识别商户并补全记账", "从支付页面补全商户信息，保留手动填写的备注", draft.paymentPageEnabled) {
-                    draft = draft.copy(paymentPageEnabled = it)
-                  }
-                  InlineSwitch("入账结果通知", "入账后可从通知撤销或打开编辑", draft.resultNotificationsEnabled) {
-                    draft = draft.copy(resultNotificationsEnabled = it)
-                  }
-                  if (draft.resultNotificationsEnabled && !resultNotificationAuthorized && Build.VERSION.SDK_INT >= 33) {
-                    Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                      Text("系统尚未允许结果通知，自动入账仍可继续。", color = SextantColors.TextMuted, style = MaterialTheme.typography.bodyMedium)
-                      SextantTonalButton(onClick = { notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }) { Text("允许结果通知") }
-                    }
-                  }
-                }
-              }
-            }
-            item(key = "diagnostics") {
-              AutomationSection("识别诊断") {
-                Column {
-                  InlineSwitch("记录诊断日志", "排查重复记账和页面漏识别，默认不记录支付正文", draft.diagnosticsEnabled) {
-                    draft = draft.copy(diagnosticsEnabled = it,
-                      diagnosticContentEnabled = if (it) draft.diagnosticContentEnabled else false)
-                  }
-                  if (draft.diagnosticsEnabled) {
-                    InlineSwitch("记录支付内容", "额外加密保存支付通知正文及识别成功或失败时读取的页面文字，可能包含金额、商户、交易单号及其他页面内容", draft.diagnosticContentEnabled) {
-                      draft = draft.copy(diagnosticContentEnabled = it)
-                    }
-                  }
-                  Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("仅保存在本机，最多保留 7 天、5000 条。关闭后停止新增；已有日志可清空。导出文件为可读文本，记录支付内容时请留意其中的个人信息。",
-                      color = SextantColors.TextMuted, style = MaterialTheme.typography.bodyMedium)
-                    Text("已有 $diagnosticCount 条日志", style = MaterialTheme.typography.bodyMedium)
-                    diagnosticError?.let { Text(it, color = SextantColors.Danger) }
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                      SextantTonalButton(enabled = !diagnosticExport.busy, onClick = {
-                        val saveLog = diagnosticDocumentIntent(Intent.ACTION_CREATE_DOCUMENT, app.diagnosticExporter.lastExportUri)
-                          .putExtra(Intent.EXTRA_TITLE, "sextant-diagnostics-${System.currentTimeMillis()}.json")
-                        runCatching { diagnosticExportLauncher.launch(saveLog) }
-                          .onFailure { message = "当前系统无法打开文件保存位置。" }
-                      }) { Text(if (diagnosticExport.busy) "正在导出" else "导出诊断日志") }
-                      SextantTextButton(enabled = !diagnosticExport.busy, onClick = {
-                        val openLog = diagnosticDocumentIntent(Intent.ACTION_OPEN_DOCUMENT, app.diagnosticExporter.lastExportUri)
-                        runCatching { diagnosticOpenLauncher.launch(openLog) }
-                          .onFailure { message = "当前系统无法打开文件选择器。" }
-                      }) { Text("查找已导出日志") }
-                      SextantTextButton(enabled = diagnosticCount > 0, onClick = {
-                        scope.launch {
-                          runCatching { repository.clearAutomationDiagnostics() }
-                            .onSuccess { snackbar.showSnackbar("诊断日志已清空。") }
-                            .onFailure { snackbar.showSnackbar("清空失败，请重试。") }
-                        }
-                      }) { Text("清空日志") }
-                    }
-                    if (draft.diagnosticsEnabled) {
-                      Text("开启后重现一次问题，再回到这里导出日志。若没有页面读取记录，可检查无障碍服务是否仍已连接。",
-                        color = SextantColors.TextMuted, style = MaterialTheme.typography.bodyMedium)
-                    }
-                    recentDiagnostics.forEach { entry ->
-                      Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("${diagnosticChannelLabel(entry.channel)} · ${diagnosticStageLabel(entry.stage)} · ${diagnosticReasonLabel(entry.reason)}", style = MaterialTheme.typography.bodyMedium)
-                        Text(diagnosticTimestampLabel(entry.at), style = MaterialTheme.typography.bodySmall, color = SextantColors.TextMuted)
-                      }
-                    }
-                  }
-                }
-              }
-            }
-            item(key = "merchants") {
-              SextantDetailTile(
-                label = "商户分类",
-                value = if (state.merchantCategoryRules.isEmpty()) "管理商户的自动分类" else "已记住 ${state.merchantCategoryRules.size} 个商户",
-                icon = Icons.Outlined.Storefront,
-                modifier = Modifier.fillMaxWidth(),
-                onClick = { merchantRulesOpen = true },
-              )
-            }
-            item(key = "help") { AutomationHelp() }
-            item(key = "eventsHeader") {
-              FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                SextantHeading("最近处理")
-                Text("${state.automationEvents.size} 条", color = SextantColors.TextMuted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
-              }
-            }
-            if (state.automationEvents.isEmpty()) {
-              item(key = "eventsEmpty") { EmptyCard("还没有处理记录", "收到支付通知或识别支付页面后，可在这里查看入账结果。") }
-            } else {
-              items(state.automationEvents, key = { "event:${it.id}" }) { event ->
-                AutomationEventRow(event, scope) {
-                  val queued = (context.applicationContext as SextantApplication).automationCoordinator.retry(event.id)
-                  if (queued) "已重新加入处理队列。" else "原始信息不可用，请检查账本后手动补记。"
-                }
-              }
-            }
-          }
-        }
-      }
-    }
-  }
-}
-
-@Composable
-private fun AutomationSection(title: String, content: @Composable ColumnScope.() -> Unit) {
-  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-    Text(title, style = MaterialTheme.typography.titleSmall, color = SextantColors.TextSubtle)
-    SextantSurface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) { Column(content = content) }
-  }
-}
-
-@Composable
-private fun AuthorizationSection(
+private fun InlineSwitch(
   title: String,
-  status: String,
-  ready: Boolean,
-  needsAttention: Boolean = false,
-  description: String,
-  action: String,
-  onClick: () -> Unit,
+  description: String?,
+  checked: Boolean,
+  enabled: Boolean = true,
+  onCheckedChange: (Boolean) -> Unit,
 ) {
-  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-      Text(title, style = MaterialTheme.typography.titleMedium)
-      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        val color = when {
-          ready -> SextantColors.Success
-          needsAttention -> SextantColors.Warning
-          else -> SextantColors.TextMuted
-        }
-        Icon(if (ready) Icons.Outlined.CheckCircle else Icons.Outlined.Info, contentDescription = null, tint = color, modifier = Modifier.size(18.dp))
-        Text(status, style = MaterialTheme.typography.labelLarge, color = color)
-      }
-    }
-    Text(description, color = SextantColors.TextMuted, style = MaterialTheme.typography.bodyMedium)
-    if (needsAttention) {
-      Text("监听服务当前未连接，可检查系统授权。", color = SextantColors.Warning, style = MaterialTheme.typography.bodyMedium)
-    }
-    SextantTonalButton(onClick = onClick) { Text(action) }
+  Row(
+    Modifier.fillMaxWidth().heightIn(min = 54.dp)
+      .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange)
+      .padding(horizontal = 14.dp, vertical = 7.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(12.dp),
+  ) {
+    SettingsRowCopy(title, description, Modifier.weight(1f), enabled)
+    SextantSwitch(checked = checked, enabled = enabled, onCheckedChange = null)
   }
 }
 
-@Composable
-private fun AutomationHelp() {
-  var expanded by rememberSaveable { mutableStateOf(false) }
-  SextantSurface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
-    Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-      SextantTextButton(onClick = { expanded = !expanded }, modifier = Modifier.fillMaxWidth().semantics {
-        stateDescription = if (expanded) "已展开" else "已收起"
-      }) {
-        Text("使用说明", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-        Icon(if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, contentDescription = null)
-      }
-      if (expanded) {
-        Text("通知读取仅处理包含金额与支付关键词的微信、支付宝通知。功能默认关闭，可随时撤销系统授权。", color = SextantColors.TextMuted, style = MaterialTheme.typography.bodyMedium)
-        Text("页面读取会识别支付结果页、账单详情页的金额、商户、时间与交易单号。支付完成后停留片刻，打开账单详情可补记。", color = SextantColors.TextMuted, style = MaterialTheme.typography.bodyMedium)
-        Text("页面识别目前支持已完成的人民币消费；转账、退款等仍通过通知记录。页面结构不受支持时可能无法识别。", color = SextantColors.TextMuted, style = MaterialTheme.typography.bodyMedium)
-        Text("商户信息可补全尚未填写的备注，已有手动备注不会被覆盖。", color = SextantColors.TextMuted, style = MaterialTheme.typography.bodyMedium)
-      }
-    }
-  }
-}
 
 @Composable
 private fun AutomationEventRow(event: AutomationEventSummary, scope: CoroutineScope, onRetry: suspend () -> String) {
@@ -470,26 +507,6 @@ private fun AutomationEventRow(event: AutomationEventSummary, scope: CoroutineSc
   }
 }
 
-@Composable
-private fun InlineSwitch(
-  title: String,
-  description: String,
-  checked: Boolean,
-  enabled: Boolean = true,
-  onCheckedChange: (Boolean) -> Unit,
-) {
-  Row(
-    modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange).padding(horizontal = 20.dp, vertical = 16.dp),
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(12.dp),
-  ) {
-    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-      Text(title, style = MaterialTheme.typography.titleMedium, color = if (enabled) SextantColors.Text else SextantColors.TextSubtle)
-      Text(description, color = SextantColors.TextMuted, style = MaterialTheme.typography.bodyMedium)
-    }
-    SextantSwitch(checked = checked, enabled = enabled, onCheckedChange = null)
-  }
-}
 private fun String.sourceName() = when (this) {
   WECHAT_PACKAGE -> "微信"
 

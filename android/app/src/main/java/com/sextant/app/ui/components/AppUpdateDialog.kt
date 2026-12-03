@@ -17,10 +17,10 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.mikepenz.markdown.m3.Markdown
 import com.mikepenz.markdown.m3.markdownTypography
 import com.mikepenz.markdown.model.rememberMarkdownState
@@ -28,7 +28,7 @@ import com.sextant.app.ui.util.releaseNotesForDisplay
 import com.sextant.app.update.UpdateCoordinator
 
 @Composable
-fun AppUpdateDialog(coordinator: UpdateCoordinator) {
+fun AppUpdateDialog(coordinator: UpdateCoordinator, showStandaloneMessage: Boolean = true) {
   val state by coordinator.state.collectAsState()
   val context = LocalContext.current
   val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -99,7 +99,7 @@ fun AppUpdateDialog(coordinator: UpdateCoordinator) {
         }
       },
     )
-  } else if (state.message != null) {
+  } else if (showStandaloneMessage && state.message != null) {
     SextantAlertDialog(
       onDismissRequest = coordinator::dismissMessage,
       title = { Text("检查更新") },

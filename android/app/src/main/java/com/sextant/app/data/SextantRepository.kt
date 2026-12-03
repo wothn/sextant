@@ -589,9 +589,12 @@ class SextantRepository(context: Context) {
 
   suspend fun exportBackup(): String = backupStore.export()
 
-  suspend fun restoreBackup(content: String): BackupSummary {
+  suspend fun restoreBackup(content: String): BackupSummary =
+    restoreBackup(BackupCodec.decodeAndValidate(content))
+
+  internal suspend fun restoreBackup(document: BackupDocument): BackupSummary {
     runCatching { WorkManager.getInstance(appContext).cancelAllWorkByTag(AUTOMATION_WORK_TAG) }
-    val summary = backupStore.restore(content)
+    val summary = backupStore.restore(document)
     notifyChanged()
     return summary
   }
