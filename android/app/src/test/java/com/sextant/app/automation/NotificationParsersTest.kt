@@ -9,6 +9,20 @@ import org.junit.Test
 
 class NotificationParsersTest {
   @Test
+  fun redPacketPaymentsKeepTheirDirectionAndActualAmount() {
+    val cases = listOf(
+      "收到红包 8.00 元" to (TransactionType.Income to 800L),
+      "发出红包 6.00 元" to (TransactionType.Expense to 600L),
+      "支付成功 9.00 元，红包抵扣 1.00 元。另有消费红包即将到期" to (TransactionType.Expense to 900L),
+    )
+    for ((body, expected) in cases) {
+      val notice = notification(ALIPAY_PACKAGE, "支付宝", body)
+      val candidate = (NotificationParserRegistry.parse(notice) as LocalParseOutcome.Parsed).candidate
+      assertEquals(expected, candidate.direction to candidate.amountCents)
+    }
+  }
+
+  @Test
   fun skipsCreditCardRepaymentNotices() {
     for (source in listOf(WECHAT_PACKAGE, ALIPAY_PACKAGE)) {
       val notice = notification(source, "交易提醒", "信用卡还款成功 ¥100.00")

@@ -286,7 +286,7 @@ private val STRONG_FINANCIAL_SIGNALS = INCOMING_KEYWORDS + OUTGOING_KEYWORDS + l
 )
 private val PROMOTIONAL_KEYWORDS = listOf(
   "优惠券", "领券", "签到", "积分", "活动", "福利", "营销", "推广", "额度", "借钱", "贷款", "利率", "验证码", "校验码",
-  "登录", "安全提醒", "物流", "发货", "待收货", "即将过期", "红包封面", "点击领取",
+  "登录", "安全提醒", "物流", "发货", "待收货", "即将过期", "消费红包即将到期", "红包封面", "点击领取",
 )
 private val CONFIRMED_PAYMENT_PHRASES = listOf(
   "支付成功", "付款成功", "成功付款", "已支付", "已扣费", "已续费", "已付款", "成功收款", "收款成功", "收款到账", "退款成功", "退款到账", "收到退款", "已退款",
