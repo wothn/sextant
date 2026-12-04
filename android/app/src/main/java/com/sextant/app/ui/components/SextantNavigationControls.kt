@@ -265,8 +265,8 @@ fun RowScope.SextantNavigationItem(
  * 会随滚动收起的页面标题。
  *
  * 用法：放在列表**之外**，和 `LazyColumn` 共用同一个 [LazyListState]。展开时是
- * headlineMedium 加六分仪标记，副标题可见；收起后压成 titleMedium 的单行标题，
- * 标记与副标题淡出。整条头部有背景色，不会透出下面的明细。
+ * headlineMedium 加六分仪标记，副标题可见；收起后压成 titleLarge 的单行标题，
+ * 标记与副标题淡出。头部沿用页面背景。
  *
  * 展开高度跟着内容走（见 [expandedHeight] 的默认值）：没有副标题的页面不会为一行不存在的
  * 文字留出额外空气，而有副标题的页面也不会被压扁。两种情况下标题行都在离头部顶端 12dp 处，
@@ -287,6 +287,7 @@ fun SextantFlexibleHeader(
   // 那一档空气：无副标题 100dp、有副标题 116dp。收起距离约 36–52dp，标题不会一滚就「啪」
   // 地缩到底，符合 M3 flexible app bar 的连续收放。
   expandedHeight: Dp = if (subtitle == null) 100.dp else 116.dp,
+  emphasizeExpandedTitle: Boolean = true,
   actions: @Composable RowScope.() -> Unit = {},
 ) {
   val collapseDistance = with(LocalDensity.current) { (expandedHeight - collapsedHeight).toPx() }
@@ -296,8 +297,9 @@ fun SextantFlexibleHeader(
     (scrollState.firstVisibleItemScrollOffset / collapseDistance.coerceAtLeast(1f)).coerceIn(0f, 1f)
   }
   val height = expandedHeight - (expandedHeight - collapsedHeight) * collapse
+  val expandedTitleStyle = MaterialTheme.typography.headlineMedium
   val titleStyle: TextStyle = lerp(
-    MaterialTheme.typography.headlineMedium.sextantEmphasized(),
+    if (emphasizeExpandedTitle) expandedTitleStyle.sextantEmphasized() else expandedTitleStyle,
     MaterialTheme.typography.titleLarge,
     collapse,
   )
@@ -307,7 +309,6 @@ fun SextantFlexibleHeader(
   Column(
     modifier
       .fillMaxWidth()
-      .background(SextantColors.SurfaceContainerLowest)
       // heightIn 而不是 height：标题与副标题各限一行，但大字体下这一行会变高，
       // 固定高度会把文字裁掉。给下界既保证收起时的紧凑，也不会截断。
       .heightIn(min = height)

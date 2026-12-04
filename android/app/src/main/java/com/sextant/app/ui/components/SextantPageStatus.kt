@@ -17,10 +17,19 @@ import kotlinx.coroutines.delay
 
 /** 首次读取保留页面标题与中性骨架；骨架本身不进读屏树，只用一条 liveRegion 文案说明状态。 */
 @Composable
-fun SextantPagePlaceholder(title: String, error: String?, onRetry: () -> Unit) {
+fun SextantPagePlaceholder(
+  title: String,
+  error: String?,
+  onRetry: () -> Unit,
+  emphasizeExpandedTitle: Boolean = true,
+) {
   Column(Modifier.fillMaxSize()) {
-    SextantFlexibleHeader(title = title, scrollState = rememberLazyListState(),
-      modifier = Modifier.padding(horizontal = 20.dp))
+    SextantFlexibleHeader(
+      title = title,
+      scrollState = rememberLazyListState(),
+      modifier = Modifier.padding(horizontal = 20.dp),
+      emphasizeExpandedTitle = emphasizeExpandedTitle,
+    )
     if (error != null) {
       Column(Modifier.fillMaxWidth().weight(1f).padding(20.dp)
         .semantics { liveRegion = LiveRegionMode.Polite },

@@ -323,7 +323,12 @@ fun SextantApp(
           }
           val pageError = ui.error?.takeIf { ui.request == pageRequest }
           if (pageData == null) {
-            SextantPagePlaceholder(pageTab.title, pageError, viewModel::refresh)
+            SextantPagePlaceholder(
+              title = pageTab.title,
+              error = pageError,
+              onRetry = viewModel::refresh,
+              emphasizeExpandedTitle = pageTab != Tab.Settings,
+            )
           } else {
             Column(Modifier.fillMaxSize()) {
               if (pageError != null) SextantReadError("刷新失败，当前显示上次读取的内容。", viewModel::refresh)

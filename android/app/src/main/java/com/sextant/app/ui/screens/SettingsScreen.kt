@@ -43,7 +43,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -69,6 +68,7 @@ import com.sextant.app.ui.components.SettingsGroupSurface
 import com.sextant.app.ui.components.SettingsHeader
 import com.sextant.app.ui.components.SettingsRowCopy
 import com.sextant.app.ui.components.SextantAlertDialog
+import com.sextant.app.ui.components.SextantFlexibleHeader
 import com.sextant.app.ui.components.SextantPageContent
 import com.sextant.app.ui.components.SextantPredictiveBackHandler
 import com.sextant.app.ui.components.SextantSurface
@@ -142,11 +142,16 @@ private fun SettingsOverview(
   val updateState = stateWithFeedback.feedbackFor(settingsVisit)
   val access = rememberAutomationAccess(repository)
   val automation = automationAvailability(state.automationSettings, access.listener, access.pageAuthorized)
+  val listState = rememberLazyListState()
   Column(Modifier.fillMaxSize()) {
-    Text("设置", Modifier.fillMaxWidth().heightIn(min = 69.dp).padding(horizontal = 20.dp, vertical = 12.dp)
-      .semantics { heading() }, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+    SextantFlexibleHeader(
+      title = "设置",
+      scrollState = listState,
+      modifier = Modifier.padding(horizontal = 20.dp),
+      emphasizeExpandedTitle = false,
+    )
     LazyColumn(
-      state = rememberLazyListState(),
+      state = listState,
       modifier = Modifier.fillMaxSize(),
       contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 24.dp + LocalBottomBarInset.current),
       verticalArrangement = Arrangement.spacedBy(15.dp),
