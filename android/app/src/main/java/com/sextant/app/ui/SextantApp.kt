@@ -243,7 +243,7 @@ fun SextantApp(
     rememberSaveable { java.util.UUID.randomUUID().toString() }
   } else null
   com.sextant.app.ui.components.AppUpdateDialog(updateCoordinator, settingsVisit)
-  val useRail = LocalConfiguration.current.screenWidthDp >= 600 && !calendarOpen && !settingsSubpage
+  val useRail = LocalConfiguration.current.screenWidthDp >= 600 && !calendarOpen
   LaunchedEffect(openAgent, sharedItem) {
     if (openAgent || sharedItem != null) {
       showQuickEntry = false
