@@ -16,9 +16,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.sextant.app.R
+import com.sextant.app.ui.components.SextantFullScreenDialog
 import com.sextant.app.ui.components.SymbolIcon
 import com.sextant.app.data.AgentImageStore
 import kotlinx.coroutines.CancellationException
@@ -38,8 +37,8 @@ internal fun AgentMessageImages(ids: List<String>, store: AgentImageStore, onRem
     } }
   }
   viewing?.let { id ->
-    Dialog(onDismissRequest = { viewing = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-      Surface(Modifier.fillMaxSize()) {
+    SextantFullScreenDialog(onDismissRequest = { viewing = null }) { modifier ->
+      Surface(modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().safeDrawingPadding()) {
           AgentImage(id, store, true, Modifier.fillMaxSize().padding(16.dp))
           IconButton(onClick = { viewing = null }, modifier = Modifier.align(Alignment.TopEnd)) { SymbolIcon(R.drawable.symbol_close, "关闭图片") }

@@ -64,76 +64,83 @@ fun CategoryManagement(
     editingId = null
     pendingArchiveId = null
   }
-  SextantPredictiveBackHandler(enabled = parent != null) { browsingParentId = null }
   val childrenByParent = categories.groupBy { it.parentCategoryId }
-  val visible = childrenByParent[parent?.id].orEmpty().filter { it.type == (parent?.type ?: type) }
+  SextantPageContent(
+    targetState = parent?.id,
+    depth = { if (it == null) 0 else 1 },
+    backTarget = null,
+    onBack = { browsingParentId = null },
+  ) { visibleParentId ->
+    val parent = categories.firstOrNull { it.id == visibleParentId }
+    val visible = childrenByParent[parent?.id].orEmpty().filter { it.type == (parent?.type ?: type) }
 
-  Column(Modifier.fillMaxSize()) {
-    SettingsHeader(
-      title = parent?.name ?: "分类管理",
-      onBack = { if (parent == null) onNavigateBack() else browsingParentId = null },
-      backDescription = if (parent == null) "返回设置" else "返回全部分类",
-    ) {
-      SextantTextButton(onClick = {
-        if (parent == null) adding = true else editingId = parent.id
-      }) { Text(if (parent == null) "新增分类" else "编辑") }
-    }
-    pages.SaveableStateProvider(parent?.id ?: type.name) {
-      LazyColumn(
-        modifier = Modifier.weight(1f),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(15.dp),
+    Column(Modifier.fillMaxSize()) {
+      SettingsHeader(
+        title = parent?.name ?: "分类管理",
+        onBack = { if (parent == null) onNavigateBack() else browsingParentId = null },
+        backDescription = if (parent == null) "返回设置" else "返回全部分类",
       ) {
-        if (parent == null) {
-          item {
-            SextantSegmentedButtonGroup(
-              options = listOf(TransactionType.Expense, TransactionType.Income),
-              selected = type,
-              onSelect = { type = it },
-              label = { it.label },
-              modifier = Modifier.fillMaxWidth(),
-            )
-          }
-        }
-        item {
-          Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (parent == null) {
-              SettingsGroupTitle("${type.label}分类")
-            } else {
-              Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                SettingsGroupTitle("子分类", Modifier.weight(1f))
-                SextantTextButton(onClick = { adding = true }) { Text("新增子分类") }
-              }
+        SextantTextButton(onClick = {
+          if (parent == null) adding = true else editingId = parent.id
+        }) { Text(if (parent == null) "新增分类" else "编辑") }
+      }
+      pages.SaveableStateProvider(parent?.id ?: type.name) {
+        LazyColumn(
+          modifier = Modifier.weight(1f),
+          contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
+          verticalArrangement = Arrangement.spacedBy(15.dp),
+        ) {
+          if (parent == null) {
+            item {
+              SextantSegmentedButtonGroup(
+                options = listOf(TransactionType.Expense, TransactionType.Income),
+                selected = type,
+                onSelect = { type = it },
+                label = { it.label },
+                modifier = Modifier.fillMaxWidth(),
+              )
             }
-            if (visible.isEmpty()) {
+          }
+          item {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
               if (parent == null) {
-                EmptyCard("暂无${type.label}分类", "新增分类后，就可以在记账时选择。")
+                SettingsGroupTitle("${type.label}分类")
               } else {
-                EmptyCard("暂无子分类", "可为「${parent.name}」新增子分类。")
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                  SettingsGroupTitle("子分类", Modifier.weight(1f))
+                  SextantTextButton(onClick = { adding = true }) { Text("新增子分类") }
+                }
               }
-            } else {
-              SettingsGroupSurface {
-                visible.forEachIndexed { index, category ->
-                  if (index > 0) SettingsDivider()
-                  val childCount = childrenByParent[category.id].orEmpty().size
-                  Row(
-                    Modifier.fillMaxWidth().heightIn(min = 60.dp).clickable(role = Role.Button) {
-                      if (parent == null) browsingParentId = category.id else editingId = category.id
-                    }.padding(horizontal = 12.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(11.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                  ) {
-                    SettingsColorMark(argbColor(category.color))
-                    SettingsRowCopy(
-                      category.name,
-                      if (parent == null) "$childCount 个子分类" else null,
-                      Modifier.weight(1f),
-                    )
-                    if (parent == null) {
-                      SymbolIcon(R.drawable.symbol_keyboard_arrow_right, null,
-                        Modifier.size(16.dp), tint = SextantColors.TextMuted)
-                    } else {
-                      Text("编辑", color = SextantColors.AccentStrong, style = MaterialTheme.typography.labelMedium)
+              if (visible.isEmpty()) {
+                if (parent == null) {
+                  EmptyCard("暂无${type.label}分类", "新增分类后，就可以在记账时选择。")
+                } else {
+                  EmptyCard("暂无子分类", "可为「${parent.name}」新增子分类。")
+                }
+              } else {
+                SettingsGroupSurface {
+                  visible.forEachIndexed { index, category ->
+                    if (index > 0) SettingsDivider()
+                    val childCount = childrenByParent[category.id].orEmpty().size
+                    Row(
+                      Modifier.fillMaxWidth().heightIn(min = 60.dp).clickable(role = Role.Button) {
+                        if (parent == null) browsingParentId = category.id else editingId = category.id
+                      }.padding(horizontal = 12.dp, vertical = 8.dp),
+                      horizontalArrangement = Arrangement.spacedBy(11.dp),
+                      verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                      SettingsColorMark(argbColor(category.color))
+                      SettingsRowCopy(
+                        category.name,
+                        if (parent == null) "$childCount 个子分类" else null,
+                        Modifier.weight(1f),
+                      )
+                      if (parent == null) {
+                        SymbolIcon(R.drawable.symbol_keyboard_arrow_right, null,
+                          Modifier.size(16.dp), tint = SextantColors.TextMuted)
+                      } else {
+                        Text("编辑", color = SextantColors.AccentStrong, style = MaterialTheme.typography.labelMedium)
+                      }
                     }
                   }
                 }

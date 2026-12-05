@@ -1,6 +1,5 @@
 package com.sextant.app.ui.components
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.draw.clip
@@ -48,65 +47,74 @@ fun CategoryBrowser(
   onSelect: ((Category?) -> Unit)? = null,
   actions: (@Composable (Category) -> Unit)? = null,
   showLevelBackButton: Boolean = true,
+  backEnabled: Boolean = true,
 ) {
-  val parent = categories.firstOrNull { it.id == parentId }
-  val visible = categories.filter { it.parentCategoryId == parent?.id }
-  // 可选上下文里这一行同时是「全部分类」/父分类这个选项和返回入口，必须保留；分类管理
-  // 没有选中动作，父分类名由页面标题栏承担，这里再画一行就是同一个位置说两遍。
-  val showsLevelRow = onSelect != null && (parent != null || allowAll)
-  BackHandler(enabled = parent != null) { onParentChange(null) }
-  val managing = actions != null && onSelect == null
-  Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(if (managing) 0.dp else 8.dp)) {
-    if (showsLevelRow) {
-      CategoryListRow(
-        name = parent?.name ?: "全部分类",
-        color = parent?.let { argbColor(it.color) } ?: SextantColors.TextMuted,
-        detail = parent?.type?.label,
-        selected = parent != null && selectedId == parent.id,
-        leading = if (showLevelBackButton) {
-          { DepthBackButton(onNavigateUp = { onParentChange(null) }) }
-        } else null,
-        onClick = if (parent != null) ({ onSelect?.invoke(parent) }) else null,
-        onClickLabel = if (parent != null) "选择全部${parent.name}" else null,
-      )
-    }
-    visible.forEach { category ->
-      key(category.id) {
-        val children = categories.count { it.parentCategoryId == category.id }
-        val selectable = onSelect != null
+  val currentParentId = categories.firstOrNull { it.id == parentId }?.id
+  SextantPageContent(
+    targetState = currentParentId,
+    depth = { if (it == null) 0 else 1 },
+    backTarget = null,
+    backEnabled = backEnabled,
+    onBack = { onParentChange(null) },
+  ) { visibleParentId ->
+    val parent = categories.firstOrNull { it.id == visibleParentId }
+    val visible = categories.filter { it.parentCategoryId == parent?.id }
+    // 可选上下文里这一行同时是「全部分类」/父分类这个选项和返回入口，必须保留；分类管理
+    // 没有选中动作，父分类名由页面标题栏承担，这里再画一行就是同一个位置说两遍。
+    val showsLevelRow = onSelect != null && (parent != null || allowAll)
+    val managing = actions != null && onSelect == null
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(if (managing) 0.dp else 8.dp)) {
+      if (showsLevelRow) {
         CategoryListRow(
-          managing = managing,
-          name = category.name,
-          color = argbColor(category.color),
-          detail = listOfNotNull(
-            category.type.label.takeUnless { managing },
-            if (children > 0) "$children 个子分类" else null,
-            if (actions != null && category.type == TransactionType.Expense) {
-              if (category.includeInSpending) "计入支出" else "不计支出"
-            } else null,
-          ).takeIf { it.isNotEmpty() }?.joinToString(" · "),
-          selected = selectable && selectedId == category.id,
-          onClick = when {
-            selectable -> { { onSelect(category) } }
-            // 管理上下文没有选中动作：点整行直接进子级，钻进去以后再管其中的分类。
-            children > 0 -> { { onParentChange(category.id) } }
-            else -> null
-          },
-          trailing = {
-            if (children > 0 && selectable) {
-              // 管理上下文里整行点击已经进子级，箭头只做提示，不再是一个需要辨认的额外按钮。
-              CategoryDrillInButton(
-                category = category,
-                interactive = selectable,
-                onClick = { onParentChange(category.id) },
-              )
-            }
-            actions?.invoke(category)
-          },
+          name = parent?.name ?: "全部分类",
+          color = parent?.let { argbColor(it.color) } ?: SextantColors.TextMuted,
+          detail = parent?.type?.label,
+          selected = parent != null && selectedId == parent.id,
+          leading = if (showLevelBackButton) {
+            { DepthBackButton(onNavigateUp = { onParentChange(null) }) }
+          } else null,
+          onClick = if (parent != null) ({ onSelect?.invoke(parent) }) else null,
+          onClickLabel = if (parent != null) "选择全部${parent.name}" else null,
         )
       }
+      visible.forEach { category ->
+        key(category.id) {
+          val children = categories.count { it.parentCategoryId == category.id }
+          val selectable = onSelect != null
+          CategoryListRow(
+            managing = managing,
+            name = category.name,
+            color = argbColor(category.color),
+            detail = listOfNotNull(
+              category.type.label.takeUnless { managing },
+              if (children > 0) "$children 个子分类" else null,
+              if (actions != null && category.type == TransactionType.Expense) {
+                if (category.includeInSpending) "计入支出" else "不计支出"
+              } else null,
+            ).takeIf { it.isNotEmpty() }?.joinToString(" · "),
+            selected = selectable && selectedId == category.id,
+            onClick = when {
+              selectable -> { { onSelect(category) } }
+              // 管理上下文没有选中动作：点整行直接进子级，钻进去以后再管其中的分类。
+              children > 0 -> { { onParentChange(category.id) } }
+              else -> null
+            },
+            trailing = {
+              if (children > 0 && selectable) {
+                // 管理上下文里整行点击已经进子级，箭头只做提示，不再是一个需要辨认的额外按钮。
+                CategoryDrillInButton(
+                  category = category,
+                  interactive = selectable,
+                  onClick = { onParentChange(category.id) },
+                )
+              }
+              actions?.invoke(category)
+            },
+          )
+        }
+      }
+      if (visible.isEmpty()) Text("暂无可选分类", color = SextantColors.TextMuted)
     }
-    if (visible.isEmpty()) Text("暂无可选分类", color = SextantColors.TextMuted)
   }
 }
 

@@ -2,7 +2,6 @@ package com.sextant.app.ui.screens
 
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -104,7 +103,8 @@ fun AnalyticsScreen(
   val pages = rememberSaveableStateHolder()
   val detail = detailMembers?.let { members -> breakdown.firstOrNull { it.memberCategoryIds == members.toSet() } }
   SextantPageContent(targetState = detail?.memberCategoryIds?.sorted(),
-    depth = { if (it == null) 0 else 1 }, modifier = Modifier.fillMaxSize()) { target ->
+    depth = { if (it == null) 0 else 1 }, modifier = Modifier.fillMaxSize(),
+    backTarget = null, onBack = { detailMembers = null }) { target ->
     pages.SaveableStateProvider(target?.joinToString("|") ?: "overview") {
       val visibleDetail = breakdown.firstOrNull { it.memberCategoryIds == target?.toSet() }
       if (visibleDetail != null) {
@@ -280,7 +280,6 @@ private fun AnalyticsTransactionDetail(
   onTransactionClick: (TransactionListItem) -> Unit,
   summary: @Composable () -> Unit,
 ) {
-  BackHandler(onBack = onBack)
   var sort by rememberSaveable { mutableStateOf(TransactionSortOrder.Amount) }
   val categoriesById = remember(categories) { categories.associateBy { it.id } }
   val rows = remember(transactions, sort) { transactions.sortedForDetail(sort) }

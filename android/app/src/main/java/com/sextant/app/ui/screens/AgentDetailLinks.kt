@@ -9,11 +9,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.sextant.app.data.*
 import com.sextant.app.ui.util.*
 import com.sextant.app.R
+import com.sextant.app.ui.components.SextantFullScreenDialog
 import com.sextant.app.ui.components.SymbolIcon
 import kotlinx.coroutines.CancellationException
 
@@ -26,8 +25,8 @@ internal fun AgentDetailLinks(details: List<AgentLedgerDetail>, repository: Sext
     }
   }
   details.getOrNull(selected)?.let { detail ->
-    Dialog(onDismissRequest = { selected = -1 }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-      Surface(Modifier.fillMaxSize()) {
+    SextantFullScreenDialog(onDismissRequest = { selected = -1 }) { modifier ->
+      Surface(modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 16.dp)) {
           Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { selected = -1 }) { SymbolIcon(R.drawable.symbol_arrow_back, "返回对话") }

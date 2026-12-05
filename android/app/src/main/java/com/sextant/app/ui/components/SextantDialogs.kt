@@ -6,18 +6,27 @@
 
 package com.sextant.app.ui.components
 
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.offset
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.sextant.app.ui.theme.SextantColors
+import com.sextant.app.ui.theme.SextantMotion
 import com.sextant.app.ui.theme.SextantSheetShape
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 // ---------------------------------------------------------------------------
@@ -54,6 +63,45 @@ fun SextantBottomSheet(
     shape = SextantSheetShape,
     containerColor = SextantColors.SurfaceContainerLow, contentColor = SextantColors.Text, tonalElevation = 0.dp,
     dragHandle = { BottomSheetDefaults.DragHandle(color = SextantColors.SurfaceContainerHighest) }, content = content)
+}
+
+/** The handler is composed inside the dialog window, where Android sends its Back events. */
+@Composable
+internal fun SextantDialogBackPreview(
+  onDismissRequest: () -> Unit,
+  content: @Composable (Modifier, @Composable () -> Unit) -> Unit,
+) {
+  val progress = remember { Animatable(0f) }
+  val effects = SextantMotion.fastEffects<Float>()
+  content(Modifier.graphicsLayer {
+    val scale = 1f - 0.14f * progress.value
+    scaleX = scale
+    scaleY = scale
+    alpha = 1f - 0.30f * progress.value
+  }) {
+    val scope = rememberCoroutineScope()
+    PredictiveBackHandler { events ->
+      try {
+        events.collect { progress.snapTo(it.progress) }
+        onDismissRequest()
+      } finally {
+        scope.launch { progress.animateTo(0f, effects) }
+      }
+    }
+  }
+}
+
+@Composable
+internal fun SextantFullScreenDialog(
+  onDismissRequest: () -> Unit,
+  content: @Composable (Modifier) -> Unit,
+) {
+  SextantDialogBackPreview(onDismissRequest) { modifier, backHandler ->
+    Dialog(onDismissRequest, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+      backHandler()
+      content(modifier)
+    }
+  }
 }
 
 /**
@@ -123,9 +171,16 @@ fun SextantDatePickerDialog(
   onDismissRequest: () -> Unit, confirmButton: @Composable () -> Unit,
   dismissButton: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit,
 ) {
-  DatePickerDialog(onDismissRequest = onDismissRequest, confirmButton = confirmButton, dismissButton = dismissButton,
-    shape = MaterialTheme.shapes.extraLarge, colors = sextantDatePickerColors(),
-    tonalElevation = 0.dp, content = content)
+  SextantDialogBackPreview(onDismissRequest) { modifier, backHandler ->
+    DatePickerDialog(onDismissRequest = onDismissRequest, modifier = modifier,
+      confirmButton = {
+        backHandler()
+        confirmButton()
+      },
+      dismissButton = dismissButton,
+      shape = MaterialTheme.shapes.extraLarge, colors = sextantDatePickerColors(),
+      tonalElevation = 0.dp, content = content)
+  }
 }
 
 /** 与 [SextantDatePickerDialog] 同壳的时间弹窗；内容是 [SextantTimePicker]。 */
@@ -134,10 +189,17 @@ fun SextantTimePickerDialog(
   onDismissRequest: () -> Unit, confirmButton: @Composable () -> Unit,
   dismissButton: (@Composable () -> Unit)? = null, content: @Composable () -> Unit,
 ) {
-  AlertDialog(onDismissRequest = onDismissRequest, confirmButton = confirmButton, dismissButton = dismissButton,
-    shape = MaterialTheme.shapes.extraLarge, containerColor = SextantColors.SurfaceContainerLow,
-    titleContentColor = SextantColors.Text, textContentColor = SextantColors.Text,
-    tonalElevation = 0.dp, text = content)
+  SextantDialogBackPreview(onDismissRequest) { modifier, backHandler ->
+    AlertDialog(onDismissRequest = onDismissRequest, modifier = modifier,
+      confirmButton = {
+        backHandler()
+        confirmButton()
+      },
+      dismissButton = dismissButton,
+      shape = MaterialTheme.shapes.extraLarge, containerColor = SextantColors.SurfaceContainerLow,
+      titleContentColor = SextantColors.Text, textContentColor = SextantColors.Text,
+      tonalElevation = 0.dp, text = content)
+  }
 }
 
 // ---------------------------------------------------------------------------

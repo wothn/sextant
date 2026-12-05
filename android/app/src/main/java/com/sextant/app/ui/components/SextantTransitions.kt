@@ -4,18 +4,35 @@ import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.SeekableTransitionState
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.rememberTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import com.sextant.app.ui.theme.SextantMotion
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.launch
+
+// A page kept on screen for a transition must not take Back from the committed page.
+private val LocalBackActive = staticCompositionLocalOf { true }
 
 /**
  * 动效包装层。
@@ -36,6 +53,7 @@ fun SextantTabContent(
   modifier: Modifier = Modifier,
   content: @Composable (Int) -> Unit,
 ) {
+  val backActive = LocalBackActive.current
   // 弹簧来自 CompositionLocal，而 transitionSpec 不是 composable lambda，
   // 所以先把值取出来再传进去。
   val spatialSpec = SextantMotion.defaultSpatial<IntOffset>()
@@ -53,7 +71,9 @@ fun SextantTabContent(
     },
     label = "tabContent",
   ) { index ->
-    content(index)
+    CompositionLocalProvider(LocalBackActive provides (backActive && index == selectedIndex)) {
+      content(index)
+    }
   }
 }
 
@@ -63,13 +83,60 @@ fun <T> SextantPageContent(
   targetState: T,
   depth: (T) -> Int,
   modifier: Modifier = Modifier,
+  backTarget: T = targetState,
+  backEnabled: Boolean = true,
+  onBack: (() -> Unit)? = null,
   content: @Composable (T) -> Unit,
 ) {
   val spatial = SextantMotion.defaultSpatial<IntOffset>()
   val size = SextantMotion.defaultSpatial<IntSize>()
   val effects = SextantMotion.fastEffects<Float>()
-  AnimatedContent(
-    targetState = targetState,
+  val backActive = LocalBackActive.current
+  val transition = if (onBack == null) {
+    updateTransition(targetState, label = "pageContent")
+  } else {
+    val pageState = remember { SeekableTransitionState(targetState) }
+    val pageTransition = rememberTransition(pageState, label = "pageContent")
+    var backInProgress by remember { mutableStateOf(false) }
+    val canGoBack = backActive && backEnabled && targetState != backTarget
+    val latestBackState by rememberUpdatedState(targetState to canGoBack)
+
+    PredictiveBackHandler(enabled = canGoBack) { events ->
+      // The dispatcher can deliver a gesture before a change to enabled takes effect.
+      if (!canGoBack) {
+        events.collect { }
+        return@PredictiveBackHandler
+      }
+      backInProgress = true
+      try {
+        events.collect { event ->
+          if (pageState.currentState != targetState) pageState.snapTo(targetState)
+          pageState.seekTo(event.progress, backTarget)
+        }
+        if (latestBackState == (targetState to true)) onBack()
+      } finally {
+        backInProgress = false
+      }
+    }
+
+    LaunchedEffect(targetState, backInProgress) {
+      if (!backInProgress) {
+        if (pageState.currentState == targetState && pageState.targetState != targetState) {
+          // Rewind the same transition after a cancelled gesture.
+          val durationMillis = (pageTransition.totalDurationNanos / 1_000_000 * pageState.fraction).toInt()
+          animate(pageState.fraction, 0f, animationSpec = tween(durationMillis)) { fraction, _ ->
+            launch {
+              if (fraction > 0f) pageState.seekTo(fraction) else pageState.snapTo(targetState)
+            }
+          }
+        } else {
+          pageState.animateTo(targetState)
+        }
+      }
+    }
+    pageTransition
+  }
+  transition.AnimatedContent(
     modifier = modifier,
     transitionSpec = {
       val direction = if (depth(targetState) >= depth(initialState)) 1 else -1
@@ -77,21 +144,9 @@ fun <T> SextantPageContent(
         slideOutHorizontally(spatial) { -it / 12 * direction } + fadeOut(effects))
         .using(SizeTransform(clip = true, sizeAnimationSpec = { _, _ -> size }))
     },
-    label = "pageContent",
-    content = { content(it) },
-  )
-}
-
-/**
- * 返回手势：把系统预测性返回的进度流交给平台，手势完成后再切页面。
- *
- * 比 `BackHandler` 多的是「手势还没松手时系统就能把上一页露出来」；取消手势不会触发跳转。
- * 页面状态本身是手写的（没有 Navigation），所以这里只做完成后的状态切换，不做跟手位移。
- */
-@Composable
-fun SextantPredictiveBackHandler(enabled: Boolean = true, onBack: () -> Unit) {
-  PredictiveBackHandler(enabled = enabled) { progress ->
-    progress.collect { }
-    onBack()
+  ) { page ->
+    CompositionLocalProvider(LocalBackActive provides (backActive && page == targetState)) {
+      content(page)
+    }
   }
 }

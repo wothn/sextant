@@ -1,6 +1,5 @@
 package com.sextant.app.ui.components
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.key
@@ -31,6 +30,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -130,221 +130,234 @@ fun LedgerFilterSheet(
     maxAmountText = ""
   }
 
+  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+  LaunchedEffect(showDiscard) {
+    // Keep the draft visible behind the confirmation after a swipe to dismiss.
+    if (showDiscard && !sheetState.isVisible) sheetState.show()
+  }
+
   SextantBottomSheet(
     onDismissRequest = requestDismiss,
-    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    sheetState = sheetState,
   ) {
-    if (choosingCategory) {
-      FilterCategoryPage(
-        categories = typeCategories,
-        selectedId = draft.categoryId,
-        modifier = Modifier.fillMaxWidth().height(categoryPageHeight),
-        onBack = { choosingCategory = false },
-        onSelect = { id ->
-          draft = draft.copy(categoryId = id)
-          choosingCategory = false
-        },
-      )
-    } else {
-      Column(Modifier.fillMaxWidth()) {
-        // 标题固定，长条件列表滚动时始终可见。
-        Row(
-          Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 4.dp),
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          SextantHeading("筛选流水", modifier = Modifier.weight(1f))
-          SextantIconButton(onClick = requestDismiss) {
-            SymbolIcon(R.drawable.symbol_close, contentDescription = "关闭筛选")
-          }
-          SextantTextButton(onClick = { resetConditions() }) { Text("清除条件") }
-        }
-
-        // 已启用的条件即时可见，点一下就能单独清除，不用滚回对应分区。
-        ActiveFilterChips(
-          draft = draft,
-          categoryName = selectedCategory?.name,
-          methodName = selectedMethod?.name,
-          onClearRange = {
-            val current = LedgerFilter.allTime()
-            draft = draft.copy(rangeStart = current.rangeStart, rangeEnd = current.rangeEnd)
-          },
-          onClearQuery = {
-            queryText = ""
-            draft = draft.copy(query = "")
-          },
-          onClearType = {
-            val keepCategory = state.categories.any { it.id == draft.categoryId && it.type == draft.type }
-            draft = draft.copy(type = null, categoryId = draft.categoryId.takeIf { keepCategory })
-          },
-          onClearCategory = {
-            draft = draft.copy(categoryId = null)
-          },
-          onClearMethod = { draft = draft.copy(paymentMethodId = null) },
-          onClearAmount = {
-            minAmountText = ""
-            maxAmountText = ""
-            draft = draft.copy(minAmountCents = null, maxAmountCents = null)
+    SextantPageContent(
+      targetState = choosingCategory,
+      depth = { if (it) 1 else 0 },
+      backTarget = false,
+      onBack = { choosingCategory = false },
+    ) { categoryPage ->
+      if (categoryPage) {
+        FilterCategoryPage(
+          categories = typeCategories,
+          selectedId = draft.categoryId,
+          modifier = Modifier.fillMaxWidth().height(categoryPageHeight),
+          onBack = { choosingCategory = false },
+          onSelect = { id ->
+            draft = draft.copy(categoryId = id)
+            choosingCategory = false
           },
         )
+      } else {
+        Column(Modifier.fillMaxWidth()) {
+          // 标题固定，长条件列表滚动时始终可见。
+          Row(
+            Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            SextantHeading("筛选流水", modifier = Modifier.weight(1f))
+            SextantIconButton(onClick = requestDismiss) {
+              SymbolIcon(R.drawable.symbol_close, contentDescription = "关闭筛选")
+            }
+            SextantTextButton(onClick = { resetConditions() }) { Text("清除条件") }
+          }
 
-        // 只有条件区滚动，底部按钮始终固定在弹窗底部，不用把内容全部滑到底。
-        Column(
-          Modifier
-            .weight(1f, fill = false)
-            .verticalScroll(scrollState)
-            .padding(start = 20.dp, end = 20.dp, top = 10.dp),
-          verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-          FilterSection("时间范围") {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-              RangePreset.entries.forEach { preset ->
-                SextantFilterChip(
-                  selected = preset.matches(draft),
-                  onClick = {
-                    val (start, end) = preset.range()
-                    draft = draft.copy(rangeStart = start, rangeEnd = end)
-                  },
-                  label = { Text(preset.label) },
+          // 已启用的条件即时可见，点一下就能单独清除，不用滚回对应分区。
+          ActiveFilterChips(
+            draft = draft,
+            categoryName = selectedCategory?.name,
+            methodName = selectedMethod?.name,
+            onClearRange = {
+              val current = LedgerFilter.allTime()
+              draft = draft.copy(rangeStart = current.rangeStart, rangeEnd = current.rangeEnd)
+            },
+            onClearQuery = {
+              queryText = ""
+              draft = draft.copy(query = "")
+            },
+            onClearType = {
+              val keepCategory = state.categories.any { it.id == draft.categoryId && it.type == draft.type }
+              draft = draft.copy(type = null, categoryId = draft.categoryId.takeIf { keepCategory })
+            },
+            onClearCategory = {
+              draft = draft.copy(categoryId = null)
+            },
+            onClearMethod = { draft = draft.copy(paymentMethodId = null) },
+            onClearAmount = {
+              minAmountText = ""
+              maxAmountText = ""
+              draft = draft.copy(minAmountCents = null, maxAmountCents = null)
+            },
+          )
+
+          // 只有条件区滚动，底部按钮始终固定在弹窗底部，不用把内容全部滑到底。
+          Column(
+            Modifier
+              .weight(1f, fill = false)
+              .verticalScroll(scrollState)
+              .padding(start = 20.dp, end = 20.dp, top = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+          ) {
+            FilterSection("时间范围") {
+              FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                RangePreset.entries.forEach { preset ->
+                  SextantFilterChip(
+                    selected = preset.matches(draft),
+                    onClick = {
+                      val (start, end) = preset.range()
+                      draft = draft.copy(rangeStart = start, rangeEnd = end)
+                    },
+                    label = { Text(preset.label) },
+                  )
+                }
+              }
+              Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                DateFieldTile(
+                  label = "开始日期",
+                  value = if (draft.isAllTime) "不限" else formatDay(draft.rangeStart),
+                  modifier = Modifier.weight(1f),
+                  onClick = { picking = DateField.Start },
+                )
+                DateFieldTile(
+                  label = "结束日期",
+                  value = if (draft.isAllTime) "不限" else formatDay((draft.rangeEnd - 1).coerceAtLeast(draft.rangeStart)),
+                  modifier = Modifier.weight(1f),
+                  onClick = { picking = DateField.End },
                 )
               }
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-              DateFieldTile(
-                label = "开始日期",
-                value = if (draft.isAllTime) "不限" else formatDay(draft.rangeStart),
-                modifier = Modifier.weight(1f),
-                onClick = { picking = DateField.Start },
+
+            Row(
+              Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClickLabel = "选择分类") {
+                focus.clearFocus()
+                choosingCategory = true
+              },
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              Text("分类", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = SextantColors.TextMuted)
+              Text(
+                selectedCategory?.displayName(state.categories) ?: "全部分类",
+                modifier = Modifier.weight(2f), textAlign = TextAlign.End,
+                color = SextantColors.AccentStrong, style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
               )
-              DateFieldTile(
-                label = "结束日期",
-                value = if (draft.isAllTime) "不限" else formatDay((draft.rangeEnd - 1).coerceAtLeast(draft.rangeStart)),
-                modifier = Modifier.weight(1f),
-                onClick = { picking = DateField.End },
+              SymbolIcon(R.drawable.symbol_chevron_right, null, tint = SextantColors.TextSubtle, modifier = Modifier.size(18.dp))
+            }
+
+            FilterSection("收支类型") {
+              FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SextantFilterChip(
+                  selected = draft.type == null,
+                  onClick = { draft = draft.copy(type = null) },
+                  label = { Text("全部") },
+                )
+                TransactionType.entries.forEach { type ->
+                  SextantFilterChip(
+                    selected = draft.type == type,
+                    onClick = {
+                      val keepCategory = state.categories.any { it.id == draft.categoryId && it.type == type }
+                      draft = draft.copy(type = type, categoryId = draft.categoryId.takeIf { keepCategory })
+                    },
+                    label = { Text(type.label) },
+                  )
+                }
+              }
+            }
+
+            FilterSection("账单来源") {
+              FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SextantFilterChip(
+                  selected = draft.paymentMethodId == null,
+                  onClick = { draft = draft.copy(paymentMethodId = null) },
+                  label = { Text("全部来源") },
+                )
+                state.paymentMethods.forEach { method ->
+                  SextantFilterChip(
+                    selected = draft.paymentMethodId == method.id,
+                    onClick = { draft = draft.copy(paymentMethodId = method.id) },
+                    label = { Text(method.name) },
+                  )
+                }
+              }
+            }
+
+            FilterSection("备注关键词") {
+              SextantTextField(
+                value = queryText,
+                onValueChange = {
+                  queryText = it
+                  draft = draft.copy(query = it)
+                },
+                label = { Text("搜索备注") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
               )
             }
+
+            FilterSection("金额范围（元）") {
+              Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                AmountField(
+                  label = "最低",
+                  value = minAmountText,
+                  modifier = Modifier.weight(1f),
+                ) { text ->
+                  minAmountText = text.toAmountInput()
+                  draft = draft.copy(minAmountCents = parseAmountCents(minAmountText))
+                }
+                Text("—", color = SextantColors.TextSubtle)
+                AmountField(
+                  label = "最高",
+                  value = maxAmountText,
+                  modifier = Modifier.weight(1f),
+                ) { text ->
+                  maxAmountText = text.toAmountInput()
+                  draft = draft.copy(maxAmountCents = parseAmountCents(maxAmountText))
+                }
+              }
+              val min = minAmount
+              val max = maxAmount
+              Text(
+                text = when {
+                  min != null && max != null && min > max -> "最低金额比最高金额还大，将查不到记录"
+                  min != null && max != null -> "只看 ${formatAmountPlain(min)} - ${formatAmountPlain(max)} 元"
+                  min != null -> "只看 ${formatAmountPlain(min)} 元以上"
+                  max != null -> "只看 ${formatAmountPlain(max)} 元以下"
+                  else -> "留空表示不限金额"
+                },
+                color = if (amountRangeInvalid) SextantColors.Danger else SextantColors.TextSubtle,
+                style = MaterialTheme.typography.bodySmall,
+              )
+            }
+
+            Spacer(Modifier.height(2.dp))
           }
+
+          SextantDivider(color = SextantColors.SurfaceContainer)
 
           Row(
-            Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClickLabel = "选择分类") {
-              focus.clearFocus()
-              choosingCategory = true
-            },
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            Modifier
+              .fillMaxWidth()
+              .padding(horizontal = 20.dp, vertical = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
           ) {
-            Text("分类", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = SextantColors.TextMuted)
-            Text(
-              selectedCategory?.displayName(state.categories) ?: "全部分类",
-              modifier = Modifier.weight(2f), textAlign = TextAlign.End,
-              color = SextantColors.AccentStrong, style = MaterialTheme.typography.bodyMedium,
-              maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
-            SymbolIcon(R.drawable.symbol_chevron_right, null, tint = SextantColors.TextSubtle, modifier = Modifier.size(18.dp))
+            SextantOutlinedButton(onClick = requestDismiss,
+              modifier = Modifier.weight(1f),
+            ) { Text("取消") }
+            SextantButton(onClick = { onApply(draft) },
+              enabled = !amountRangeInvalid,
+              modifier = Modifier.weight(1.6f),
+            ) { Text("查看结果") }
           }
-
-          FilterSection("收支类型") {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-              SextantFilterChip(
-                selected = draft.type == null,
-                onClick = { draft = draft.copy(type = null) },
-                label = { Text("全部") },
-              )
-              TransactionType.entries.forEach { type ->
-                SextantFilterChip(
-                  selected = draft.type == type,
-                  onClick = {
-                    val keepCategory = state.categories.any { it.id == draft.categoryId && it.type == type }
-                    draft = draft.copy(type = type, categoryId = draft.categoryId.takeIf { keepCategory })
-                  },
-                  label = { Text(type.label) },
-                )
-              }
-            }
-          }
-
-          FilterSection("账单来源") {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-              SextantFilterChip(
-                selected = draft.paymentMethodId == null,
-                onClick = { draft = draft.copy(paymentMethodId = null) },
-                label = { Text("全部来源") },
-              )
-              state.paymentMethods.forEach { method ->
-                SextantFilterChip(
-                  selected = draft.paymentMethodId == method.id,
-                  onClick = { draft = draft.copy(paymentMethodId = method.id) },
-                  label = { Text(method.name) },
-                )
-              }
-            }
-          }
-
-          FilterSection("备注关键词") {
-            SextantTextField(
-              value = queryText,
-              onValueChange = {
-                queryText = it
-                draft = draft.copy(query = it)
-              },
-              label = { Text("搜索备注") },
-              singleLine = true,
-              modifier = Modifier.fillMaxWidth(),
-            )
-          }
-
-          FilterSection("金额范围（元）") {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-              AmountField(
-                label = "最低",
-                value = minAmountText,
-                modifier = Modifier.weight(1f),
-              ) { text ->
-                minAmountText = text.toAmountInput()
-                draft = draft.copy(minAmountCents = parseAmountCents(minAmountText))
-              }
-              Text("—", color = SextantColors.TextSubtle)
-              AmountField(
-                label = "最高",
-                value = maxAmountText,
-                modifier = Modifier.weight(1f),
-              ) { text ->
-                maxAmountText = text.toAmountInput()
-                draft = draft.copy(maxAmountCents = parseAmountCents(maxAmountText))
-              }
-            }
-            val min = minAmount
-            val max = maxAmount
-            Text(
-              text = when {
-                min != null && max != null && min > max -> "最低金额比最高金额还大，将查不到记录"
-                min != null && max != null -> "只看 ${formatAmountPlain(min)} - ${formatAmountPlain(max)} 元"
-                min != null -> "只看 ${formatAmountPlain(min)} 元以上"
-                max != null -> "只看 ${formatAmountPlain(max)} 元以下"
-                else -> "留空表示不限金额"
-              },
-              color = if (amountRangeInvalid) SextantColors.Danger else SextantColors.TextSubtle,
-              style = MaterialTheme.typography.bodySmall,
-            )
-          }
-
-          Spacer(Modifier.height(2.dp))
-        }
-
-        SextantDivider(color = SextantColors.SurfaceContainer)
-
-        Row(
-          Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 16.dp),
-          horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-          SextantOutlinedButton(onClick = requestDismiss,
-            modifier = Modifier.weight(1f),
-          ) { Text("取消") }
-          SextantButton(onClick = { onApply(draft) },
-            enabled = !amountRangeInvalid,
-            modifier = Modifier.weight(1.6f),
-          ) { Text("查看结果") }
         }
       }
     }
@@ -506,12 +519,12 @@ private fun FilterCategoryPage(
   onBack: () -> Unit,
   onSelect: (String?) -> Unit,
 ) {
-  BackHandler { onBack() }
   var browsingParentId by rememberSaveable { mutableStateOf<String?>(null) }
+  val inSubcategory = categories.any { it.id == browsingParentId }
   Column(modifier.navigationBarsPadding()) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-      SextantIconButton(onClick = onBack) {
-        SymbolIcon(R.drawable.symbol_arrow_back, "返回筛选")
+      SextantIconButton(onClick = { if (inSubcategory) browsingParentId = null else onBack() }) {
+        SymbolIcon(R.drawable.symbol_arrow_back, if (inSubcategory) "返回全部分类" else "返回筛选")
       }
       SextantHeading("选择分类", modifier = Modifier.weight(1f))
       SextantTextButton(onClick = onBack) { Text("取消") }
@@ -521,7 +534,7 @@ private fun FilterCategoryPage(
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
       CategoryBrowser(categories = categories, parentId = browsingParentId,
         onParentChange = { browsingParentId = it },
-        selectedId = selectedId, allowAll = true,
+        selectedId = selectedId, allowAll = true, showLevelBackButton = false,
         onSelect = { onSelect(it?.id) })
     }
   }

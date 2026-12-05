@@ -2,7 +2,6 @@ package com.sextant.app.ui.components
 
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -110,48 +109,49 @@ fun RecurringExpenseEditor(
     sheetGesturesEnabled = panel == RecurringPanel.Form,
   ) {
     val focus = LocalFocusManager.current
-    BackHandler(enabled = panel != RecurringPanel.Form) { panel = RecurringPanel.Form }
-    Column(
-      Modifier
-        .fillMaxWidth()
-        .padding(horizontal = 24.dp),
-    ) {
-      Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (panel != RecurringPanel.Form) {
-          val inCategoryChildren = panel == RecurringPanel.Category && browsingParentId != null
-          SextantIconButton(onClick = {
-            if (inCategoryChildren) browsingParentId = null else panel = RecurringPanel.Form
-          }) {
-            SymbolIcon(R.drawable.symbol_arrow_back,
-              contentDescription = if (inCategoryChildren) "返回全部分类" else "返回周期支出")
+    SextantPageContent(
+      targetState = panel,
+      depth = { if (it == RecurringPanel.Form) 0 else 1 },
+      modifier = Modifier.fillMaxWidth(),
+      backTarget = RecurringPanel.Form,
+      onBack = { panel = RecurringPanel.Form },
+    ) { visiblePanel ->
+      Column(
+        Modifier
+          .fillMaxWidth()
+          .padding(horizontal = 24.dp),
+      ) {
+        Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+          if (visiblePanel != RecurringPanel.Form) {
+            val inCategoryChildren = visiblePanel == RecurringPanel.Category && browsingParentId != null
+            SextantIconButton(onClick = {
+              if (inCategoryChildren) browsingParentId = null else panel = RecurringPanel.Form
+            }) {
+              SymbolIcon(R.drawable.symbol_arrow_back,
+                contentDescription = if (inCategoryChildren) "返回全部分类" else "返回周期支出")
+            }
+          }
+          SextantHeading(
+            when (visiblePanel) {
+              RecurringPanel.Form -> if (editing == null) "添加周期支出" else "编辑周期支出"
+              RecurringPanel.Category -> "选择分类"
+              RecurringPanel.Source -> "选择来源"
+            },
+            modifier = Modifier.weight(1f),
+          )
+          if (visiblePanel == RecurringPanel.Form && onDelete != null) {
+            SextantTextButton(onClick = onDelete) { Text("删除", color = SextantColors.Danger) }
+          }
+          SextantIconButton(onClick = { if (visiblePanel == RecurringPanel.Form) onDismiss() else panel = RecurringPanel.Form }) {
+            SymbolIcon(
+              R.drawable.symbol_close,
+              contentDescription = if (visiblePanel == RecurringPanel.Form) "关闭周期支出" else "关闭选择",
+              modifier = Modifier.size(20.dp),
+            )
           }
         }
-        SextantHeading(
-          when (panel) {
-            RecurringPanel.Form -> if (editing == null) "添加周期支出" else "编辑周期支出"
-            RecurringPanel.Category -> "选择分类"
-            RecurringPanel.Source -> "选择来源"
-          },
-          modifier = Modifier.weight(1f),
-        )
-        if (panel == RecurringPanel.Form && onDelete != null) {
-          SextantTextButton(onClick = onDelete) { Text("删除", color = SextantColors.Danger) }
-        }
-        SextantIconButton(onClick = { if (panel == RecurringPanel.Form) onDismiss() else panel = RecurringPanel.Form }) {
-          SymbolIcon(
-            R.drawable.symbol_close,
-            contentDescription = if (panel == RecurringPanel.Form) "关闭周期支出" else "关闭选择",
-            modifier = Modifier.size(20.dp),
-          )
-        }
-      }
-      SextantPageContent(
-        targetState = panel,
-        depth = { if (it == RecurringPanel.Form) 0 else 1 },
-        modifier = Modifier.weight(1f, fill = panel != RecurringPanel.Form),
-      ) { visiblePanel ->
         Column(
-          Modifier.fillMaxWidth().verticalScroll(when (visiblePanel) {
+          Modifier.weight(1f, fill = visiblePanel != RecurringPanel.Form).fillMaxWidth().verticalScroll(when (visiblePanel) {
             RecurringPanel.Form -> formScroll
             RecurringPanel.Category -> categoryScroll
             RecurringPanel.Source -> sourceScroll
@@ -334,37 +334,37 @@ fun RecurringExpenseEditor(
           }
           Spacer(Modifier.height(4.dp))
         }
-      }
-      SextantButton(
-        onClick = {
-          if (panel != RecurringPanel.Form) {
-            panel = RecurringPanel.Form
-          } else {
-            parsedAmount?.let { amount ->
-              onSubmit(
-                RecurringExpenseDraft(
-                  name = name.trim(),
-                  amountCents = amount,
-                  cycle = cycle,
-                  customDays = if (cycle == RecurringCycle.CustomDays) parsedCustomDays else null,
-                  anchorDate = anchorDate,
-                  categoryId = categoryId,
-                  paymentMethodId = paymentMethodId,
-                  endedAt = endedAt,
-                  isActive = isActive,
-                  note = note.trim(),
-                ),
-              )
+        SextantButton(
+          onClick = {
+            if (visiblePanel != RecurringPanel.Form) {
+              panel = RecurringPanel.Form
+            } else {
+              parsedAmount?.let { amount ->
+                onSubmit(
+                  RecurringExpenseDraft(
+                    name = name.trim(),
+                    amountCents = amount,
+                    cycle = cycle,
+                    customDays = if (cycle == RecurringCycle.CustomDays) parsedCustomDays else null,
+                    anchorDate = anchorDate,
+                    categoryId = categoryId,
+                    paymentMethodId = paymentMethodId,
+                    endedAt = endedAt,
+                    isActive = isActive,
+                    note = note.trim(),
+                  ),
+                )
+              }
             }
-          }
-        },
-        size = SextantButtonSize.Medium,
-        enabled = panel != RecurringPanel.Form || canSubmit,
-        modifier = Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 20.dp),
-      ) {
-        Text(
-          if (panel != RecurringPanel.Form) "返回周期支出" else if (editing == null) "添加" else "保存修改",
-        )
+          },
+          size = SextantButtonSize.Medium,
+          enabled = visiblePanel != RecurringPanel.Form || canSubmit,
+          modifier = Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 20.dp),
+        ) {
+          Text(
+            if (visiblePanel != RecurringPanel.Form) "返回周期支出" else if (editing == null) "添加" else "保存修改",
+          )
+        }
       }
     }
   }

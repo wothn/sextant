@@ -2,7 +2,6 @@
 
 package com.sextant.app.ui.components
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -58,121 +57,126 @@ fun AnalysisPeriodPicker(
   val firstYear = Math.floorDiv(browsing.year - 1, 12) * 12 + 1
   val periodLabel = analysisPeriodLabel(window.period)
   val current = AnalysisWindow(window.period, LocalDate.now())
-  val returnToSelection = {
-    level = if (level == AnalysisPeriod.Year && initialLevel == AnalysisPeriod.Week) AnalysisPeriod.Month else initialLevel
-  }
+  fun previousLevel(page: AnalysisPeriod) =
+    if (page == AnalysisPeriod.Year && initialLevel == AnalysisPeriod.Week) AnalysisPeriod.Month else initialLevel
 
   SextantBottomSheet(onDismissRequest = onDismiss,
     sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-    BackHandler(enabled = level != initialLevel, onBack = returnToSelection)
-    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 16.dp),
-      verticalArrangement = Arrangement.spacedBy(12.dp)) {
-      Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        if (level != initialLevel) {
-          SextantIconButton(onClick = returnToSelection) {
-            SymbolIcon(R.drawable.symbol_arrow_back, contentDescription = "返回选择" + analysisPeriodLabel(initialLevel))
-          }
-        }
-        Text(when (level) {
-          AnalysisPeriod.Week -> "选择周"
-          AnalysisPeriod.Month -> "选择月份"
-          AnalysisPeriod.Year -> "选择年份"
-        }, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-        SextantTextButton(onClick = {
-          selectedDay = current.start.toEpochDay()
-          browsingDay = LocalDate.now().withDayOfMonth(1).toEpochDay()
-          level = initialLevel
-        }) { Text("本$periodLabel") }
-      }
-      Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        val previous = when (level) {
-          AnalysisPeriod.Week -> browsing.minusMonths(1)
-          AnalysisPeriod.Month -> browsing.minusYears(1)
-          AnalysisPeriod.Year -> browsing.minusYears(12)
-        }
-        val next = when (level) {
-          AnalysisPeriod.Week -> browsing.plusMonths(1)
-          AnalysisPeriod.Month -> browsing.plusYears(1)
-          AnalysisPeriod.Year -> browsing.plusYears(12)
-        }
-        val navigationUnit = when (level) {
-          AnalysisPeriod.Week -> "月"
-          AnalysisPeriod.Month -> "年"
-          AnalysisPeriod.Year -> "组年份"
-        }
-        SextantIconButton(onClick = { browsingDay = previous.toEpochDay() }, enabled = previous.year >= 1) {
-          SymbolIcon(R.drawable.symbol_arrow_back, contentDescription = "上一$navigationUnit")
-        }
-        SextantTextButton(modifier = Modifier.weight(1f), enabled = level != AnalysisPeriod.Year,
-          onClick = { level = if (level == AnalysisPeriod.Week) AnalysisPeriod.Month else AnalysisPeriod.Year }) {
-          Text(when (level) {
-            AnalysisPeriod.Week -> "${browsing.year}年${browsing.monthValue}月"
-            AnalysisPeriod.Month -> "${browsing.year}年"
-            AnalysisPeriod.Year -> "$firstYear–${minOf(firstYear + 11, 9999)}年"
-          }, style = MaterialTheme.typography.titleMedium)
-          if (level != AnalysisPeriod.Year) SymbolIcon(R.drawable.symbol_expand_more, contentDescription = null)
-        }
-        SextantIconButton(onClick = { browsingDay = next.toEpochDay() }, enabled = next.year <= 9999) {
-          SymbolIcon(R.drawable.symbol_arrow_forward, contentDescription = "下一$navigationUnit")
-        }
-      }
-      if (level == AnalysisPeriod.Week) {
-        Text("周一至周日", style = MaterialTheme.typography.bodySmall, color = SextantColors.TextSubtle)
-      }
-      LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        when (level) {
-          AnalysisPeriod.Week -> items(analysisWeeksInMonth(YearMonth.from(browsing)), key = { it.start.toEpochDay() }) { week ->
-            val checked = selected.start == week.start
-            SextantSelectableSurface(selected = checked, onClick = { selectedDay = week.start.toEpochDay() },
-              role = Role.RadioButton,
-              modifier = Modifier.fillMaxWidth().semantics {
-                contentDescription = analysisWeekLabel(week) + "，" + analysisWindowLabel(week)
-              }) {
-              Row(Modifier.heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(analysisWeekLabel(week), style = if (checked) MaterialTheme.typography.titleMedium.sextantEmphasized()
-                  else MaterialTheme.typography.titleMedium)
-                Text(analysisDateSelectorLabel(week), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                if (week.start == AnalysisWindow(AnalysisPeriod.Week, LocalDate.now()).start) {
-                  Text("本周", style = MaterialTheme.typography.labelMedium)
-                }
-              }
+    SextantPageContent(
+      targetState = level,
+      depth = { it.ordinal - initialLevel.ordinal },
+      backTarget = previousLevel(level),
+      onBack = { level = previousLevel(level) },
+    ) { page ->
+      Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+          if (page != initialLevel) {
+            SextantIconButton(onClick = { level = previousLevel(page) }) {
+              SymbolIcon(R.drawable.symbol_arrow_back, contentDescription = "返回选择" + analysisPeriodLabel(previousLevel(page)))
             }
           }
-          else -> {
-            val dates = if (level == AnalysisPeriod.Month) (1..12).map { LocalDate.of(browsing.year, it, 1) }
-              else (firstYear..minOf(firstYear + 11, 9999)).map { LocalDate.of(it, 1, 1) }
-            items(dates.chunked(3), key = { it.first().toEpochDay() }) { row ->
-              Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                row.forEach { date ->
-                  val checked = if (level == AnalysisPeriod.Month) YearMonth.from(selected.start) == YearMonth.from(date)
-                    else selected.start.year == date.year
-                  SextantSelectableSurface(selected = checked, modifier = Modifier.weight(1f), role = Role.RadioButton, onClick = {
-                    if (level == initialLevel) selectedDay = date.toEpochDay()
-                    else {
-                      browsingDay = date.toEpochDay()
-                      level = if (level == AnalysisPeriod.Year) AnalysisPeriod.Month else AnalysisPeriod.Week
-                    }
-                  }) {
-                    Box(Modifier.heightIn(min = 64.dp).padding(horizontal = 4.dp, vertical = 8.dp),
-                      contentAlignment = Alignment.Center) {
-                      Text(if (level == AnalysisPeriod.Month) "${date.monthValue}月" else "${date.year}",
-                        style = if (checked) MaterialTheme.typography.titleMedium.sextantEmphasized()
-                          else MaterialTheme.typography.titleMedium)
-                    }
+          Text(when (page) {
+            AnalysisPeriod.Week -> "选择周"
+            AnalysisPeriod.Month -> "选择月份"
+            AnalysisPeriod.Year -> "选择年份"
+          }, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+          SextantTextButton(onClick = {
+            selectedDay = current.start.toEpochDay()
+            browsingDay = LocalDate.now().withDayOfMonth(1).toEpochDay()
+            level = initialLevel
+          }) { Text("本$periodLabel") }
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+          val previous = when (page) {
+            AnalysisPeriod.Week -> browsing.minusMonths(1)
+            AnalysisPeriod.Month -> browsing.minusYears(1)
+            AnalysisPeriod.Year -> browsing.minusYears(12)
+          }
+          val next = when (page) {
+            AnalysisPeriod.Week -> browsing.plusMonths(1)
+            AnalysisPeriod.Month -> browsing.plusYears(1)
+            AnalysisPeriod.Year -> browsing.plusYears(12)
+          }
+          val navigationUnit = when (page) {
+            AnalysisPeriod.Week -> "月"
+            AnalysisPeriod.Month -> "年"
+            AnalysisPeriod.Year -> "组年份"
+          }
+          SextantIconButton(onClick = { browsingDay = previous.toEpochDay() }, enabled = previous.year >= 1) {
+            SymbolIcon(R.drawable.symbol_arrow_back, contentDescription = "上一$navigationUnit")
+          }
+          SextantTextButton(modifier = Modifier.weight(1f), enabled = page != AnalysisPeriod.Year,
+            onClick = { level = if (page == AnalysisPeriod.Week) AnalysisPeriod.Month else AnalysisPeriod.Year }) {
+            Text(when (page) {
+              AnalysisPeriod.Week -> "${browsing.year}年${browsing.monthValue}月"
+              AnalysisPeriod.Month -> "${browsing.year}年"
+              AnalysisPeriod.Year -> "$firstYear–${minOf(firstYear + 11, 9999)}年"
+            }, style = MaterialTheme.typography.titleMedium)
+            if (page != AnalysisPeriod.Year) SymbolIcon(R.drawable.symbol_expand_more, contentDescription = null)
+          }
+          SextantIconButton(onClick = { browsingDay = next.toEpochDay() }, enabled = next.year <= 9999) {
+            SymbolIcon(R.drawable.symbol_arrow_forward, contentDescription = "下一$navigationUnit")
+          }
+        }
+        if (page == AnalysisPeriod.Week) {
+          Text("周一至周日", style = MaterialTheme.typography.bodySmall, color = SextantColors.TextSubtle)
+        }
+        LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          when (page) {
+            AnalysisPeriod.Week -> items(analysisWeeksInMonth(YearMonth.from(browsing)), key = { it.start.toEpochDay() }) { week ->
+              val checked = selected.start == week.start
+              SextantSelectableSurface(selected = checked, onClick = { selectedDay = week.start.toEpochDay() },
+                role = Role.RadioButton,
+                modifier = Modifier.fillMaxWidth().semantics {
+                  contentDescription = analysisWeekLabel(week) + "，" + analysisWindowLabel(week)
+                }) {
+                Row(Modifier.heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+                  verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                  Text(analysisWeekLabel(week), style = if (checked) MaterialTheme.typography.titleMedium.sextantEmphasized()
+                    else MaterialTheme.typography.titleMedium)
+                  Text(analysisDateSelectorLabel(week), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                  if (week.start == AnalysisWindow(AnalysisPeriod.Week, LocalDate.now()).start) {
+                    Text("本周", style = MaterialTheme.typography.labelMedium)
                   }
                 }
-                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+              }
+            }
+            else -> {
+              val dates = if (page == AnalysisPeriod.Month) (1..12).map { LocalDate.of(browsing.year, it, 1) }
+                else (firstYear..minOf(firstYear + 11, 9999)).map { LocalDate.of(it, 1, 1) }
+              items(dates.chunked(3), key = { it.first().toEpochDay() }) { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                  row.forEach { date ->
+                    val checked = if (page == AnalysisPeriod.Month) YearMonth.from(selected.start) == YearMonth.from(date)
+                      else selected.start.year == date.year
+                    SextantSelectableSurface(selected = checked, modifier = Modifier.weight(1f), role = Role.RadioButton, onClick = {
+                      if (page == initialLevel) selectedDay = date.toEpochDay()
+                      else {
+                        browsingDay = date.toEpochDay()
+                        level = if (page == AnalysisPeriod.Year) AnalysisPeriod.Month else AnalysisPeriod.Week
+                      }
+                    }) {
+                      Box(Modifier.heightIn(min = 64.dp).padding(horizontal = 4.dp, vertical = 8.dp),
+                        contentAlignment = Alignment.Center) {
+                        Text(if (page == AnalysisPeriod.Month) "${date.monthValue}月" else "${date.year}",
+                          style = if (checked) MaterialTheme.typography.titleMedium.sextantEmphasized()
+                            else MaterialTheme.typography.titleMedium)
+                      }
+                    }
+                  }
+                  repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                }
               }
             }
           }
         }
-      }
-      Text("已选：" + analysisWindowLabel(selected), style = MaterialTheme.typography.bodyMedium,
-        color = SextantColors.TextMuted)
-      Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        SextantTextButton(onClick = onDismiss, modifier = Modifier.weight(1f)) { Text("取消") }
-        SextantButton(onClick = { onSelect(selected) }, modifier = Modifier.weight(2f)) { Text("查看所选$periodLabel") }
+        Text("已选：" + analysisWindowLabel(selected), style = MaterialTheme.typography.bodyMedium,
+          color = SextantColors.TextMuted)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+          SextantTextButton(onClick = onDismiss, modifier = Modifier.weight(1f)) { Text("取消") }
+          SextantButton(onClick = { onSelect(selected) }, modifier = Modifier.weight(2f)) { Text("查看所选$periodLabel") }
+        }
       }
     }
   }

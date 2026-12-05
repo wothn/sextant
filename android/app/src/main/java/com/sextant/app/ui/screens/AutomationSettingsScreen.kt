@@ -67,7 +67,6 @@ import com.sextant.app.ui.components.SettingsGroupSurface
 import com.sextant.app.ui.components.SettingsHeader
 import com.sextant.app.ui.components.SettingsRowCopy
 import com.sextant.app.ui.components.SextantPageContent
-import com.sextant.app.ui.components.SextantPredictiveBackHandler
 import com.sextant.app.ui.components.SextantSwitch
 import com.sextant.app.ui.components.SextantTextButton
 import com.sextant.app.ui.components.SymbolIcon
@@ -173,8 +172,12 @@ internal fun AutomationSettingsScreen(
     save = { repository.updateAutomationSettings(it as AutomationSettings) },
   )
   val onBack = { destination = AutomationPage.Overview }
-  SextantPredictiveBackHandler(enabled = destination != AutomationPage.Overview, onBack = onBack)
-  SextantPageContent(targetState = destination, depth = { if (it == AutomationPage.Overview) 0 else 1 }) { page ->
+  SextantPageContent(
+    targetState = destination,
+    depth = { if (it == AutomationPage.Overview) 0 else 1 },
+    backTarget = AutomationPage.Overview,
+    onBack = onBack,
+  ) { page ->
     pages.SaveableStateProvider(page) {
       when (page) {
         AutomationPage.Overview -> {

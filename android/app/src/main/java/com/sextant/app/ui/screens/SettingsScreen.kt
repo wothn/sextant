@@ -61,7 +61,6 @@ import com.sextant.app.ui.components.SettingsRowCopy
 import com.sextant.app.ui.components.SextantAlertDialog
 import com.sextant.app.ui.components.SextantFlexibleHeader
 import com.sextant.app.ui.components.SextantPageContent
-import com.sextant.app.ui.components.SextantPredictiveBackHandler
 import com.sextant.app.ui.components.SextantSurface
 import com.sextant.app.ui.components.SextantTextButton
 import com.sextant.app.ui.components.SextantWavyProgressIndicator
@@ -98,9 +97,12 @@ internal fun SettingsScreen(
   }
   val chooseFile = { open.launch(arrayOf("application/json", "text/plain")) }
   val onBack = { onNavigate(SettingsDestination.Overview) }
-  SextantPredictiveBackHandler(enabled = destination != SettingsDestination.Overview, onBack = onBack)
-
-  SextantPageContent(targetState = destination, depth = { if (it == SettingsDestination.Overview) 0 else 1 }) { page ->
+  SextantPageContent(
+    targetState = destination,
+    depth = { if (it == SettingsDestination.Overview) 0 else 1 },
+    backTarget = SettingsDestination.Overview,
+    onBack = onBack,
+  ) { page ->
     pages.SaveableStateProvider(page) {
       when (page) {
         SettingsDestination.Overview -> SettingsOverview(state, repository, themePreference, settingsVisit, onNavigate)

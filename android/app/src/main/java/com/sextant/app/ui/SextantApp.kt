@@ -10,7 +10,6 @@ import com.sextant.app.ui.components.SextantCollapsibleFab
 import com.sextant.app.ui.components.SextantTabContent
 import com.sextant.app.ui.components.SextantPageContent
 import com.sextant.app.ui.components.SextantPagePlaceholder
-import com.sextant.app.ui.components.SextantPredictiveBackHandler
 import com.sextant.app.ui.components.SextantReadError
 import com.sextant.app.ui.components.SextantTextButton
 
@@ -112,9 +111,7 @@ fun SextantApp(
   var settingsDestination by rememberSaveable { mutableStateOf(SettingsDestination.Overview) }
   var showAgent by rememberSaveable { mutableStateOf(false) }
   var showCalendar by rememberSaveable { mutableStateOf(false) }
-  val calendarOpen = tab == Tab.Home && showCalendar && !showAgent
-  SextantPredictiveBackHandler(enabled = showAgent) { showAgent = false }
-  SextantPredictiveBackHandler(enabled = calendarOpen) { showCalendar = false }
+  val calendarOpen = tab == Tab.Home && showCalendar
   var showQuickEntry by rememberSaveable { mutableStateOf(false) }
   var editingId by rememberSaveable { mutableStateOf<String?>(null) }
   var editingTransaction by remember { mutableStateOf<TransactionListItem?>(null) }
@@ -184,7 +181,9 @@ fun SextantApp(
   val pageDataCache = remember { mutableStateMapOf<Int, AppState>() }
   LaunchedEffect(request) { viewModel.show(request) }
   LaunchedEffect(ui.theme) { if (ui.data != null) onThemePreferenceChanged(ui.theme) }
-  LaunchedEffect(tab, calendarOpen) { if (tab == Tab.Home && !calendarOpen) quickEntryFab.show() }
+  LaunchedEffect(tab, calendarOpen, showAgent) {
+    if (tab == Tab.Home && !calendarOpen && !showAgent) quickEntryFab.show()
+  }
   LaunchedEffect(editingId) {
     editingTransaction = editingId?.let { repository.findTransaction(it) }
   }
@@ -252,153 +251,163 @@ fun SextantApp(
       onAgentRequestConsumed()
     }
   }
-  Scaffold(
-    snackbarHost = { SnackbarHost(snackbarHostState) },
-    bottomBar = {
-      if (!calendarOpen && !settingsSubpage && !useRail && !showAgent) LedgerBottomBar(
-        selectedTab = tab,
-        onTabSelected = { tab = it },
-      )
-    },
-    containerColor = SextantColors.Background,
-  ) { padding ->
-    // 底栏照旧交给 Scaffold 去量高度，但内容不再吃它的下边距：底栏是悬浮的，被它盖住的
-    // 只有条本身，两侧和上方的空隙应该能看到明细在滚。于是这里只让开系统导航区，把量到的
-    // 底栏高度通过 LocalBottomBarInset 交给页面，由页面在列表结尾预留。
-    val navBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val barInset = (padding.calculateBottomPadding() - navBarInset - BottomBarGap)
-      .coerceAtLeast(0.dp)
-    CompositionLocalProvider(
-      LocalBottomBarInset provides barInset,
-      LocalSnackbarHostState provides snackbarHostState,
-    ) {
-      if (showAgent) {
-        Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
-          pageStates.SaveableStateProvider("agent") {
-            AgentChatScreen(
-              (androidx.compose.ui.platform.LocalContext.current.applicationContext as com.sextant.app.SextantApplication).agentCoordinator,
-              repository,
-              sharedItem = sharedItem,
-              consumeShare = consumeShare,
-              onBack = { showAgent = false },
-            )
-          }
-        }
-        return@CompositionLocalProvider
-      }
-      Row(
-        Modifier
-          .padding(top = padding.calculateTopPadding(), bottom = navBarInset)
-          .consumeWindowInsets(PaddingValues(top = padding.calculateTopPadding(), bottom = navBarInset))
-          .fillMaxSize()
-          // FAB 的滚动收起挂在内容区最外层：页面里的任何列表滚动都会经过这里，
-          // 只读方向、不消费位移，所以页面的滚动行为不受影响。
-          .nestedScroll(quickEntryFab.nestedScrollConnection),
+  SextantPageContent(
+    targetState = showAgent,
+    depth = { if (it) 1 else 0 },
+    modifier = Modifier.fillMaxSize(),
+    backTarget = false,
+    onBack = { showAgent = false },
+  ) { agent ->
+    Scaffold(
+      snackbarHost = { if (agent == showAgent) SnackbarHost(snackbarHostState) },
+      bottomBar = {
+        if (!calendarOpen && !settingsSubpage && !useRail && !agent) LedgerBottomBar(
+          selectedTab = tab,
+          onTabSelected = { tab = it },
+        )
+      },
+      containerColor = SextantColors.Background,
+    ) { padding ->
+      // 底栏照旧交给 Scaffold 去量高度，但内容不再吃它的下边距：底栏是悬浮的，被它盖住的
+      // 只有条本身，两侧和上方的空隙应该能看到明细在滚。于是这里只让开系统导航区，把量到的
+      // 底栏高度通过 LocalBottomBarInset 交给页面，由页面在列表结尾预留。
+      val navBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+      val barInset = (padding.calculateBottomPadding() - navBarInset - BottomBarGap)
+        .coerceAtLeast(0.dp)
+      CompositionLocalProvider(
+        LocalBottomBarInset provides barInset,
+        LocalSnackbarHostState provides snackbarHostState,
       ) {
-        if (useRail) {
-          LedgerNavigationRail(selectedTab = tab, onTabSelected = { tab = it })
-        }
-        Box(Modifier.weight(1f).fillMaxSize()) {
-        SextantTabContent(selectedIndex = tab.ordinal) { index ->
-          val pageTab = Tab.entries[index]
-          val pageRequest = LedgerRequest(
-            when (pageTab) {
-              Tab.Home -> filter
-              Tab.Analytics -> analysisWindow.filter
-              else -> LedgerFilter.allTime()
-            },
-            when (pageTab) {
-              Tab.Home -> StateProjection.Ledger
-              Tab.Analytics -> StateProjection.Analytics
-              Tab.Discover -> StateProjection.Plans
-              Tab.Settings -> StateProjection.Settings
-            },
-            if (pageTab == Tab.Analytics) analysisPeriod else AnalysisPeriod.Month,
-          )
-          val loadedData = ui.dataFor(pageRequest)
-          val pageData = loadedData ?: pageDataCache[index]
-          LaunchedEffect(index, loadedData) {
-            if (loadedData != null) pageDataCache[index] = loadedData
+        if (agent) {
+          Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
+            pageStates.SaveableStateProvider("agent") {
+              AgentChatScreen(
+                (androidx.compose.ui.platform.LocalContext.current.applicationContext as com.sextant.app.SextantApplication).agentCoordinator,
+                repository,
+                sharedItem = sharedItem,
+                consumeShare = consumeShare,
+                onBack = { showAgent = false },
+              )
+            }
           }
-          val pageError = ui.error?.takeIf { ui.request == pageRequest }
-          if (pageData == null) {
-            SextantPagePlaceholder(
-              title = pageTab.title,
-              error = pageError,
-              onRetry = viewModel::refresh,
-              emphasizeExpandedTitle = pageTab != Tab.Settings,
+          return@CompositionLocalProvider
+        }
+        Row(
+          Modifier
+            .padding(top = padding.calculateTopPadding(), bottom = navBarInset)
+            .consumeWindowInsets(PaddingValues(top = padding.calculateTopPadding(), bottom = navBarInset))
+            .fillMaxSize()
+            // FAB 的滚动收起挂在内容区最外层：页面里的任何列表滚动都会经过这里，
+            // 只读方向、不消费位移，所以页面的滚动行为不受影响。
+            .nestedScroll(quickEntryFab.nestedScrollConnection),
+        ) {
+          if (useRail) {
+            LedgerNavigationRail(selectedTab = tab, onTabSelected = { tab = it })
+          }
+          Box(Modifier.weight(1f).fillMaxSize()) {
+          SextantTabContent(selectedIndex = tab.ordinal) { index ->
+            val pageTab = Tab.entries[index]
+            val pageRequest = LedgerRequest(
+              when (pageTab) {
+                Tab.Home -> filter
+                Tab.Analytics -> analysisWindow.filter
+                else -> LedgerFilter.allTime()
+              },
+              when (pageTab) {
+                Tab.Home -> StateProjection.Ledger
+                Tab.Analytics -> StateProjection.Analytics
+                Tab.Discover -> StateProjection.Plans
+                Tab.Settings -> StateProjection.Settings
+              },
+              if (pageTab == Tab.Analytics) analysisPeriod else AnalysisPeriod.Month,
             )
-          } else {
-            Column(Modifier.fillMaxSize()) {
-              if (pageError != null) SextantReadError("刷新失败，当前显示上次读取的内容。", viewModel::refresh)
-              pageStates.SaveableStateProvider(index) {
-                when (pageTab) {
-                  Tab.Home -> SextantPageContent(
-                    targetState = showCalendar,
-                    depth = { if (it) 1 else 0 },
-                    modifier = Modifier.fillMaxSize(),
-                  ) { calendar ->
-                    ledgerPages.SaveableStateProvider(calendar) {
-                      if (calendar) LedgerCalendarScreen(
-                        state = pageData,
-                        filter = filter,
-                        onBack = { showCalendar = false },
-                        onTransactionClick = { saveAction.dismissError(); editingId = it.transaction.id },
-                      ) else HomeScreen(
-                        state = pageData,
-                        filter = filter,
-                        onFilterChanged = { filter = it },
-                        onTransactionClick = { saveAction.dismissError(); editingId = it.transaction.id },
-                        onOpenAgent = { showAgent = true },
-                        onOpenCalendar = { showCalendar = true },
-                        onCreateEntry = { saveAction.dismissError(); showQuickEntry = true },
-                      )
+            val loadedData = ui.dataFor(pageRequest)
+            val pageData = loadedData ?: pageDataCache[index]
+            LaunchedEffect(index, loadedData) {
+              if (loadedData != null) pageDataCache[index] = loadedData
+            }
+            val pageError = ui.error?.takeIf { ui.request == pageRequest }
+            if (pageData == null) {
+              SextantPagePlaceholder(
+                title = pageTab.title,
+                error = pageError,
+                onRetry = viewModel::refresh,
+                emphasizeExpandedTitle = pageTab != Tab.Settings,
+              )
+            } else {
+              Column(Modifier.fillMaxSize()) {
+                if (pageError != null) SextantReadError("刷新失败，当前显示上次读取的内容。", viewModel::refresh)
+                pageStates.SaveableStateProvider(index) {
+                  when (pageTab) {
+                    Tab.Home -> SextantPageContent(
+                      targetState = showCalendar,
+                      depth = { if (it) 1 else 0 },
+                      modifier = Modifier.fillMaxSize(),
+                      backTarget = false,
+                      onBack = { showCalendar = false },
+                    ) { calendar ->
+                      ledgerPages.SaveableStateProvider(calendar) {
+                        if (calendar) LedgerCalendarScreen(
+                          state = pageData,
+                          filter = filter,
+                          onBack = { showCalendar = false },
+                          onTransactionClick = { saveAction.dismissError(); editingId = it.transaction.id },
+                        ) else HomeScreen(
+                          state = pageData,
+                          filter = filter,
+                          onFilterChanged = { filter = it },
+                          onTransactionClick = { saveAction.dismissError(); editingId = it.transaction.id },
+                          onOpenAgent = { showAgent = true },
+                          onOpenCalendar = { showCalendar = true },
+                          onCreateEntry = { saveAction.dismissError(); showQuickEntry = true },
+                        )
+                      }
                     }
+                    Tab.Analytics -> androidx.compose.runtime.key(analysisNavigationVersion) { AnalyticsScreen(
+                      state = pageData,
+                      window = analysisWindow,
+                      onWindowChanged = { analysisAnchor = it.anchor.toStartOfDayMillis(); analysisPeriod = it.period },
+                      onTransactionClick = { saveAction.dismissError(); editingId = it.transaction.id },
+                      metric = analysisMetric,
+                      onMetricChanged = { analysisMetric = it },
+                    ) }
+                    Tab.Discover -> PlansScreen(pageData, repository,
+                      section = planSection, onSectionChanged = { planSection = it },
+                      requestedRecurringId = pendingRecurringId, onRecurringRequestConsumed = { pendingRecurringId = null })
+                    Tab.Settings -> SettingsScreen(
+                      state = pageData,
+                      repository = repository,
+                      backupCoordinator = backupCoordinator,
+                      themePreference = themePreference,
+                      destination = settingsDestination,
+                      settingsVisit = settingsVisit,
+                      onNavigate = { settingsDestination = it },
+                      onThemePreferenceChanged = { preference ->
+                        themeSaveAction.launch { repository.setThemePreference(preference) }
+                      },
+                    )
                   }
-                  Tab.Analytics -> androidx.compose.runtime.key(analysisNavigationVersion) { AnalyticsScreen(
-                    state = pageData,
-                    window = analysisWindow,
-                    onWindowChanged = { analysisAnchor = it.anchor.toStartOfDayMillis(); analysisPeriod = it.period },
-                    onTransactionClick = { saveAction.dismissError(); editingId = it.transaction.id },
-                    metric = analysisMetric,
-                    onMetricChanged = { analysisMetric = it },
-                  ) }
-                  Tab.Discover -> PlansScreen(pageData, repository,
-                    section = planSection, onSectionChanged = { planSection = it },
-                    requestedRecurringId = pendingRecurringId, onRecurringRequestConsumed = { pendingRecurringId = null })
-                  Tab.Settings -> SettingsScreen(
-                    state = pageData,
-                    repository = repository,
-                    backupCoordinator = backupCoordinator,
-                    themePreference = themePreference,
-                    destination = settingsDestination,
-                    settingsVisit = settingsVisit,
-                    onNavigate = { settingsDestination = it },
-                    onThemePreferenceChanged = { preference ->
-                      themeSaveAction.launch { repository.setThemePreference(preference) }
-                    },
-                  )
                 }
               }
             }
           }
-        }
-        SextantCollapsibleFab(
-          // 记账入口只服务概览：这里才是「翻明细、看到想补记的一笔」的地方。
-          // 分析、计划、设置都在做别的事，右下角常驻一颗铜橙按钮只会抢注意力；计划页的新增
-          // 入口用区块标题右侧的按钮，和分类预算保持同一个模式。
-          visible = tab == Tab.Home && !calendarOpen && quickEntryFab.visible && currentData != null,
-          onClick = { saveAction.dismissError(); showQuickEntry = true },
-          icon = R.drawable.symbol_add,
-          contentDescription = "记一笔",
-          modifier = Modifier.align(Alignment.BottomEnd)
-            .padding(
-              start = BottomBarHorizontalMargin,
-              end = BottomBarHorizontalMargin,
-              // 底栏上沿 + 一圈呼吸：按钮仍然贴底栏上方，且与底栏右边缘对齐。
-              bottom = LocalBottomBarInset.current + BottomBarGap,
-            ),
-        )
+          SextantCollapsibleFab(
+            // 记账入口只服务概览：这里才是「翻明细、看到想补记的一笔」的地方。
+            // 分析、计划、设置都在做别的事，右下角常驻一颗铜橙按钮只会抢注意力；计划页的新增
+            // 入口用区块标题右侧的按钮，和分类预算保持同一个模式。
+            visible = tab == Tab.Home && !calendarOpen && quickEntryFab.visible && currentData != null,
+            onClick = { saveAction.dismissError(); showQuickEntry = true },
+            icon = R.drawable.symbol_add,
+            contentDescription = "记一笔",
+            modifier = Modifier.align(Alignment.BottomEnd)
+              .padding(
+                start = BottomBarHorizontalMargin,
+                end = BottomBarHorizontalMargin,
+                // 底栏上沿 + 一圈呼吸：按钮仍然贴底栏上方，且与底栏右边缘对齐。
+                bottom = LocalBottomBarInset.current + BottomBarGap,
+              ),
+          )
+          }
         }
       }
     }

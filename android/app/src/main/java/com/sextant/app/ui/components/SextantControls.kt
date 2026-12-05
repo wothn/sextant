@@ -136,10 +136,17 @@ fun SextantAlertDialog(
   title: (@Composable () -> Unit)? = null,
   text: (@Composable () -> Unit)? = null,
 ) {
-  AlertDialog(onDismissRequest = onDismissRequest, confirmButton = confirmButton, dismissButton = dismissButton,
-    title = title, text = text?.let { body -> { Column(Modifier.verticalScroll(rememberScrollState())) { body() } } },
-    shape = MaterialTheme.shapes.extraLarge, containerColor = SextantColors.SurfaceContainerLow,
-    titleContentColor = SextantColors.Text, textContentColor = SextantColors.TextMuted, tonalElevation = 0.dp)
+  SextantDialogBackPreview(onDismissRequest) { modifier, backHandler ->
+    AlertDialog(onDismissRequest = onDismissRequest, modifier = modifier,
+      confirmButton = {
+        backHandler()
+        confirmButton()
+      },
+      dismissButton = dismissButton,
+      title = title, text = text?.let { body -> { Column(Modifier.verticalScroll(rememberScrollState())) { body() } } },
+      shape = MaterialTheme.shapes.extraLarge, containerColor = SextantColors.SurfaceContainerLow,
+      titleContentColor = SextantColors.Text, textContentColor = SextantColors.TextMuted, tonalElevation = 0.dp)
+  }
 }
 
 // ---------------------------------------------------------------------------

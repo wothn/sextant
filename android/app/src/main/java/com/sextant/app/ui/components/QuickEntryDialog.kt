@@ -125,53 +125,61 @@ fun QuickEntryDialog(
     if (panel == EntryPanel.Category && browsingParentId != null) browsingParentId = null
     else panel = EntryPanel.Form
   }
+  val sheetState = rememberModalBottomSheetState(
+    skipPartiallyExpanded = true,
+    confirmValueChange = { it != SheetValue.Hidden || !currentSaving },
+  )
+  LaunchedEffect(showDiscard) {
+    // Material dismisses the sheet before asking whether to discard the draft.
+    if (showDiscard && !sheetState.isVisible) sheetState.show()
+  }
 
   SextantBottomSheet(
     onDismissRequest = requestDismiss,
-    sheetState = rememberModalBottomSheetState(
-      skipPartiallyExpanded = true,
-      confirmValueChange = { it != SheetValue.Hidden || !currentSaving },
-    ),
+    sheetState = sheetState,
     // Keep boundary flings inside selection lists instead of moving the sheet.
     sheetGesturesEnabled = panel == EntryPanel.Form && !saving,
   ) {
-    SextantPredictiveBackHandler(enabled = panel != EntryPanel.Form || saving) { if (!saving) returnOneLevel() }
-    Column(
-      Modifier.fillMaxWidth()
-        .padding(horizontal = 24.dp),
-    ) {
-      Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (panel != EntryPanel.Form) {
-          val inCategoryChildren = panel == EntryPanel.Category && browsingParentId != null
-          SextantIconButton(onClick = returnOneLevel, enabled = !saving) {
-            SymbolIcon(R.drawable.symbol_arrow_back,
-              contentDescription = if (inCategoryChildren) "返回全部分类" else "返回记账")
+    BackHandler(enabled = saving) { /* Keep the editor open until the save completes. */ }
+    SextantPageContent(
+      targetState = panel,
+      depth = { if (it == EntryPanel.Form) 0 else 1 },
+      modifier = Modifier.fillMaxWidth(),
+      backTarget = EntryPanel.Form,
+      backEnabled = !saving,
+      onBack = { panel = EntryPanel.Form },
+    ) { visiblePanel ->
+      Column(
+        Modifier.fillMaxWidth()
+          .padding(horizontal = 24.dp),
+      ) {
+        Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+          if (visiblePanel != EntryPanel.Form) {
+            val inCategoryChildren = visiblePanel == EntryPanel.Category && browsingParentId != null
+            SextantIconButton(onClick = returnOneLevel, enabled = !saving) {
+              SymbolIcon(R.drawable.symbol_arrow_back,
+                contentDescription = if (inCategoryChildren) "返回全部分类" else "返回记账")
+            }
+          }
+          SextantHeading(
+            when (visiblePanel) {
+              EntryPanel.Form -> if (editing == null) "记一笔" else "编辑记录"
+              EntryPanel.Category -> "选择分类"
+              EntryPanel.Source -> "选择来源"
+            },
+            modifier = Modifier.weight(1f),
+          )
+          if (visiblePanel == EntryPanel.Form && onDelete != null) {
+            SextantTextButton(onClick = onDelete, enabled = !saving) { Text("删除", color = SextantColors.Danger) }
+          }
+          SextantIconButton(onClick = { if (visiblePanel == EntryPanel.Form) requestDismiss() else panel = EntryPanel.Form }, enabled = !saving) {
+            SymbolIcon(R.drawable.symbol_close, contentDescription = if (visiblePanel == EntryPanel.Form) "关闭记账" else "关闭选择",
+              modifier = Modifier.size(20.dp))
           }
         }
-        SextantHeading(
-          when (panel) {
-            EntryPanel.Form -> if (editing == null) "记一笔" else "编辑记录"
-            EntryPanel.Category -> "选择分类"
-            EntryPanel.Source -> "选择来源"
-          },
-          modifier = Modifier.weight(1f),
-        )
-        if (panel == EntryPanel.Form && onDelete != null) {
-          SextantTextButton(onClick = onDelete, enabled = !saving) { Text("删除", color = SextantColors.Danger) }
-        }
-        SextantIconButton(onClick = { if (panel == EntryPanel.Form) requestDismiss() else panel = EntryPanel.Form }, enabled = !saving) {
-          SymbolIcon(R.drawable.symbol_close, contentDescription = if (panel == EntryPanel.Form) "关闭记账" else "关闭选择",
-            modifier = Modifier.size(20.dp))
-        }
-      }
-      // Only the body scrolls. The action stays within reach when the IME or a large font reduces space.
-      SextantPageContent(
-        targetState = panel,
-        depth = { if (it == EntryPanel.Form) 0 else 1 },
-        modifier = Modifier.weight(1f, fill = panel != EntryPanel.Form),
-      ) { visiblePanel ->
+        // Only the body scrolls. The action stays within reach when the IME or a large font reduces space.
         Column(
-          Modifier.fillMaxWidth().verticalScroll(when (visiblePanel) {
+          Modifier.weight(1f, fill = visiblePanel != EntryPanel.Form).fillMaxWidth().verticalScroll(when (visiblePanel) {
             EntryPanel.Form -> formScroll
             EntryPanel.Category -> categoryScroll
             EntryPanel.Source -> sourceScroll
@@ -297,7 +305,7 @@ fun QuickEntryDialog(
               Text("${type.label}分类", color = SextantColors.TextSubtle, style = MaterialTheme.typography.labelMedium)
               CategoryBrowser(categories = typeCategories, parentId = browsingParentId,
                 onParentChange = { browsingParentId = it },
-                showLevelBackButton = false,
+                showLevelBackButton = false, backEnabled = !saving,
                 selectedId = categoryId, onSelect = { category ->
                 categoryId = category?.id
                 panel = EntryPanel.Form
@@ -327,28 +335,28 @@ fun QuickEntryDialog(
           }
           Spacer(Modifier.height(4.dp))
         }
-      }
-      saveError?.let { message ->
-        Text(message, color = SextantColors.Danger, style = MaterialTheme.typography.bodyMedium,
-          modifier = Modifier.fillMaxWidth().padding(top = 12.dp).semantics { liveRegion = LiveRegionMode.Polite })
-      }
-      SextantButton(onClick = {
-          if (panel != EntryPanel.Form) {
-            panel = EntryPanel.Form
-          } else {
-            submit()
-          }
-        },
-        size = SextantButtonSize.Medium,
-        enabled = !saving,
-        modifier = Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 20.dp),
-      ) {
-        if (saving) {
-          SextantLoadingIndicator(size = 22.dp, color = SextantColors.TextMuted,
-            containerColor = SextantColors.SurfaceContainerHighest)
-          Spacer(Modifier.width(8.dp))
+        saveError?.let { message ->
+          Text(message, color = SextantColors.Danger, style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.fillMaxWidth().padding(top = 12.dp).semantics { liveRegion = LiveRegionMode.Polite })
         }
-        Text(if (saving) "保存中" else if (panel != EntryPanel.Form) "返回记账" else if (editing == null) "记好了" else "保存修改")
+        SextantButton(onClick = {
+            if (visiblePanel != EntryPanel.Form) {
+              panel = EntryPanel.Form
+            } else {
+              submit()
+            }
+          },
+          size = SextantButtonSize.Medium,
+          enabled = !saving,
+          modifier = Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 20.dp),
+        ) {
+          if (saving) {
+            SextantLoadingIndicator(size = 22.dp, color = SextantColors.TextMuted,
+              containerColor = SextantColors.SurfaceContainerHighest)
+            Spacer(Modifier.width(8.dp))
+          }
+          Text(if (saving) "保存中" else if (visiblePanel != EntryPanel.Form) "返回记账" else if (editing == null) "记好了" else "保存修改")
+        }
       }
     }
   }
