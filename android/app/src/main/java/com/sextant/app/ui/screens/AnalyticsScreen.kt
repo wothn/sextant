@@ -24,11 +24,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.ArrowForward
-import androidx.compose.material.icons.outlined.ChevronRight
-import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -37,6 +32,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import com.sextant.app.R
 import com.sextant.app.ui.components.SextantPageContent
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -71,6 +67,7 @@ import com.sextant.app.ui.components.SextantTextButton
 import com.sextant.app.ui.components.SpendingTrendChart
 import com.sextant.app.ui.components.ExpensePieChart
 import com.sextant.app.data.AnalysisMetric
+import com.sextant.app.ui.components.SymbolIcon
 import com.sextant.app.ui.util.analysisMetricLabel
 import com.sextant.app.ui.components.SextantTabRow
 import com.sextant.app.ui.components.AnalysisDateSelector
@@ -298,7 +295,7 @@ private fun AnalyticsTransactionDetail(
       verticalAlignment = Alignment.CenterVertically,
     ) {
       SextantIconButton(onClick = onBack) {
-        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回分析")
+        SymbolIcon(R.drawable.symbol_arrow_back, contentDescription = "返回分析")
       }
       SectionTitle(title)
     }
@@ -523,7 +520,7 @@ private fun CategoryAmountHeading(name: String, amount: String, color: Color) {
         if (!stacked) {
           Text(amount, style = amountStyle, textAlign = TextAlign.End)
         }
-        Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = SextantColors.TextSubtle, modifier = Modifier.size(16.dp))
+        SymbolIcon(R.drawable.symbol_chevron_right, contentDescription = null, tint = SextantColors.TextSubtle, modifier = Modifier.size(16.dp))
       }
       if (stacked) {
         Text(amount, modifier = Modifier.fillMaxWidth(), style = amountStyle, textAlign = TextAlign.End)

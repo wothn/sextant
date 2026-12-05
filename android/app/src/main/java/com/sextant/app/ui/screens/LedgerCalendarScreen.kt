@@ -4,9 +4,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -16,6 +13,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.sextant.app.data.*
 import com.sextant.app.ui.components.*
+import com.sextant.app.R
+import com.sextant.app.ui.components.SymbolIcon
 import com.sextant.app.ui.theme.SextantColors
 import java.time.LocalDate
 import java.time.YearMonth
@@ -48,7 +47,7 @@ fun LedgerCalendarScreen(
       verticalAlignment = Alignment.CenterVertically,
     ) {
       SextantIconButton(onClick = onBack) {
-        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回概览")
+        SymbolIcon(R.drawable.symbol_arrow_back, contentDescription = "返回概览")
       }
       Text("收支日历", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, color = SextantColors.Text)
     }

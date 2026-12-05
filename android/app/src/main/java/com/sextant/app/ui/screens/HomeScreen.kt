@@ -20,8 +20,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.Icons
+import com.sextant.app.R
 import com.sextant.app.ui.components.CategoryIcon
+import com.sextant.app.ui.components.SymbolIcon
 import com.sextant.app.ui.components.categoryIcon
 import com.sextant.app.ui.components.BudgetScale
 import com.sextant.app.ui.components.EmptyCard
@@ -34,8 +35,6 @@ import com.sextant.app.ui.components.SextantHeading
 import com.sextant.app.ui.components.SextantMetric
 import com.sextant.app.ui.components.SextantSurface
 import com.sextant.app.ui.components.SextantTextButton
-import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -67,8 +66,6 @@ import com.sextant.app.ui.util.monthLabel
 import com.sextant.app.ui.util.signedAmountGrouped
 import java.text.SimpleDateFormat
 import java.util.Locale
-import androidx.compose.material.icons.outlined.ChatBubbleOutline
-import androidx.compose.material.icons.outlined.CalendarMonth
 import com.sextant.app.ui.components.SextantTonalIconButton
 import com.sextant.app.ui.theme.SextantFullShape
 import com.sextant.app.ui.theme.sextantEmphasized
@@ -107,13 +104,13 @@ fun HomeScreen(
       modifier = Modifier.padding(horizontal = 20.dp),
       actions = {
         SextantTonalIconButton(onClick = onOpenCalendar) {
-          Icon(Icons.Outlined.CalendarMonth, contentDescription = "收支日历", modifier = Modifier.size(24.dp))
+          SymbolIcon(R.drawable.symbol_calendar_month, contentDescription = "收支日历", modifier = Modifier.size(24.dp))
         }
         Spacer(Modifier.width(8.dp))
         FilterTrigger(filter) { showFilters = true }
         Spacer(Modifier.width(8.dp))
         SextantTonalIconButton(onClick = onOpenAgent) {
-          Icon(Icons.Outlined.ChatBubbleOutline, contentDescription = "打开账本助手")
+          SymbolIcon(R.drawable.symbol_chat_bubble, contentDescription = "打开账本助手")
         }
       },
     )
@@ -220,8 +217,8 @@ private fun FilterTrigger(filter: LedgerFilter, onClick: () -> Unit) {
       onClick = onClick,
       highlighted = filter.hasConditions,
     ) {
-      Icon(
-        Icons.Outlined.Tune,
+      SymbolIcon(
+        R.drawable.symbol_tune,
         contentDescription = if (filter.hasConditions) "筛选，已启用 ${filter.conditionCount} 项条件" else "筛选",
         modifier = Modifier.size(24.dp),
       )

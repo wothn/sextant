@@ -10,11 +10,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDatePickerState
@@ -35,6 +31,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.sextant.app.R
 import com.sextant.app.data.AppState
 import com.sextant.app.data.Category
 import com.sextant.app.data.TransactionListItem
@@ -147,7 +144,7 @@ fun QuickEntryDialog(
         if (panel != EntryPanel.Form) {
           val inCategoryChildren = panel == EntryPanel.Category && browsingParentId != null
           SextantIconButton(onClick = returnOneLevel, enabled = !saving) {
-            Icon(Icons.AutoMirrored.Outlined.ArrowBack,
+            SymbolIcon(R.drawable.symbol_arrow_back,
               contentDescription = if (inCategoryChildren) "返回全部分类" else "返回记账")
           }
         }
@@ -163,7 +160,7 @@ fun QuickEntryDialog(
           SextantTextButton(onClick = onDelete, enabled = !saving) { Text("删除", color = SextantColors.Danger) }
         }
         SextantIconButton(onClick = { if (panel == EntryPanel.Form) requestDismiss() else panel = EntryPanel.Form }, enabled = !saving) {
-          Icon(Icons.Outlined.Close, contentDescription = if (panel == EntryPanel.Form) "关闭记账" else "关闭选择",
+          SymbolIcon(R.drawable.symbol_close, contentDescription = if (panel == EntryPanel.Form) "关闭记账" else "关闭选择",
             modifier = Modifier.size(20.dp))
         }
       }
@@ -243,7 +240,7 @@ fun QuickEntryDialog(
                   browsingParentId = null
                   panel = EntryPanel.Category
                 }
-                SextantDetailTile("来源", selectedMethod?.name ?: "选择来源", Icons.Outlined.AccountBalanceWallet,
+                SextantDetailTile("来源", selectedMethod?.name ?: "选择来源", R.drawable.symbol_account_balance_wallet,
                   Modifier.weight(1f), enabled = !saving) {
                   focus.clearFocus()
                   panel = EntryPanel.Source
@@ -265,7 +262,7 @@ fun QuickEntryDialog(
                 Column(Modifier.padding(horizontal = 16.dp)) {
                   Row(Modifier.fillMaxWidth().heightIn(min = 54.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Icon(Icons.Outlined.EditNote, contentDescription = null, tint = SextantColors.TextSubtle, modifier = Modifier.size(21.dp))
+                    SymbolIcon(R.drawable.symbol_edit_note, contentDescription = null, tint = SextantColors.TextSubtle, modifier = Modifier.size(21.dp))
                     BasicTextField(
                       value = description, onValueChange = { description = it }, singleLine = true,
                       readOnly = saving,
@@ -283,7 +280,7 @@ fun QuickEntryDialog(
                   }
                   SextantDivider(color = SextantColors.SurfaceContainerHighest)
                   Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Outlined.CalendarToday, contentDescription = null, tint = SextantColors.TextSubtle, modifier = Modifier.size(20.dp))
+                    SymbolIcon(R.drawable.symbol_calendar_today, contentDescription = null, tint = SextantColors.TextSubtle, modifier = Modifier.size(20.dp))
                     SextantTextButton(onClick = { focus.clearFocus(); showDatePicker = true }, enabled = !saving, modifier = Modifier.weight(1f)) {
                       Text(SimpleDateFormat("yyyy年M月d日", Locale.CHINA).format(transactionDate), color = SextantColors.TextMuted,
                         style = MaterialTheme.typography.bodyMedium)
@@ -318,9 +315,9 @@ fun QuickEntryDialog(
                 ) {
                   Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    CategoryIcon(Icons.Outlined.AccountBalanceWallet, argbColor(method.color))
+                    CategoryIcon(R.drawable.symbol_account_balance_wallet, argbColor(method.color))
                     Text(method.name, modifier = Modifier.weight(1f), fontWeight = FontWeight.Medium)
-                    if (selected) Icon(Icons.Outlined.Check, contentDescription = "已选择", tint = SextantColors.AccentStrong,
+                    if (selected) SymbolIcon(R.drawable.symbol_check, contentDescription = "已选择", tint = SextantColors.AccentStrong,
                       modifier = Modifier.size(20.dp))
                   }
                 }

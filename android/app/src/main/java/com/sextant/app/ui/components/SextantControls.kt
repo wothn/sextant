@@ -6,6 +6,7 @@
 
 package com.sextant.app.ui.components
 
+import androidx.annotation.DrawableRes
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.animation.animateColorAsState
@@ -21,9 +22,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -33,7 +31,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -43,6 +40,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.sextant.app.R
+import com.sextant.app.ui.components.SymbolIcon
 import com.sextant.app.ui.theme.SextantColors
 import com.sextant.app.ui.theme.SextantFieldShape
 import com.sextant.app.ui.theme.SextantFullShape
@@ -507,7 +506,7 @@ fun SextantDivider(modifier: Modifier = Modifier, color: Color = SextantColors.B
 fun SextantDetailTile(
   label: String,
   value: String,
-  icon: ImageVector,
+  @DrawableRes icon: Int,
   modifier: Modifier = Modifier,
   enabled: Boolean = true,
   onClick: () -> Unit,
@@ -519,13 +518,13 @@ fun SextantDetailTile(
   ) {
     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
       Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Icon(icon, contentDescription = null, tint = SextantColors.TextSubtle, modifier = Modifier.size(18.dp))
+        SymbolIcon(icon, contentDescription = null, tint = SextantColors.TextSubtle, modifier = Modifier.size(18.dp))
         Text(label, style = MaterialTheme.typography.labelMedium, color = SextantColors.TextSubtle)
       }
       Row(verticalAlignment = Alignment.CenterVertically) {
         Text(value, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
           maxLines = 2, overflow = TextOverflow.Ellipsis)
-        Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = SextantColors.TextSubtle, modifier = Modifier.size(16.dp))
+        SymbolIcon(R.drawable.symbol_chevron_right, contentDescription = null, tint = SextantColors.TextSubtle, modifier = Modifier.size(16.dp))
       }
     }
   }
@@ -571,7 +570,7 @@ fun SextantFilterChip(
       {
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
           leadingIcon?.invoke()
-          Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+          SymbolIcon(R.drawable.symbol_check, contentDescription = null, modifier = Modifier.size(18.dp))
         }
       }
     } else {

@@ -8,12 +8,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.TextAutoSize
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.KeyboardArrowDown
-import androidx.compose.material.icons.outlined.KeyboardArrowUp
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -34,6 +28,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sextant.app.data.*
 import com.sextant.app.ui.components.*
+import com.sextant.app.R
+import com.sextant.app.ui.components.SymbolIcon
 import com.sextant.app.ui.theme.SextantColors
 import com.sextant.app.ui.theme.sextantEmphasized
 import com.sextant.app.ui.util.*
@@ -86,14 +82,14 @@ internal fun LedgerCalendarPanel(
         style = MaterialTheme.typography.titleLarge.sextantEmphasized(),
       )
       SextantIconButton(onClick = { onNavigate(level.move(date, -1), level) }) {
-        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, "上一${level.pageUnit}")
+        SymbolIcon(R.drawable.symbol_keyboard_arrow_left, "上一${level.pageUnit}")
       }
       SextantTextButton(
         onClick = { onNavigate(today, CalendarLevel.Day) },
         enabled = level != CalendarLevel.Day || date != today,
       ) { Text("今天") }
       SextantIconButton(onClick = { onNavigate(level.move(date, 1), level) }) {
-        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, "下一${level.pageUnit}")
+        SymbolIcon(R.drawable.symbol_keyboard_arrow_right, "下一${level.pageUnit}")
       }
     }
     if (!filter.isAllTime || filter.hasConditions) {
@@ -353,7 +349,7 @@ private fun CalendarWeeks(calendar: LedgerCalendar, month: YearMonth, onDay: (Lo
             Text(calendarWeekLabel(start, week.dates.last()), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
             Text(if (week.entryCount == 0) "无流水" else "${week.entryCount} 笔",
               style = MaterialTheme.typography.labelSmall, color = SextantColors.TextMuted)
-            Icon(if (expanded) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
+            SymbolIcon(if (expanded) R.drawable.symbol_keyboard_arrow_up else R.drawable.symbol_keyboard_arrow_down,
               contentDescription = null, modifier = Modifier.size(18.dp), tint = SextantColors.TextMuted)
           }
           CalendarIncomeExpense(week.summary.takeIf { week.entryCount != 0 })
@@ -383,7 +379,7 @@ private fun CalendarWeeks(calendar: LedgerCalendar, month: YearMonth, onDay: (Lo
                     CalendarIncomeExpense(summary)
                   }
                 }
-                Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null, modifier = Modifier.size(16.dp))
+                SymbolIcon(R.drawable.symbol_keyboard_arrow_right, contentDescription = null, modifier = Modifier.size(16.dp))
               }
             }
           }

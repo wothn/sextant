@@ -6,6 +6,7 @@
 
 package com.sextant.app.ui.components
 
+import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
@@ -36,7 +37,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -67,7 +67,7 @@ import com.sextant.app.ui.theme.SextantMotion
 @Composable
 fun SextantFab(
   onClick: () -> Unit,
-  icon: ImageVector,
+  @DrawableRes icon: Int,
   contentDescription: String,
   modifier: Modifier = Modifier,
   containerColor: Color = MaterialTheme.colorScheme.primaryContainer,
@@ -85,7 +85,7 @@ fun SextantFab(
       focusedElevation = 6.dp,
       hoveredElevation = 8.dp,
     ),
-    icon = { Icon(icon, contentDescription = null, modifier = Modifier.size(24.dp)) },
+    icon = { SymbolIcon(icon, contentDescription = null, modifier = Modifier.size(24.dp)) },
     text = { Text(contentDescription, style = MaterialTheme.typography.labelLarge, maxLines = 1) },
   )
 }
@@ -113,7 +113,7 @@ val SextantFabClearance: Dp
 fun SextantCollapsibleFab(
   visible: Boolean,
   onClick: () -> Unit,
-  icon: ImageVector,
+  @DrawableRes icon: Int,
   contentDescription: String,
   modifier: Modifier = Modifier,
 ) {

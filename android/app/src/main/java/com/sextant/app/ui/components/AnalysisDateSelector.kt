@@ -6,11 +6,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.ArrowForward
-import androidx.compose.material.icons.outlined.ExpandMore
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -26,6 +21,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.sextant.app.R
 import com.sextant.app.data.AnalysisWindow
 import com.sextant.app.ui.theme.SextantFullShape
 import com.sextant.app.ui.util.analysisDateSelectorLabel
@@ -43,7 +39,7 @@ fun AnalysisDateSelector(
   val periodLabel = analysisPeriodLabel(window.period)
   Row(modifier, verticalAlignment = Alignment.CenterVertically) {
     SextantIconButton(onClick = { onWindowChanged(window.move(-1)) }, modifier = Modifier.size(48.dp)) {
-      Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "上一$periodLabel")
+      SymbolIcon(R.drawable.symbol_arrow_back, contentDescription = "上一$periodLabel")
     }
     SextantSurface(
       modifier = Modifier.weight(1f, fill = false).clip(SextantFullShape)
@@ -56,11 +52,11 @@ fun AnalysisDateSelector(
         horizontalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(analysisDateSelectorLabel(window), Modifier.weight(1f, fill = false),
           style = MaterialTheme.typography.bodyMedium, maxLines = 1)
-        Icon(Icons.Outlined.ExpandMore, contentDescription = null, modifier = Modifier.size(12.dp))
+        SymbolIcon(R.drawable.symbol_expand_more, contentDescription = null, modifier = Modifier.size(12.dp))
       }
     }
     SextantIconButton(onClick = { onWindowChanged(window.move(1)) }, modifier = Modifier.size(48.dp)) {
-      Icon(Icons.AutoMirrored.Outlined.ArrowForward, contentDescription = "下一$periodLabel")
+      SymbolIcon(R.drawable.symbol_arrow_forward, contentDescription = "下一$periodLabel")
     }
   }
   if (picking) {

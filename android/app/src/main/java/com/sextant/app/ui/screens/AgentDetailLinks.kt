@@ -3,8 +3,6 @@ package com.sextant.app.ui.screens
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -15,6 +13,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.sextant.app.data.*
 import com.sextant.app.ui.util.*
+import com.sextant.app.R
+import com.sextant.app.ui.components.SymbolIcon
 import kotlinx.coroutines.CancellationException
 
 @Composable
@@ -30,7 +30,7 @@ internal fun AgentDetailLinks(details: List<AgentLedgerDetail>, repository: Sext
       Surface(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 16.dp)) {
           Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { selected = -1 }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回对话") }
+            IconButton(onClick = { selected = -1 }) { SymbolIcon(R.drawable.symbol_arrow_back, "返回对话") }
             Text(detail.title, style = MaterialTheme.typography.titleLarge)
           }
           Text(listOfNotNull(detail.filter().rangeLabel(), detail.type.label, detail.categoryName).joinToString(" · "),

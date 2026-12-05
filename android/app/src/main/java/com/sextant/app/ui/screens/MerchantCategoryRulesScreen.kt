@@ -5,9 +5,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material3.Icon
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -17,12 +14,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.clickable
-import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.ui.unit.dp
+import com.sextant.app.R
 import com.sextant.app.data.AppState
 import com.sextant.app.data.SextantRepository
 import com.sextant.app.data.TransactionType
 import com.sextant.app.ui.components.*
+import com.sextant.app.ui.components.SymbolIcon
 import com.sextant.app.ui.theme.SextantColors
 import com.sextant.app.ui.util.displayName
 
@@ -52,7 +50,7 @@ fun MerchantCategoryRulesScreen(state: AppState, repository: SextantRepository, 
       trailingIcon = if (query.isNotEmpty()) {
         {
           SextantIconButton(onClick = { query = "" }) {
-            Icon(Icons.Outlined.Close, contentDescription = "清空搜索")
+            SymbolIcon(R.drawable.symbol_close, contentDescription = "清空搜索")
           }
         }
       } else {
@@ -95,7 +93,7 @@ fun MerchantCategoryRulesScreen(state: AppState, repository: SextantRepository, 
           }
           Box {
             SextantIconButton(onClick = { menuOpen = true }) {
-              Icon(Icons.Outlined.MoreVert, contentDescription = "${rule.merchantName}的更多操作")
+              SymbolIcon(R.drawable.symbol_more_vert, contentDescription = "${rule.merchantName}的更多操作")
             }
             SextantDropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
               SextantDropdownMenuItem(text = { Text("删除规则", color = SextantColors.Danger) }, onClick = {

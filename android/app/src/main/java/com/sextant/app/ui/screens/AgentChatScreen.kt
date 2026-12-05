@@ -14,19 +14,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Send
-import androidx.compose.material.icons.automirrored.outlined.VolumeUp
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.ChatBubbleOutline
-import androidx.compose.material.icons.outlined.AddComment
-import androidx.compose.material.icons.outlined.History
-import androidx.compose.material.icons.outlined.AddPhotoAlternate
-import androidx.compose.material.icons.outlined.AttachFile
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.Stop
-import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -53,6 +40,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.mikepenz.markdown.m3.Markdown
 import com.mikepenz.markdown.m3.markdownTypography
 import com.mikepenz.markdown.model.rememberMarkdownState
+import com.sextant.app.R
+import com.sextant.app.ui.components.SymbolIcon
 import com.sextant.app.agent.AgentCoordinator
 import com.sextant.app.agent.AgentSpeech
 import com.sextant.app.agent.AgentSpeechException
@@ -236,13 +225,13 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
   val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
   Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
     Row(Modifier.widthIn(max = 760.dp).fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-      IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回") }
+      IconButton(onClick = onBack) { SymbolIcon(R.drawable.symbol_arrow_back, "返回") }
       Text("账本助手", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-      IconButton(onClick = { showHistory = true }, enabled = ready && !importing) { Icon(Icons.Outlined.History, "对话历史") }
+      IconButton(onClick = { showHistory = true }, enabled = ready && !importing) { SymbolIcon(R.drawable.symbol_history, "对话历史") }
       IconButton(onClick = { coordinator.newConversation(discardDocuments = pendingDocuments.map { it.id }) }, enabled = ready && !conversation.running && !importing) {
-        Icon(Icons.Outlined.AddComment, "新对话")
+        SymbolIcon(R.drawable.symbol_add_comment, "新对话")
       }
-      IconButton(onClick = { showSettings = true }, enabled = settingsLoaded && !savingSettings) { Icon(Icons.Outlined.Settings, "连接 DeepSeek") }
+      IconButton(onClick = { showSettings = true }, enabled = settingsLoaded && !savingSettings) { SymbolIcon(R.drawable.symbol_settings, "连接 DeepSeek") }
     }
     HorizontalDivider()
     Box(Modifier.weight(1f).widthIn(max = 760.dp).fillMaxWidth()) {
@@ -277,7 +266,7 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
               if (message.role == "assistant" && message.text.isNotBlank()) {
                 val speaking = speech.activeMessageId == message.id
                 IconButton(onClick = { speech.toggle(message) }, modifier = Modifier.size(32.dp)) {
-                  Icon(if (speaking) Icons.Outlined.Stop else Icons.AutoMirrored.Outlined.VolumeUp,
+                  SymbolIcon(if (speaking) R.drawable.symbol_stop else R.drawable.symbol_volume_up,
                     contentDescription = if (speaking) "停止朗读" else "朗读回复",
                     modifier = Modifier.size(16.dp),
                     tint = if (speaking) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
@@ -332,7 +321,7 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
     }
     if (ready && input.isBlank() && pendingImages.isEmpty() && pendingDocuments.isEmpty() && messages.isEmpty() && !conversation.running && commandError == null && conversation.error == null && conversation.drafts.isEmpty()) {
       Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-        Icon(Icons.Outlined.ChatBubbleOutline, null, tint = MaterialTheme.colorScheme.primary)
+        SymbolIcon(R.drawable.symbol_chat_bubble, null, tint = MaterialTheme.colorScheme.primary)
         Text("想从哪笔账聊起？", Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.titleLarge)
         AssistChip(onClick = { input = "这个月的钱主要花在哪些地方？" }, label = { Text("看看本月开支") })
       }
@@ -344,7 +333,7 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
         containerColor = MaterialTheme.colorScheme.secondaryContainer,
         contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
       ) {
-        Icon(Icons.Outlined.ArrowDownward, contentDescription = "回到底部")
+        SymbolIcon(R.drawable.symbol_arrow_downward, contentDescription = "回到底部")
       }
     }
     if (editing) {
@@ -383,7 +372,7 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
             IconButton(onClick = {
               coordinator.dismissError()
               editingMessageId = null
-            }) { Icon(Icons.Outlined.Close, "关闭编辑") }
+            }) { SymbolIcon(R.drawable.symbol_close, "关闭编辑") }
           }
           commandError?.let { Text(it, Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.error) }
         }
@@ -404,15 +393,15 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
           Box {
             IconButton(modifier = Modifier.size(48.dp),
               enabled = ready && !conversation.running && !importing && !editing, onClick = { showAttachments = true }) {
-              Icon(Icons.Outlined.AttachFile, "添加附件")
+              SymbolIcon(R.drawable.symbol_attach_file, "添加附件")
             }
             DropdownMenu(expanded = showAttachments, onDismissRequest = { showAttachments = false }) {
-              DropdownMenuItem(text = { Text("添加图片") }, leadingIcon = { Icon(Icons.Outlined.AddPhotoAlternate, null) },
+              DropdownMenuItem(text = { Text("添加图片") }, leadingIcon = { SymbolIcon(R.drawable.symbol_add_photo_alternate, null) },
                 enabled = pendingImages.size < AgentImageStore.MAX_IMAGES, onClick = {
                   showAttachments = false
                   picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                 })
-              DropdownMenuItem(text = { Text("添加文件") }, leadingIcon = { Icon(Icons.Outlined.AttachFile, null) },
+              DropdownMenuItem(text = { Text("添加文件") }, leadingIcon = { SymbolIcon(R.drawable.symbol_attach_file, null) },
                 enabled = pendingDocuments.size < AgentDocumentStore.MAX_FILES, onClick = {
                   showAttachments = false
                   documentPicker.launch(arrayOf("*/*"))
@@ -488,7 +477,7 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
                   }
                 }
               }) {
-              Icon(if (conversation.running) Icons.Outlined.Stop else Icons.AutoMirrored.Outlined.Send,
+              SymbolIcon(if (conversation.running) R.drawable.symbol_stop else R.drawable.symbol_send,
                 contentDescription = when {
                   conversation.running -> "停止任务"
                   editing -> "重新发送"
@@ -524,9 +513,9 @@ private val documentListSaver = Saver<List<AgentDocument>, String>(
 private fun AgentDocumentRow(document: AgentDocument, onRemove: (() -> Unit)? = null) {
   Row(Modifier.fillMaxWidth().heightIn(min = 32.dp), verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-    Icon(Icons.Outlined.AttachFile, null, Modifier.size(18.dp))
+    SymbolIcon(R.drawable.symbol_attach_file, null, Modifier.size(18.dp))
     Text(document.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
-    if (onRemove != null) IconButton(onClick = onRemove) { Icon(Icons.Outlined.Close, "移除 ${document.name}") }
+    if (onRemove != null) IconButton(onClick = onRemove) { SymbolIcon(R.drawable.symbol_close, "移除 ${document.name}") }
   }
 }
 

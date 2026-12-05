@@ -22,11 +22,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import com.sextant.app.R
+import com.sextant.app.ui.components.SymbolIcon
 import com.sextant.app.ui.components.rememberSaveAction
 import com.sextant.app.ui.components.LocalBottomBarInset
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -142,7 +141,7 @@ fun RecurringPane(
           )
         }
         SextantTonalButton(onClick = { creating = true }) {
-          Icon(Icons.Outlined.Add, null, modifier = Modifier.size(18.dp))
+          SymbolIcon(R.drawable.symbol_add, null, modifier = Modifier.size(18.dp))
           Spacer(Modifier.width(8.dp))
           Text("添加")
         }

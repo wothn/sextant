@@ -12,9 +12,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarResult
@@ -31,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import com.sextant.app.R
 import com.sextant.app.data.Category
 import com.sextant.app.data.SextantRepository
 import com.sextant.app.data.TransactionType
@@ -132,7 +130,7 @@ fun CategoryManagement(
                       Modifier.weight(1f),
                     )
                     if (parent == null) {
-                      Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null,
+                      SymbolIcon(R.drawable.symbol_keyboard_arrow_right, null,
                         Modifier.size(16.dp), tint = SextantColors.TextMuted)
                     } else {
                       Text("编辑", color = SextantColors.AccentStrong, style = MaterialTheme.typography.labelMedium)

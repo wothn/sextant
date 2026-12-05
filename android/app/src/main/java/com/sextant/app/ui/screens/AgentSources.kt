@@ -6,8 +6,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -19,6 +17,8 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.SubcomposeAsyncImage
+import com.sextant.app.R
+import com.sextant.app.ui.components.SymbolIcon
 import com.sextant.app.data.AgentWebSource
 import com.sextant.app.ui.components.limitBottomSheetHeight
 
@@ -34,7 +34,7 @@ internal fun AgentSources(sources: List<AgentWebSource>) {
         hosts.forEach { SiteIcon(it) }
       }
       Text("${sources.size} 个来源", style = MaterialTheme.typography.labelLarge)
-      Icon(Icons.Outlined.ExpandMore, null, Modifier.size(16.dp))
+      SymbolIcon(R.drawable.symbol_expand_more, null, Modifier.size(16.dp))
     }
   }
   if (expanded) {

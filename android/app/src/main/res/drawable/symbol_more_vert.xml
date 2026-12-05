@@ -1,0 +1,11 @@
+<!-- Material Symbols Rounded by Google (Apache-2.0).
+     Converted from @material-symbols/font-400 0.50.0, more_vert (FILL 0). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="960"
+    android:viewportHeight="960">
+  <path
+      android:fillColor="#FFFFFFFF"
+      android:pathData="M480 800Q460 800 446 786Q432 772 432 752Q432 732 446 718Q460 704 480 704Q500 704 514 718Q528 732 528 752Q528 772 514 786Q500 800 480 800ZM480 528Q460 528 446 514Q432 500 432 480Q432 460 446 446Q460 432 480 432Q500 432 514 446Q528 460 528 480Q528 500 514 514Q500 528 480 528ZM480 256Q460 256 446 242Q432 228 432 208Q432 188 446 174Q460 160 480 160Q500 160 514 174Q528 188 528 208Q528 228 514 242Q500 256 480 256Z" />
+</vector>

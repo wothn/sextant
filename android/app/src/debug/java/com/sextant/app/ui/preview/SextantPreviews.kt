@@ -4,8 +4,6 @@ import android.content.res.Configuration
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -17,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Devices
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.sextant.app.R
 import com.sextant.app.data.AppState
 import com.sextant.app.data.AnalysisWindow
 import com.sextant.app.data.AnalysisPeriod
@@ -205,7 +204,7 @@ private fun PreviewAppShell(selectedTab: Tab, content: @Composable () -> Unit) {
         SextantCollapsibleFab(
           visible = true,
           onClick = {},
-          icon = Icons.Outlined.Add,
+          icon = R.drawable.symbol_add,
           contentDescription = "记一笔",
           modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
         )

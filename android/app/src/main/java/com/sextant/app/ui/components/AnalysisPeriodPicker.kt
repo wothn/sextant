@@ -14,13 +14,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.ArrowForward
-import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.Icon
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -33,8 +28,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.sextant.app.R
 import com.sextant.app.data.AnalysisPeriod
 import com.sextant.app.data.AnalysisWindow
+import com.sextant.app.ui.components.SymbolIcon
 import com.sextant.app.ui.theme.SextantColors
 import com.sextant.app.ui.theme.sextantEmphasized
 import com.sextant.app.ui.util.analysisDateSelectorLabel
@@ -73,7 +70,7 @@ fun AnalysisPeriodPicker(
       Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         if (level != initialLevel) {
           SextantIconButton(onClick = returnToSelection) {
-            Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回选择" + analysisPeriodLabel(initialLevel))
+            SymbolIcon(R.drawable.symbol_arrow_back, contentDescription = "返回选择" + analysisPeriodLabel(initialLevel))
           }
         }
         Text(when (level) {
@@ -104,7 +101,7 @@ fun AnalysisPeriodPicker(
           AnalysisPeriod.Year -> "组年份"
         }
         SextantIconButton(onClick = { browsingDay = previous.toEpochDay() }, enabled = previous.year >= 1) {
-          Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "上一$navigationUnit")
+          SymbolIcon(R.drawable.symbol_arrow_back, contentDescription = "上一$navigationUnit")
         }
         SextantTextButton(modifier = Modifier.weight(1f), enabled = level != AnalysisPeriod.Year,
           onClick = { level = if (level == AnalysisPeriod.Week) AnalysisPeriod.Month else AnalysisPeriod.Year }) {
@@ -113,10 +110,10 @@ fun AnalysisPeriodPicker(
             AnalysisPeriod.Month -> "${browsing.year}年"
             AnalysisPeriod.Year -> "$firstYear–${minOf(firstYear + 11, 9999)}年"
           }, style = MaterialTheme.typography.titleMedium)
-          if (level != AnalysisPeriod.Year) Icon(Icons.Outlined.ExpandMore, contentDescription = null)
+          if (level != AnalysisPeriod.Year) SymbolIcon(R.drawable.symbol_expand_more, contentDescription = null)
         }
         SextantIconButton(onClick = { browsingDay = next.toEpochDay() }, enabled = next.year <= 9999) {
-          Icon(Icons.AutoMirrored.Outlined.ArrowForward, contentDescription = "下一$navigationUnit")
+          SymbolIcon(R.drawable.symbol_arrow_forward, contentDescription = "下一$navigationUnit")
         }
       }
       if (level == AnalysisPeriod.Week) {

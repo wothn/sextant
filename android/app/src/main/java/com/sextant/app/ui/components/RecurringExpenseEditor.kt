@@ -17,14 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.AccountBalanceWallet
-import androidx.compose.material.icons.outlined.CalendarToday
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDatePickerState
@@ -39,6 +32,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.sextant.app.R
 import com.sextant.app.data.AppState
 import com.sextant.app.data.RecurringCycle
 import com.sextant.app.data.RecurringExpense
@@ -128,7 +122,7 @@ fun RecurringExpenseEditor(
           SextantIconButton(onClick = {
             if (inCategoryChildren) browsingParentId = null else panel = RecurringPanel.Form
           }) {
-            Icon(Icons.AutoMirrored.Outlined.ArrowBack,
+            SymbolIcon(R.drawable.symbol_arrow_back,
               contentDescription = if (inCategoryChildren) "返回全部分类" else "返回周期支出")
           }
         }
@@ -144,8 +138,8 @@ fun RecurringExpenseEditor(
           SextantTextButton(onClick = onDelete) { Text("删除", color = SextantColors.Danger) }
         }
         SextantIconButton(onClick = { if (panel == RecurringPanel.Form) onDismiss() else panel = RecurringPanel.Form }) {
-          Icon(
-            Icons.Outlined.Close,
+          SymbolIcon(
+            R.drawable.symbol_close,
             contentDescription = if (panel == RecurringPanel.Form) "关闭周期支出" else "关闭选择",
             modifier = Modifier.size(20.dp),
           )
@@ -231,7 +225,7 @@ fun RecurringExpenseEditor(
               SextantDetailTile(
                 label = "首次扣费日",
                 value = SimpleDateFormat("yyyy年M月d日", Locale.CHINA).format(anchorDate),
-                icon = Icons.Outlined.CalendarToday,
+                icon = R.drawable.symbol_calendar_today,
                 modifier = Modifier.fillMaxWidth(),
               ) {
                 focus.clearFocus()
@@ -257,7 +251,7 @@ fun RecurringExpenseEditor(
                 SextantDetailTile(
                   "来源",
                   selectedMethod?.name ?: "选择来源",
-                  Icons.Outlined.AccountBalanceWallet,
+                  R.drawable.symbol_account_balance_wallet,
                   Modifier.weight(1f),
                 ) {
                   focus.clearFocus()
@@ -268,7 +262,7 @@ fun RecurringExpenseEditor(
               SextantDetailTile(
                 label = "停止日期",
                 value = endedAt?.let { SimpleDateFormat("yyyy年M月d日", Locale.CHINA).format(it) } ?: "一直继续",
-                icon = Icons.Outlined.CalendarToday,
+                icon = R.drawable.symbol_calendar_today,
                 modifier = Modifier.fillMaxWidth(),
               ) {
                 focus.clearFocus()
@@ -329,9 +323,9 @@ fun RecurringExpenseEditor(
                   modifier = Modifier.fillMaxWidth(),
                 ) {
                   Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    CategoryIcon(Icons.Outlined.AccountBalanceWallet, argbColor(method.color))
+                    CategoryIcon(R.drawable.symbol_account_balance_wallet, argbColor(method.color))
                     Text(method.name, modifier = Modifier.weight(1f), fontWeight = FontWeight.Medium)
-                    if (selected) Icon(Icons.Outlined.Check, contentDescription = "已选择", tint = SextantColors.AccentStrong, modifier = Modifier.size(20.dp))
+                    if (selected) SymbolIcon(R.drawable.symbol_check, contentDescription = "已选择", tint = SextantColors.AccentStrong, modifier = Modifier.size(20.dp))
                   }
                 }
               }

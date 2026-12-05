@@ -20,16 +20,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Archive
-import androidx.compose.material.icons.outlined.ArrowDownward
-import androidx.compose.material.icons.outlined.ArrowUpward
-import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.Category
-import androidx.compose.material.icons.outlined.LightMode
-import androidx.compose.material.icons.outlined.Payments
-import androidx.compose.material.icons.outlined.SystemUpdate
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
@@ -48,6 +38,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import android.os.Build
+import com.sextant.app.R
 import com.sextant.app.SextantApplication
 import com.sextant.app.data.AppState
 import com.sextant.app.data.BackupCoordinator
@@ -74,6 +65,7 @@ import com.sextant.app.ui.components.SextantPredictiveBackHandler
 import com.sextant.app.ui.components.SextantSurface
 import com.sextant.app.ui.components.SextantTextButton
 import com.sextant.app.ui.components.SextantWavyProgressIndicator
+import com.sextant.app.ui.components.SymbolIcon
 import com.sextant.app.ui.theme.SextantColors
 import com.sextant.app.ui.theme.SextantFullShape
 import com.sextant.app.ui.util.timestampLabel
@@ -158,29 +150,29 @@ private fun SettingsOverview(
     ) {
       item {
         SettingsGroupSurface {
-          SettingsEntry("自动记账", Icons.Outlined.AutoAwesome, automation.summary, status = automation.status) {
+          SettingsEntry("自动记账", R.drawable.symbol_auto_awesome, automation.summary, status = automation.status) {
             onNavigate(SettingsDestination.Automation)
           }
         }
       }
       item {
         SettingsGroup("账本") {
-          SettingsEntry("分类管理", Icons.Outlined.Category, "管理收入、支出及子分类") {
+          SettingsEntry("分类管理", R.drawable.symbol_category, "管理收入、支出及子分类") {
             onNavigate(SettingsDestination.CategoryManagement)
           }
           SettingsDivider()
-          SettingsEntry("来源管理", Icons.Outlined.Payments, "管理支付来源的启用状态") {
+          SettingsEntry("来源管理", R.drawable.symbol_payments, "管理支付来源的启用状态") {
             onNavigate(SettingsDestination.PaymentMethodManagement)
           }
         }
       }
       item {
         SettingsGroup("应用") {
-          SettingsEntry("显示主题", Icons.Outlined.LightMode, value = themePreference.label()) {
+          SettingsEntry("显示主题", R.drawable.symbol_light_mode, value = themePreference.label()) {
             onNavigate(SettingsDestination.Theme)
           }
           SettingsDivider()
-          SettingsEntry("备份与恢复", Icons.Outlined.Archive) { onNavigate(SettingsDestination.Backup) }
+          SettingsEntry("备份与恢复", R.drawable.symbol_archive) { onNavigate(SettingsDestination.Backup) }
         }
       }
       item {
@@ -193,7 +185,7 @@ private fun SettingsOverview(
                 updateState.release != null -> "发现新版本"
                 else -> "检查更新"
               },
-              icon = Icons.Outlined.SystemUpdate,
+              icon = R.drawable.symbol_system_update,
               value = updates.currentVersion,
               description = when {
                 !updates.supported -> "调试版不支持自动更新"
@@ -262,7 +254,7 @@ private fun ThemePreview() {
     Column(Modifier.fillMaxWidth().clearAndSetSemantics {}.padding(17.dp),
       verticalArrangement = Arrangement.spacedBy(10.dp)) {
       Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.Outlined.LightMode, null, Modifier.size(18.dp), tint = SextantColors.AccentStrong)
+        SymbolIcon(R.drawable.symbol_light_mode, null, Modifier.size(18.dp), tint = SextantColors.AccentStrong)
         Box(Modifier.size(width = 48.dp, height = 7.dp).background(SextantColors.AccentMuted, SextantFullShape))
       }
       SextantSurface(Modifier.fillMaxWidth(), color = SextantColors.AccentStrong) {
@@ -290,12 +282,12 @@ private fun BackupSettings(isBusy: Boolean, onBack: () -> Unit, chooseFile: () -
     ) {
       item {
         SettingsGroup("保存副本") {
-          SettingsEntry("导出备份", Icons.Outlined.ArrowDownward, "保存为 JSON 文件", enabled = !isBusy, onClick = export)
+          SettingsEntry("导出备份", R.drawable.symbol_arrow_downward, "保存为 JSON 文件", enabled = !isBusy, onClick = export)
         }
       }
       item {
         SettingsGroup("恢复账本") {
-          SettingsEntry("选择备份文件", Icons.Outlined.ArrowUpward, "从 JSON 文件恢复",
+          SettingsEntry("选择备份文件", R.drawable.symbol_arrow_upward, "从 JSON 文件恢复",
             enabled = !isBusy, onClick = chooseFile)
         }
       }

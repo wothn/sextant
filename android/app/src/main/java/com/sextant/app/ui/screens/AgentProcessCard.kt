@@ -1,5 +1,7 @@
 package com.sextant.app.ui.screens
 
+import com.sextant.app.R
+import com.sextant.app.ui.components.SymbolIcon
 import com.sextant.app.agent.PUBLIC_WEB_SEARCH
 import com.sextant.app.agent.PUBLIC_WEB_FETCH
 
@@ -10,11 +12,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ChevronRight
-import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.ExpandMore
-import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -68,7 +65,7 @@ internal fun AgentProcess(runId: String, entries: List<AgentTraceEntry>, running
       horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
       if (running) CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 1.5.dp, color = muted)
-      else if (failed) Icon(Icons.Outlined.ErrorOutline, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.error)
+      else if (failed) SymbolIcon(R.drawable.symbol_error, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.error)
       Text(
         text = buildList {
           add(label)
@@ -79,7 +76,7 @@ internal fun AgentProcess(runId: String, entries: List<AgentTraceEntry>, running
         color = if (failed) MaterialTheme.colorScheme.error else muted,
         modifier = Modifier.weight(1f),
       )
-      if (hasDetails) Icon(if (expanded) Icons.Outlined.ExpandMore else Icons.Outlined.ChevronRight,
+      if (hasDetails) SymbolIcon(if (expanded) R.drawable.symbol_expand_more else R.drawable.symbol_chevron_right,
         null, Modifier.size(18.dp), tint = muted)
     }
     AnimatedVisibility(expanded) {
@@ -157,7 +154,7 @@ private fun AgentToolEntry(entry: AgentTraceEntry) {
         .heightIn(min = 48.dp).padding(vertical = 8.dp),
       verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-      Icon(if (failed) Icons.Outlined.ErrorOutline else Icons.Outlined.Terminal,
+      SymbolIcon(if (failed) R.drawable.symbol_error else R.drawable.symbol_terminal,
         null, Modifier.size(16.dp), tint = if (failed) MaterialTheme.colorScheme.error else muted)
       Text(title, style = MaterialTheme.typography.bodySmall, color = muted)
       Text("· $summary", style = MaterialTheme.typography.bodySmall,
@@ -165,7 +162,7 @@ private fun AgentToolEntry(entry: AgentTraceEntry) {
         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
       if (!busy && entry.elapsedMillis > 0) Text(agentElapsedTime(entry.elapsedMillis),
         style = MaterialTheme.typography.labelSmall, color = muted)
-      Icon(if (expanded) Icons.Outlined.ExpandMore else Icons.Outlined.ChevronRight, null,
+      SymbolIcon(if (expanded) R.drawable.symbol_expand_more else R.drawable.symbol_chevron_right, null,
         Modifier.size(16.dp), tint = muted)
     }
     AnimatedVisibility(expanded) {

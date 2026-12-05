@@ -23,16 +23,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
-import androidx.compose.material.icons.outlined.AccessibilityNew
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.History
-import androidx.compose.material.icons.outlined.Notifications
-import androidx.compose.material.icons.outlined.Storefront
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -55,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.sextant.app.R
 import com.sextant.app.SextantApplication
 import com.sextant.app.automation.ALIPAY_PACKAGE
 import com.sextant.app.automation.ListenerConnectionState
@@ -79,6 +70,7 @@ import com.sextant.app.ui.components.SextantPageContent
 import com.sextant.app.ui.components.SextantPredictiveBackHandler
 import com.sextant.app.ui.components.SextantSwitch
 import com.sextant.app.ui.components.SextantTextButton
+import com.sextant.app.ui.components.SymbolIcon
 import com.sextant.app.ui.components.rememberAutosave
 import com.sextant.app.ui.theme.SextantColors
 import com.sextant.app.ui.util.diagnosticChannelLabel
@@ -205,14 +197,14 @@ internal fun AutomationSettingsScreen(
               }
               item {
                 SettingsGroup("读取方式") {
-                  SettingsEntry("支付通知", Icons.Outlined.Notifications, "读取微信和支付宝的支付通知",
+                  SettingsEntry("支付通知", R.drawable.symbol_notifications, "读取微信和支付宝的支付通知",
                     value = when {
                       !access.listener.authorized -> "未授权"
                       access.listener.connection == ListenerConnectionState.Connected -> "已连接"
                       else -> "未连接"
                     }) { permission = AutomationPermission.Listener }
                   SettingsDivider()
-                  SettingsEntry("支付页面", Icons.Outlined.AccessibilityNew, "通过无障碍服务读取支付信息",
+                  SettingsEntry("支付页面", R.drawable.symbol_accessibility_new, "通过无障碍服务读取支付信息",
                     value = if (access.pageAuthorized) "已授权" else "未授权") { permission = AutomationPermission.Page }
                 }
               }
@@ -231,7 +223,7 @@ internal fun AutomationSettingsScreen(
                   }
                   if (draft.resultNotificationsEnabled && !access.resultAuthorized && Build.VERSION.SDK_INT >= 33) {
                     SettingsDivider()
-                    SettingsEntry("允许结果通知", Icons.Outlined.Notifications, value = "未授权") {
+                    SettingsEntry("允许结果通知", R.drawable.symbol_notifications, value = "未授权") {
                       permission = AutomationPermission.Result
                     }
                   }
@@ -239,11 +231,11 @@ internal fun AutomationSettingsScreen(
               }
               item {
                 SettingsGroup("记录与规则") {
-                  SettingsEntry("最近处理", Icons.Outlined.History, "查看识别和入账结果") { destination = AutomationPage.Events }
+                  SettingsEntry("最近处理", R.drawable.symbol_history, "查看识别和入账结果") { destination = AutomationPage.Events }
                   SettingsDivider()
-                  SettingsEntry("商户分类", Icons.Outlined.Storefront, "管理商户的自动分类") { destination = AutomationPage.Merchants }
+                  SettingsEntry("商户分类", R.drawable.symbol_storefront, "管理商户的自动分类") { destination = AutomationPage.Merchants }
                   SettingsDivider()
-                  SettingsEntry("识别诊断", Icons.AutoMirrored.Outlined.ReceiptLong, "查看、导出或清空本机日志") { destination = AutomationPage.Diagnostics }
+                  SettingsEntry("识别诊断", R.drawable.symbol_receipt_long, "查看、导出或清空本机日志") { destination = AutomationPage.Diagnostics }
                 }
               }
             }
@@ -382,7 +374,7 @@ private fun DiagnosticsSettings(
       }
       item {
         SettingsGroup("本机日志") {
-          SettingsEntry(if (export.busy) "正在导出" else "导出诊断日志", Icons.Outlined.Download, enabled = !export.busy) {
+          SettingsEntry(if (export.busy) "正在导出" else "导出诊断日志", R.drawable.symbol_download, enabled = !export.busy) {
             val intent = diagnosticDocumentIntent(Intent.ACTION_CREATE_DOCUMENT, exporter.lastExportUri)
               .putExtra(Intent.EXTRA_TITLE, "sextant-diagnostics-${System.currentTimeMillis()}.json")
             runCatching { exportLauncher.launch(intent) }.onFailure {
@@ -390,7 +382,7 @@ private fun DiagnosticsSettings(
             }
           }
           SettingsDivider()
-          SettingsEntry("查找已导出日志", Icons.Outlined.FolderOpen, enabled = !export.busy) {
+          SettingsEntry("查找已导出日志", R.drawable.symbol_folder_open, enabled = !export.busy) {
             runCatching { openLauncher.launch(diagnosticDocumentIntent(Intent.ACTION_OPEN_DOCUMENT, exporter.lastExportUri)) }
               .onFailure { scope.launch { snackbar.showSnackbar("当前系统无法打开文件选择器。") } }
           }
@@ -477,7 +469,7 @@ private fun AutomationEventRow(event: AutomationEventSummary, scope: CoroutineSc
       val captureSource = if (event.parser?.contains("-page-") == true) "页面" else "通知"
       Text("${event.sourcePackage.sourceName()} · $captureSource", style = MaterialTheme.typography.titleMedium)
       Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (failed) Icon(Icons.Outlined.ErrorOutline, contentDescription = null, tint = SextantColors.Danger, modifier = Modifier.size(18.dp))
+        if (failed) SymbolIcon(R.drawable.symbol_error, contentDescription = null, tint = SextantColors.Danger, modifier = Modifier.size(18.dp))
         Text(event.status.label(), style = MaterialTheme.typography.labelLarge, color = if (failed) SextantColors.Danger else SextantColors.TextMuted)
       }
     }

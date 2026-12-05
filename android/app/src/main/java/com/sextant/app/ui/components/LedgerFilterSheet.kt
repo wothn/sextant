@@ -3,10 +3,8 @@ package com.sextant.app.ui.components
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.ChevronRight
-import androidx.compose.material.icons.outlined.Check
 import androidx.compose.runtime.key
+import com.sextant.app.R
 import com.sextant.app.data.Category
 import com.sextant.app.ui.util.displayName
 import androidx.compose.foundation.background
@@ -26,12 +24,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CalendarMonth
-import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDatePickerState
@@ -160,7 +154,7 @@ fun LedgerFilterSheet(
         ) {
           SextantHeading("筛选流水", modifier = Modifier.weight(1f))
           SextantIconButton(onClick = requestDismiss) {
-            Icon(Icons.Outlined.Close, contentDescription = "关闭筛选")
+            SymbolIcon(R.drawable.symbol_close, contentDescription = "关闭筛选")
           }
           SextantTextButton(onClick = { resetConditions() }) { Text("清除条件") }
         }
@@ -245,7 +239,7 @@ fun LedgerFilterSheet(
               color = SextantColors.AccentStrong, style = MaterialTheme.typography.bodyMedium,
               maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
-            Icon(Icons.Outlined.ChevronRight, null, tint = SextantColors.TextSubtle, modifier = Modifier.size(18.dp))
+            SymbolIcon(R.drawable.symbol_chevron_right, null, tint = SextantColors.TextSubtle, modifier = Modifier.size(18.dp))
           }
 
           FilterSection("收支类型") {
@@ -487,8 +481,8 @@ private fun ActiveFilterChip(label: String, onClick: () -> Unit) {
       fontWeight = FontWeight.SemiBold,
       color = SextantColors.AccentStrong,
     )
-    Icon(
-      Icons.Outlined.Close,
+    SymbolIcon(
+      R.drawable.symbol_close,
       contentDescription = null,
       tint = SextantColors.AccentStrong,
       modifier = Modifier.size(13.dp),
@@ -517,7 +511,7 @@ private fun FilterCategoryPage(
   Column(modifier.navigationBarsPadding()) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
       SextantIconButton(onClick = onBack) {
-        Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回筛选")
+        SymbolIcon(R.drawable.symbol_arrow_back, "返回筛选")
       }
       SextantHeading("选择分类", modifier = Modifier.weight(1f))
       SextantTextButton(onClick = onBack) { Text("取消") }
@@ -543,7 +537,7 @@ private fun DateFieldTile(label: String, value: String, modifier: Modifier, onCl
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(10.dp),
   ) {
-    Icon(Icons.Outlined.CalendarMonth, contentDescription = null, tint = SextantColors.TextSubtle, modifier = Modifier.size(18.dp))
+    SymbolIcon(R.drawable.symbol_calendar_month, contentDescription = null, tint = SextantColors.TextSubtle, modifier = Modifier.size(18.dp))
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
       Text(label, color = SextantColors.TextSubtle, style = MaterialTheme.typography.labelSmall)
       Text(value, color = SextantColors.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)

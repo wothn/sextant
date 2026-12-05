@@ -2,6 +2,7 @@
 
 package com.sextant.app.ui.components
 
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -19,15 +20,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -39,7 +33,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -47,6 +40,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.sextant.app.R
+import com.sextant.app.ui.components.SymbolIcon
 import com.sextant.app.ui.theme.SextantColors
 import com.sextant.app.ui.theme.SextantFullShape
 import com.sextant.app.ui.theme.argbColor
@@ -65,7 +60,7 @@ internal fun SettingsHeader(
     verticalAlignment = Alignment.CenterVertically,
   ) {
     SextantIconButton(onClick = onBack) {
-      Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = backDescription)
+      SymbolIcon(R.drawable.symbol_arrow_back, contentDescription = backDescription)
     }
     Text(title, Modifier.weight(1f).semantics { heading() },
       style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
@@ -108,7 +103,7 @@ internal fun SettingsDivider() {
 @Composable
 internal fun SettingsEntry(
   title: String,
-  icon: ImageVector,
+  @DrawableRes icon: Int,
   description: String? = null,
   value: String? = null,
   status: String? = null,
@@ -129,7 +124,7 @@ internal fun SettingsEntry(
       ),
       contentAlignment = Alignment.Center,
     ) {
-      Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp),
+      SymbolIcon(icon, contentDescription = null, modifier = Modifier.size(20.dp),
         tint = if (enabled) SextantColors.AccentStrong else muted)
     }
     SettingsRowCopy(title, description, Modifier.weight(1f), enabled = enabled)
@@ -142,7 +137,7 @@ internal fun SettingsEntry(
       Text(value, Modifier.widthIn(max = 85.dp), color = muted,
         style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.End)
     }
-    Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null,
+    SymbolIcon(R.drawable.symbol_keyboard_arrow_right, contentDescription = null,
       modifier = Modifier.size(16.dp), tint = muted)
   }
 }
@@ -183,7 +178,7 @@ internal fun SettingsActionSheet(
         Text(title, Modifier.weight(1f).semantics { heading() },
           style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         SextantIconButton(onClick = onDismiss) {
-          Icon(Icons.Outlined.Close, contentDescription = "关闭")
+          SymbolIcon(R.drawable.symbol_close, contentDescription = "关闭")
         }
       }
       content()
@@ -222,7 +217,7 @@ internal fun SettingsColorPicker(color: Long, onSelect: (Long) -> Unit) {
         SettingsColorMark(argbColor(color))
         Text(categoryColorOptions.firstOrNull { it.first == color }?.second ?: "当前颜色",
           style = MaterialTheme.typography.bodySmall, color = SextantColors.TextMuted)
-        Icon(Icons.Outlined.ExpandMore, contentDescription = null, modifier = Modifier.size(18.dp))
+        SymbolIcon(R.drawable.symbol_expand_more, contentDescription = null, modifier = Modifier.size(18.dp))
       }
     }
     SextantDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
@@ -231,7 +226,7 @@ internal fun SettingsColorPicker(color: Long, onSelect: (Long) -> Unit) {
           Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             SettingsColorMark(argbColor(option))
             Text(label, Modifier.weight(1f))
-            if (option == color) Icon(Icons.Outlined.Check, contentDescription = "已选", modifier = Modifier.size(18.dp))
+            if (option == color) SymbolIcon(R.drawable.symbol_check, contentDescription = "已选", modifier = Modifier.size(18.dp))
           }
         }, onClick = {
           onSelect(option)

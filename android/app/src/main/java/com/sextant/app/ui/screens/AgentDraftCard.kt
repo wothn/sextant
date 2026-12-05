@@ -2,16 +2,12 @@ package com.sextant.app.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.lazy.LazyListScope
+import com.sextant.app.R
+import com.sextant.app.ui.components.SymbolIcon
 import com.sextant.app.agent.AgentCoordinator
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,7 +56,7 @@ private fun DraftCard(draft: AgentDraft, ledger: AppState, canDecide: Boolean, c
     if (draft.status == "pending") {
       Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          Icon(when (draft.action) { "create" -> Icons.Outlined.Add; "update" -> Icons.Outlined.Edit; else -> Icons.Outlined.DeleteOutline },
+          SymbolIcon(when (draft.action) { "create" -> R.drawable.symbol_add; "update" -> R.drawable.symbol_edit; else -> R.drawable.symbol_delete },
             null, Modifier.size(18.dp), tint = accent)
           Text("$verb$type", style = MaterialTheme.typography.titleSmall)
           Spacer(Modifier.weight(1f))
@@ -103,7 +99,7 @@ private fun DraftCard(draft: AgentDraft, ledger: AppState, canDecide: Boolean, c
       Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         val rejected = draft.status == "rejected"
-        Icon(if (rejected) Icons.Outlined.Close else Icons.Outlined.Check, null,
+        SymbolIcon(if (rejected) R.drawable.symbol_close else R.drawable.symbol_check, null,
           Modifier.size(18.dp), tint = if (rejected) colors.onSurfaceVariant else colors.primary)
         Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
           val status = when (draft.status) {

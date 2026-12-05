@@ -4,6 +4,7 @@ package com.sextant.app.ui
 
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
+import com.sextant.app.R
 import com.sextant.app.ui.components.SextantAlertDialog
 import com.sextant.app.ui.components.SextantCollapsibleFab
 import com.sextant.app.ui.components.SextantTabContent
@@ -27,8 +28,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -390,7 +389,7 @@ fun SextantApp(
           // 入口用区块标题右侧的按钮，和分类预算保持同一个模式。
           visible = tab == Tab.Home && !calendarOpen && quickEntryFab.visible && currentData != null,
           onClick = { saveAction.dismissError(); showQuickEntry = true },
-          icon = Icons.Outlined.Add,
+          icon = R.drawable.symbol_add,
           contentDescription = "记一笔",
           modifier = Modifier.align(Alignment.BottomEnd)
             .padding(

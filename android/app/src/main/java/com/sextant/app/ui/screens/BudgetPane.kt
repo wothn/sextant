@@ -2,6 +2,7 @@ package com.sextant.app.ui.screens
 
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
+import com.sextant.app.R
 import com.sextant.app.ui.components.SextantBottomSheet
 import com.sextant.app.ui.components.SextantAlertDialog
 import com.sextant.app.ui.components.SextantButton
@@ -12,6 +13,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.FlowRow
+import com.sextant.app.ui.components.SymbolIcon
 import com.sextant.app.ui.theme.SextantMotion
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Arrangement
@@ -28,11 +30,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import com.sextant.app.ui.components.rememberSaveAction
@@ -127,7 +125,7 @@ fun BudgetPane(
           Text("${state.budgets.size} 个分类已设置", color = SextantColors.TextSubtle, style = MaterialTheme.typography.bodySmall)
         }
         SextantTonalButton(onClick = { openCategoryEditor(null) }) {
-          Icon(Icons.Outlined.Add, null, modifier = Modifier.size(18.dp))
+          SymbolIcon(R.drawable.symbol_add, null, modifier = Modifier.size(18.dp))
           Spacer(Modifier.width(8.dp))
           Text("添加")
         }
@@ -281,7 +279,7 @@ private fun BudgetOverview(state: AppState, onEdit: () -> Unit) {
       FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text("本月预算", color = SextantColors.TextMuted, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 12.dp))
         SextantTextButton(onClick = onEdit) {
-          Icon(Icons.Outlined.Edit, null, modifier = Modifier.size(18.dp))
+          SymbolIcon(R.drawable.symbol_edit, null, modifier = Modifier.size(18.dp))
           Spacer(Modifier.width(8.dp))
           Text(if (total == null) "设置预算" else "调整预算")
         }

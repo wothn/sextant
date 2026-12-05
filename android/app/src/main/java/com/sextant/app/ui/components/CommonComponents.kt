@@ -1,8 +1,6 @@
 package com.sextant.app.ui.components
 
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material3.Icon
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -24,7 +22,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -34,6 +31,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.sextant.app.R
 import com.sextant.app.data.Category
 import com.sextant.app.data.PaymentMethod
 import com.sextant.app.ui.theme.sextantEmphasized
@@ -179,7 +177,7 @@ fun <T> FlowChips(
   label: (T) -> String,
   color: @Composable (T) -> Color,
   modifier: Modifier = Modifier,
-  icon: ((T) -> ImageVector)? = null,
+  icon: ((T) -> Int)? = null,
   onSelect: (T) -> Unit,
 ) {
   FlowRow(
@@ -209,7 +207,7 @@ fun <T> FlowChips(
 }
 
 @Composable
-private fun FlowChipLeading(color: Color, icon: ImageVector?) {
+private fun FlowChipLeading(color: Color, @DrawableRes icon: Int?) {
   if (icon == null) {
     ColorDot(color, size = 16.dp)
   } else {
@@ -235,7 +233,7 @@ fun SextantManagementHeader(
     horizontalArrangement = Arrangement.spacedBy(8.dp),
   ) {
     SextantIconButton(onClick = onNavigateBack) {
-      Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = backDescription)
+      SymbolIcon(R.drawable.symbol_arrow_back, contentDescription = backDescription)
     }
     SextantMark()
     Text(title, modifier = Modifier.weight(1f).semantics { heading() },

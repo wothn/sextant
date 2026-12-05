@@ -4,11 +4,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.draw.clip
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.ChevronRight
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -18,6 +13,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.sextant.app.R
 import com.sextant.app.data.TransactionType
 import com.sextant.app.data.Category
 import com.sextant.app.ui.theme.SextantColors
@@ -118,7 +114,7 @@ fun CategoryBrowser(
 @Composable
 private fun DepthBackButton(onNavigateUp: () -> Unit) {
   SextantIconButton(onClick = onNavigateUp) {
-    Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回全部分类")
+    SymbolIcon(R.drawable.symbol_arrow_back, contentDescription = "返回全部分类")
   }
 }
 
@@ -131,7 +127,7 @@ private fun DepthBackButton(onNavigateUp: () -> Unit) {
 @Composable
 private fun CategoryDrillInButton(category: Category, interactive: Boolean, onClick: () -> Unit) {
   val icon: @Composable () -> Unit = {
-    Icon(Icons.Outlined.ChevronRight, contentDescription = "查看${category.name}的子分类",
+    SymbolIcon(R.drawable.symbol_chevron_right, contentDescription = "查看${category.name}的子分类",
       tint = SextantColors.TextSubtle, modifier = Modifier.size(20.dp))
   }
   if (interactive) {
@@ -166,7 +162,7 @@ private fun CategoryListRow(
         Text(name, style = if (managing) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (detail != null) Text(detail, style = if (managing) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodySmall, color = SextantColors.TextSubtle)
       }
-      if (selected) Icon(Icons.Outlined.Check, "已选", tint = SextantColors.AccentStrong, modifier = Modifier.size(20.dp))
+      if (selected) SymbolIcon(R.drawable.symbol_check, "已选", tint = SextantColors.AccentStrong, modifier = Modifier.size(20.dp))
       trailing?.invoke()
     }
   }

@@ -1,23 +1,15 @@
 package com.sextant.app.ui.navigation
 
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ReceiptLong
-import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
-import androidx.compose.material.icons.filled.AccountBalanceWallet
-import androidx.compose.material.icons.filled.PieChart
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.outlined.AccountBalanceWallet
-import androidx.compose.material.icons.outlined.PieChart
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.annotation.DrawableRes
+import com.sextant.app.R
 
 enum class Tab(
   val title: String,
-  val icon: ImageVector,
-  val selectedIcon: ImageVector = icon,
+  @get:DrawableRes val icon: Int,
+  @get:DrawableRes val selectedIcon: Int = icon,
 ) {
-  Home("概览", Icons.Outlined.AccountBalanceWallet, Icons.Filled.AccountBalanceWallet),
-  Analytics("分析", Icons.Outlined.PieChart, Icons.Filled.PieChart),
-  Discover("计划", Icons.AutoMirrored.Outlined.ReceiptLong, Icons.AutoMirrored.Filled.ReceiptLong),
-  Settings("设置", Icons.Outlined.Settings, Icons.Filled.Settings),
+  Home("概览", R.drawable.symbol_account_balance_wallet, R.drawable.symbol_account_balance_wallet_filled),
+  Analytics("分析", R.drawable.symbol_pie_chart, R.drawable.symbol_pie_chart_filled),
+  Discover("计划", R.drawable.symbol_receipt_long, R.drawable.symbol_receipt_long_filled),
+  Settings("设置", R.drawable.symbol_settings, R.drawable.symbol_settings_filled),
 }
