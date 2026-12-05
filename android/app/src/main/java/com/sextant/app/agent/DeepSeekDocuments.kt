@@ -50,7 +50,7 @@ internal class DeepSeekDocuments(
   suspend fun prepare(conversation: AgentConversation, userMessageId: String, apiKey: String): AgentConversation {
     val latest = conversation.messages.single { it.id == userMessageId }
     val keyFingerprint = documentKeyFingerprint(apiKey)
-    val pending = latest.documents.filter { it.activeFileId(keyFingerprint) == null }
+    val pending = latest.documents.filter { !it.localAnalysis && it.activeFileId(keyFingerprint) == null }
     if (pending.isEmpty()) return conversation
     val runId = requireNotNull(conversation.runId)
     val attemptId = conversation.attemptId

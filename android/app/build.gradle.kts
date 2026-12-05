@@ -160,6 +160,8 @@ dependencies {
   implementation("ai.koog:prompt-executor-deepseek-client:1.3.0-beta")
   implementation("ai.koog:http-client-ktor:1.3.0")
   implementation("io.ktor:ktor-client-okhttp:3.3.3")
+  implementation("androidx.javascriptengine:javascriptengine:1.0.0")
+  implementation("androidx.concurrent:concurrent-futures-ktx:1.2.0")
   implementation("com.squareup.okhttp3:okhttp:5.2.1")
 
   // Room 取代了原来的 SQLiteOpenHelper：实体/DAO/迁移都由编译期校验，

@@ -30,6 +30,8 @@ data class AgentSettings(
   val reasoning: AgentReasoning = AgentReasoning.DEFAULT,
   val customModel: String? = null,
   val webMode: AgentWebMode = AgentWebMode.BUILT_IN,
+  val mcpEndpoint: String = "",
+  val mcpToken: String = "",
 )
 
 /** Key 只存于 noBackup 私有目录，使用 Android Keystore AES/GCM 加密。 */

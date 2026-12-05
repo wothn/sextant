@@ -31,6 +31,7 @@ class AgentCoordinator(
   private val mutableReady = MutableStateFlow(false)
   val ready = mutableReady.asStateFlow()
   private val initialized = CompletableDeferred<Unit>()
+  internal val mcpApproval = AgentMcpApproval()
 
   init {
     scope.launch {
@@ -67,8 +68,10 @@ class AgentCoordinator(
   }
 
   fun send(text: String, imageIds: List<String> = emptyList(), attachments: List<AgentDocument> = emptyList(),
+    skill: AgentSkill = AgentSkill.NONE,
+    useMcp: Boolean = false,
     onAccepted: () -> Unit = {}) = command {
-    submit(text, imageIds, attachments, onAccepted = onAccepted)
+    submit(text, imageIds, attachments, skill = skill, useMcp = useMcp, onAccepted = onAccepted)
   }
 
   fun editLastMessage(conversationId: String?, messageId: String, text: String, onAccepted: () -> Unit = {}) = command {
@@ -76,11 +79,11 @@ class AgentCoordinator(
     require(store.activeId.value == conversationId && !saved.running) { "对话已切换或正在回复" }
     val last = saved.messages.lastOrNull { it.role == "user" }
     require(last != null && last.id == messageId) { "只能编辑最近一条消息" }
-    submit(text, last.images, last.documents, replaced = last, onAccepted = onAccepted)
+    submit(text, last.images, last.documents, skill = last.skill, useMcp = last.useMcp, replaced = last, onAccepted = onAccepted)
   }
 
   private suspend fun submit(text: String, imageIds: List<String>, attachments: List<AgentDocument>,
-    replaced: AgentMessage? = null, onAccepted: () -> Unit) {
+    skill: AgentSkill, useMcp: Boolean, replaced: AgentMessage? = null, onAccepted: () -> Unit) {
     require(mutableReady.value) { "对话正在加载" }
     require((text.isNotBlank() || imageIds.isNotEmpty() || attachments.isNotEmpty()) && text.length <= 6000) {
       "请填写消息或选择附件，文字最多6000字"
@@ -89,7 +92,8 @@ class AgentCoordinator(
     require(attachments.size <= AgentDocumentStore.MAX_FILES && attachments.distinctBy { it.id }.size == attachments.size) { "每条消息最多4个文件" }
     val config = settings.read()
     require(config.apiKey.isNotBlank()) { "请先在右上角配置 DeepSeek API Key" }
-    require(attachments.isEmpty() || AgentModelAccess.supportsExtendedChat(config.model)) { "附件需要使用 deepseek-flash，请在设置中切换模型" }
+    val mcpEndpoint = if (useMcp) parseMcpEndpoint(config.mcpEndpoint).toString() else null
+    require(attachments.all { it.localAnalysis } || AgentModelAccess.supportsExtendedChat(config.model)) { "云端解析附件需要使用 deepseek-flash，请在设置中切换模型" }
     require(AgentModelAccess.supportsImages(config.model) ||
       (imageIds.isEmpty() && store.load().messages.none { it.images.isNotEmpty() })) {
       "当前模型不支持图片，请在设置中切换为 deepseek-flash"
@@ -100,7 +104,8 @@ class AgentCoordinator(
     store.update {
       require(!it.running) { "请等待当前任务结束，或先停止任务" }
       val message = AgentMessage(replaced?.id ?: UUID.randomUUID().toString(), "user", text.trim(), id,
-        images = imageIds.toList(), documents = if (replaced == null) attachments.map { document -> document.copy(upload = null) } else attachments)
+        images = imageIds.toList(), documents = if (replaced == null) attachments.map { document -> document.copy(upload = null) } else attachments,
+        skill = skill, useMcp = useMcp, mcpEndpoint = mcpEndpoint)
       val previousRun = replaced?.runId
       val messages = if (replaced == null) it.messages + message else it.messages.mapNotNull { existing ->
         when {
@@ -113,7 +118,8 @@ class AgentCoordinator(
         transcript = if (previousRun == null) it.transcript else it.transcript.filterNot { turn -> turn.runId == previousRun },
         trace = if (previousRun == null) it.trace else it.trace.filterNot { entry -> entry.runId == previousRun },
         drafts = it.drafts.map { draft -> if (draft.awaitingInput) draft.copy(status = "superseded") else draft },
-        runId = id, attemptId = attempt, status = "running", activity = "准备连接 DeepSeek…", error = null)
+        runId = id, attemptId = attempt, status = "running", activity = "准备连接 DeepSeek…", error = null,
+        remoteCalls = emptySet())
     }
     withContext(Dispatchers.Main) { onAccepted() }
     start(id, attempt)
@@ -177,13 +183,14 @@ class AgentCoordinator(
     try {
       val config = settings.read()
       require(config.apiKey.isNotBlank()) { "请配置 DeepSeek API Key" }
-      val result = LedgerAgent(context, repository, store, images).run(id, config, attemptId)
+      val result = LedgerAgent(context, repository, store, images, mcpApproval = mcpApproval).run(id, config, attemptId)
       val turn = store.load().transcript.firstOrNull { it.runId == id }
       val protocol = turn?.let(AgentTranscriptCodec::decode).orEmpty()
       val sources = (deepSeekWebSources(protocol) + standaloneWebSources(protocol)).distinctBy { it.url }
       val details = ledgerDetailsFrom(protocol)
       store.update { current -> if (!current.ownsRun(id, attemptId)) current else current.copy(
-        messages = current.messages + AgentMessage(UUID.randomUUID().toString(), "assistant", result, id, sources = sources, details = details),
+        messages = current.messages + AgentMessage(UUID.randomUUID().toString(), "assistant", result, id,
+          sources = sources, details = details, reports = turn?.reports.orEmpty()),
         status = if (current.drafts.any { it.awaitingInput }) "awaiting_confirmation" else "completed",
         activity = "", error = null,
       ) }

@@ -11,7 +11,13 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 
 @Serializable
-data class AgentDocument(val id: String, val name: String, val upload: AgentDocumentUpload? = null)
+data class AgentDocument(
+  val id: String,
+  val name: String,
+  val upload: AgentDocumentUpload? = null,
+  val localAnalysis: Boolean = false,
+  val supportsLocalAnalysis: Boolean = localAnalysis,
+)
 
 @Serializable
 data class AgentDocumentUpload(val fileId: String, val expiresAt: Long, val keyFingerprint: String)
@@ -49,11 +55,37 @@ class AgentDocumentStore(private val context: Context) {
         }
       }
       ensureActive()
+      val local = extension in localExtensions && target.length() <= LOCAL_LIMIT &&
+        supportsLocalDocument(extension, target.readBytes())
+      ensureActive()
       complete = true
-      AgentDocument(id, displayName)
+      AgentDocument(id, displayName, localAnalysis = local)
     } finally {
       if (!complete) target.delete()
     }
+  }
+
+  internal suspend fun readLocal(document: AgentDocument): String = withContext(Dispatchers.IO) {
+    require(document.localAnalysis) { "附件未授权用于本地分析" }
+    val file = source(document)
+    require(file.length() in 1..LOCAL_LIMIT.toLong()) { "本地分析文件超过 64 KiB 或内容为空" }
+    val bytes = file.readBytes()
+    require(bytes.size in 1..LOCAL_LIMIT) { "本地分析文件超过 64 KiB 或内容为空" }
+    try {
+      decodeLocal(bytes)
+    } catch (_: java.nio.charset.CharacterCodingException) {
+      error("本地分析文件需要使用 UTF-8 编码")
+    }
+  }
+
+  internal suspend fun copyReport(report: AgentReport): AgentDocument = withContext(Dispatchers.IO) {
+    val extension = if (report.format == AgentReportFormat.MARKDOWN) "md" else "csv"
+    val bytes = report.content.toByteArray()
+    require(bytes.size in 1..LOCAL_LIMIT) { "报告超过本地分析文件限制" }
+    val id = UUID.randomUUID().toString()
+    check(directory.isDirectory || directory.mkdirs()) { "无法准备工作区" }
+    AgentAtomicFile(file(id)).write(bytes)
+    AgentDocument(id, "Sextant-分析.$extension", localAnalysis = true)
   }
 
   internal fun source(document: AgentDocument): File {
@@ -72,6 +104,19 @@ class AgentDocumentStore(private val context: Context) {
 
   companion object {
     const val MAX_FILES = 4
+    private const val LOCAL_LIMIT = 64 * 1024
+    private val localExtensions = setOf("csv", "txt", "md", "json")
+    private fun decodeLocal(bytes: ByteArray) = bytes.decodeToString(throwOnInvalidSequence = true).removePrefix("\uFEFF")
+
+    internal fun supportsLocalDocument(extension: String, bytes: ByteArray): Boolean {
+      if (extension !in localExtensions || bytes.size !in 1..LOCAL_LIMIT) return false
+      return try {
+        decodeLocal(bytes)
+        true
+      } catch (_: java.nio.charset.CharacterCodingException) {
+        false
+      }
+    }
     private const val MIB = 1024L * 1024
     private val scanned = setOf("pdf", "doc", "docx", "ppt", "pptx")
     private val other = setOf("xls", "xlsx", "csv", "txt", "md", "json", "epub", "mobi")

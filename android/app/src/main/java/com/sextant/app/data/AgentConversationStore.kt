@@ -14,11 +14,38 @@ import kotlinx.serialization.Required
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
 
 @Serializable
 data class AgentMessage(val id: String, val role: String, val text: String, val runId: String? = null,
   val images: List<String> = emptyList(), val documents: List<AgentDocument> = emptyList(),
-  val sources: List<AgentWebSource> = emptyList(), val details: List<AgentLedgerDetail> = emptyList())
+  val sources: List<AgentWebSource> = emptyList(), val details: List<AgentLedgerDetail> = emptyList(),
+  val reports: List<AgentReport> = emptyList(),
+  val skill: AgentSkill = AgentSkill.NONE, val useMcp: Boolean = false,
+  val mcpEndpoint: String? = null)
+
+@Serializable
+enum class AgentSkill(val label: String) {
+  NONE("通用对话"), RECONCILE("账单对账"), MONTHLY_REVIEW("月度复盘"), REIMBURSEMENT("报销整理"),
+}
+
+@Serializable
+data class AgentReport(
+  val content: String,
+  val rowCount: Int,
+  val format: AgentReportFormat = AgentReportFormat.CSV,
+  val title: String = "",
+  val columns: List<String> = emptyList(),
+  val rows: List<List<JsonPrimitive>> = emptyList(),
+)
+
+@Serializable
+enum class AgentReportFormat(val extension: String, val mime: String, val label: String) {
+  CSV("csv", "text/csv", "CSV"),
+  MARKDOWN("md", "text/markdown", "Markdown"),
+  XLSX("xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Excel"),
+  CHART("png", "image/png", "图表"),
+}
 
 @Serializable
 data class AgentLedgerDetail(
@@ -78,6 +105,7 @@ data class AgentTurnTranscript(
   val draftIds: List<String> = emptyList(),
   val completed: Boolean = false,
   @Required val formatVersion: Int = 1,
+  val reports: List<AgentReport> = emptyList(),
 )
 
 @Serializable
@@ -91,6 +119,7 @@ data class AgentConversation(
   val trace: List<AgentTraceEntry> = emptyList(),
   val transcript: List<AgentTurnTranscript> = emptyList(),
   val attemptId: String? = null,
+  val remoteCalls: Set<String> = emptySet(),
 ) {
   val running: Boolean get() = status == "running"
   fun ownsRun(run: String, attempt: String?): Boolean = runId == run && attemptId == attempt && running

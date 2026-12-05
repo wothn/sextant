@@ -37,7 +37,7 @@ data class ChangeArgs(
   val candidates: List<ChangeTarget> = emptyList(),
 )
 
-private suspend fun toolResult(summary: (String) -> String, block: suspend () -> String): AgentToolResult = try {
+internal suspend fun toolResult(summary: (String) -> String, block: suspend () -> String): AgentToolResult = try {
   val content = block()
   AgentToolResult(content, summary(content))
 }
@@ -101,7 +101,7 @@ private suspend fun buildDraft(repository: SextantRepository, ledger: AgentLedge
     args.description ?: before?.description.orEmpty(), date, before?.updatedAt, before)
 }
 
-internal fun ledgerTools(context: android.content.Context, repository: SextantRepository, store: AgentConversationStore, runId: String, attemptId: String?, ledger: AgentLedgerQuery, trace: AgentTraceRecorder, web: DeepSeekStandaloneWeb? = null): ToolRegistry {
+internal fun ledgerTools(context: android.content.Context, repository: SextantRepository, store: AgentConversationStore, runId: String, attemptId: String?, ledger: AgentLedgerQuery, trace: AgentTraceRecorder, web: DeepSeekStandaloneWeb?, turnTools: AgentTurnTools, analysisTool: SimpleTool<LocalAnalysisArgs>, extraTools: List<SimpleTool<*>> = emptyList()): ToolRegistry {
   val schemaTool = object : SimpleTool<SchemaArgs>(typeToken<SchemaArgs>(), "inspect_ledger_schema", "查看可查询的账本表结构、字段、时间和消费统计口径。查询前先查看结构。") {
     override suspend fun execute(args: SchemaArgs): String = trace.tool("inspect_ledger_schema", Json.encodeToString(SchemaArgs.serializer(), args), "正在查看账本结构…") {
       toolResult({ "账本结构与统计口径已读取" }) { ledger.schema() }
@@ -112,7 +112,7 @@ internal fun ledgerTools(context: android.content.Context, repository: SextantRe
       toolResult({ content ->
         val result = JSONObject(content)
         "返回 ${result.getJSONArray("rows").length()} 行" + if (result.optBoolean("truncated")) "，结果已截断" else ""
-      }) { ledger.query(args.sql) }
+      }) { turnTools.queryLedger(args.sql).toString() }
     }
   }
   val changeTool = object : SimpleTool<ChangeArgs>(typeToken<ChangeArgs>(), "prepare_transaction_change", "生成待用户确认的新增(create)、修改(update)、删除(delete)草稿。不会入账。修改/删除必须先查询并提供确切 transactionId 和查询得到的 expectedUpdatedAt（updatedAt）；新增需提供 type(expense/income/transfer)、正整数分 amountCents 和 ISO date(yyyy-MM-dd 或带偏移量时间)。分类/来源使用查询得到的ID。未提供的修改字段保留原值。目标有多笔可能时用 candidates 传入每笔的 transactionId、expectedUpdatedAt，共用同一组修改字段，省略顶层 transactionId。缺少修改内容时先问用户。") {
@@ -149,6 +149,11 @@ internal fun ledgerTools(context: android.content.Context, repository: SextantRe
   }
   return ToolRegistry {
     tool(calendarTool); tool(alarmTool); tool(schemaTool); tool(queryTool); tool(changeTool); tool(detailTool)
+    tool(analysisTool)
+    tool(object : SimpleTool<SchemaArgs>(typeToken<SchemaArgs>(), "list_workspace", "列出本轮获授权的工作区文件和标识。") {
+      override suspend fun execute(args: SchemaArgs) = turnTools.listFiles().toString()
+    })
+    extraTools.forEach { tool(it) }
     if (web != null) {
       tool(object : SimpleTool<WebSearchArgs>(typeToken<WebSearchArgs>(), PUBLIC_WEB_SEARCH,
         "用独立联网接口搜索公开资料。query 为 1–128 字的公开关键词，禁止发送个人信息、账本内容或密钥。") {
