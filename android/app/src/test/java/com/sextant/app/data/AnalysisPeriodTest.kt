@@ -43,6 +43,28 @@ class AnalysisPeriodTest {
     assertEquals(LocalDate.of(2026, 11, 4), AnalysisWindow(AnalysisPeriod.Month, date).move(1).anchor)
   }
 
+  @Test fun unfinishedMonthComparesTheSameNumberOfDaysAndCapsBothRanges() {
+    val window = AnalysisWindow(AnalysisPeriod.Month, LocalDate.of(2024, 3, 1))
+    val early = requireNotNull(window.comparison(LocalDate.of(2024, 3, 5)))
+    assertEquals(5, early.days)
+    assertEquals(LocalDate.of(2024, 3, 6).toStartOfDayMillis(), early.current.rangeEnd)
+    assertEquals(LocalDate.of(2024, 2, 6).toStartOfDayMillis(), early.previous.rangeEnd)
+
+    val late = requireNotNull(window.comparison(LocalDate.of(2024, 3, 31)))
+    assertEquals(29, late.days)
+    assertEquals(LocalDate.of(2024, 3, 30).toStartOfDayMillis(), late.current.rangeEnd)
+    assertEquals(window.previous.filter, late.previous)
+  }
+
+  @Test fun completedPeriodsUseFullRangesAndFuturePeriodsHaveNoComparison() {
+    val window = AnalysisWindow(AnalysisPeriod.Month, LocalDate.of(2026, 10, 1))
+    assertNull(window.comparison(LocalDate.of(2026, 9, 30)))
+    val completed = requireNotNull(window.comparison(LocalDate.of(2026, 11, 1)))
+    assertNull(completed.days)
+    assertEquals(window.filter, completed.current)
+    assertEquals(window.previous.filter, completed.previous)
+  }
+
   @Test fun incomeTrendCountsIncomeRegardlessOfExpenseFlagAndExcludesTransfers() {
     val window = AnalysisWindow(AnalysisPeriod.Month, LocalDate.of(2026, 10, 4))
     val rows = listOf(row(1000, "2026-10-01", TransactionType.Income),

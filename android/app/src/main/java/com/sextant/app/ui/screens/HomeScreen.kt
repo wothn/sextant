@@ -29,6 +29,7 @@ import com.sextant.app.ui.components.EmptyCard
 import com.sextant.app.ui.components.LedgerFilterSheet
 import com.sextant.app.ui.components.LocalBottomBarInset
 import com.sextant.app.ui.components.SextantBadge
+import com.sextant.app.ui.components.SextantButton
 import com.sextant.app.ui.components.SextantFlexibleHeader
 import com.sextant.app.ui.components.SextantFabClearance
 import com.sextant.app.ui.components.SextantHeading
@@ -86,6 +87,7 @@ fun HomeScreen(
   var showFilters by rememberSaveable { mutableStateOf(false) }
   val categoriesById = remember(state.categories) { state.categories.associateBy { it.id } }
   val listState = rememberLazyListState()
+  val firstEntry = state.groups.isEmpty() && !filter.hasConditions
   var lastAppliedFilter by remember { mutableStateOf(filter) }
   LaunchedEffect(filter) {
     // 只有筛选条件真的变了才回到顶部；从别的 Tab 切回来时保留原来的滚动位置。
@@ -109,9 +111,7 @@ fun HomeScreen(
         Spacer(Modifier.width(8.dp))
         FilterTrigger(filter) { showFilters = true }
         Spacer(Modifier.width(8.dp))
-        SextantTonalIconButton(onClick = onOpenAgent) {
-          SymbolIcon(R.drawable.symbol_chat_bubble, contentDescription = "打开账本助手")
-        }
+        SextantTextButton(onClick = onOpenAgent) { Text("助手", maxLines = 1) }
       },
     )
     LazyColumn(
@@ -119,16 +119,40 @@ fun HomeScreen(
       modifier = Modifier.fillMaxSize(),
       // 底部留出记账 FAB 的位置，最后一笔明细的金额不会停在它底下；FAB 上面还有悬浮底栏，
       // 所以还要加上 LocalBottomBarInset。
-      contentPadding = PaddingValues(bottom = LocalBottomBarInset.current + SextantFabClearance),
+      contentPadding = PaddingValues(bottom = LocalBottomBarInset.current + if (firstEntry) 24.dp else SextantFabClearance),
     ) {
-      item {
-        Column(Modifier.padding(ScreenPadding).padding(top = 8.dp, bottom = 16.dp)) {
-          LedgerOverview(state, filter)
+      if (firstEntry) {
+        item {
+          Column(
+            Modifier.fillMaxWidth().fillParentMaxHeight().padding(ScreenPadding),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+          ) {
+            Column(
+              Modifier.fillMaxWidth().weight(1f).padding(bottom = 20.dp),
+              horizontalAlignment = Alignment.CenterHorizontally,
+              verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
+            ) {
+              SextantHeading("记下第一笔收支")
+              Text("记录一笔支出或收入，之后就能按日期和分类回看。",
+                style = MaterialTheme.typography.bodyMedium, color = SextantColors.TextMuted,
+                textAlign = TextAlign.Center)
+            }
+            SextantButton(onClick = onCreateEntry, modifier = Modifier.widthIn(max = 320.dp).fillMaxWidth()) {
+              Text("记一笔")
+            }
+          }
         }
-      }
-      item {
-        Column(Modifier.fillMaxWidth().padding(ScreenPadding)) {
-          RecentLedgerHeader(state.transactions.size, filter)
+      } else {
+        item {
+          Column(Modifier.padding(ScreenPadding).padding(top = 8.dp, bottom = 16.dp)) {
+            LedgerOverview(state, filter)
+          }
+        }
+        item {
+          Column(Modifier.fillMaxWidth().padding(ScreenPadding)) {
+            RecentLedgerHeader(state.transactions.size, filter)
+          }
         }
       }
       if (filter.hasConditions) {
@@ -148,10 +172,15 @@ fun HomeScreen(
           }
         }
       }
-      if (state.groups.isEmpty()) {
+      if (state.groups.isEmpty() && !firstEntry) {
         item {
           Column(Modifier.padding(ScreenPadding)) {
-            EmptyLedgerCard(filter, onCreateEntry) { onFilterChanged(LedgerFilter.allTime()) }
+            EmptyCard(
+              title = "没有符合条件的记录",
+              description = "试试更宽的时间范围，或清除筛选条件。",
+              actionLabel = "清除筛选",
+              onAction = { onFilterChanged(LedgerFilter.allTime()) },
+            )
           }
         }
       }
@@ -183,25 +212,6 @@ fun HomeScreen(
         showFilters = false
       },
       onDismiss = { showFilters = false },
-    )
-  }
-}
-
-@Composable
-private fun EmptyLedgerCard(filter: LedgerFilter, onCreateEntry: () -> Unit, onClearFilter: () -> Unit) {
-  if (filter.hasConditions) {
-    EmptyCard(
-      title = "这个条件下还没有记录",
-      description = "换个时间范围，或清除筛选条件后再看看。",
-      actionLabel = "清除筛选",
-      onAction = onClearFilter,
-    )
-  } else {
-    EmptyCard(
-      title = "还没有记录",
-      description = "记一笔后，这里会按日期排好最近的明细。",
-      actionLabel = "记一笔",
-      onAction = onCreateEntry,
     )
   }
 }

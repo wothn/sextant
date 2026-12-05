@@ -46,19 +46,9 @@ class AnalysisFormattersTest {
     assertEquals(LocalDate.of(2024, 3, 4), leapFebruary.last().end)
   }
 
-  @Test fun currentPeriodStillExplainsComparisonOnItsLastDay() {
-    val today = LocalDate.of(2026, 10, 4)
-    assertEquals("本周尚未结束，对比的是上周完整周期。",
-      analysisComparisonNote(AnalysisWindow(AnalysisPeriod.Week, today), today))
-    assertNull(analysisComparisonNote(AnalysisWindow(AnalysisPeriod.Week, today.minusWeeks(1)), today))
-  }
-
   @Test fun previousPeriodTextTracksSelectedGranularity() {
     assertEquals("较上年减少 50%", spendingChangeLabel(1000, 2000, "上年"))
     assertEquals("上周未记录支出", spendingChangeLabel(1000, 0, "上周"))
     assertEquals("上年未记录收入", spendingChangeLabel(1000, 0, "上年", "收入"))
-    assertEquals("仅统计已录入记录，未来日期不代表已发生收入。",
-      analysisComparisonNote(AnalysisWindow(AnalysisPeriod.Month, LocalDate.of(2026, 11, 1)),
-        LocalDate.of(2026, 10, 4), com.sextant.app.data.AnalysisMetric.Income))
   }
 }

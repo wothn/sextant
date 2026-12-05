@@ -2,6 +2,7 @@ package com.sextant.app.data
 
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
 
 enum class AnalysisPeriod { Week, Month, Year }
@@ -38,6 +39,25 @@ data class AnalysisWindow(val period: AnalysisPeriod, val anchor: LocalDate) {
   }
 }
 
+internal data class AnalysisComparison(val current: LedgerFilter, val previous: LedgerFilter, val days: Int? = null)
+
+/** Unfinished periods compare the same number of calendar days on each side, including today. */
+internal fun AnalysisWindow.comparison(today: LocalDate): AnalysisComparison? {
+  if (today < start) return null
+  if (today >= end) return AnalysisComparison(filter, previous.filter)
+
+  val previousWindow = previous
+  val days = minOf(
+    ChronoUnit.DAYS.between(start, today.plusDays(1)),
+    ChronoUnit.DAYS.between(previousWindow.start, previousWindow.end),
+  )
+  return AnalysisComparison(
+    current = filter.copy(rangeEnd = start.plusDays(days).toStartOfDayMillis()),
+    previous = previousWindow.filter.copy(rangeEnd = previousWindow.start.plusDays(days).toStartOfDayMillis()),
+    days = days.toInt(),
+  )
+}
+
 data class ExpenseTrendPoint(val date: LocalDate, val amountCents: Long)
 
 data class AnalysisReport(
@@ -48,6 +68,8 @@ data class AnalysisReport(
   val incomeBreakdown: List<CategoryBreakdown> = emptyList(),
   /** 这份报告是按哪个周期算出来的；界面在切周期的过渡帧里靠它解释 trend，而不是当前选择。 */
   val period: AnalysisPeriod = AnalysisPeriod.Month,
+  val comparisonSummary: Summary? = summary,
+  val comparisonDays: Int? = null,
 )
 
 internal fun expenseTrend(items: List<TransactionListItem>, window: AnalysisWindow,

@@ -72,10 +72,10 @@ import com.sextant.app.ui.components.SextantTabRow
 import com.sextant.app.ui.components.AnalysisDateSelector
 import com.sextant.app.ui.util.analysisDateSelectorLabel
 import com.sextant.app.data.AnalysisPeriod
+import com.sextant.app.data.AnalysisReport
 import com.sextant.app.data.AnalysisWindow
 import com.sextant.app.ui.util.analysisWindowLabel
 import com.sextant.app.ui.util.analysisPeriodLabel
-import com.sextant.app.ui.util.analysisComparisonNote
 import com.sextant.app.ui.components.categoryIcon
 import com.sextant.app.ui.theme.SextantColors
 import com.sextant.app.ui.theme.sextantEmphasized
@@ -143,12 +143,15 @@ private fun AnalyticsOverview(
   val label = analysisMetricLabel(metric)
   val total = metric.amount(report.summary)
   val reportPeriod = report.period
+  val hasActivity = report.summary.expenseCents != 0L || report.summary.incomeCents != 0L
+  val previousLabel = report.comparisonSummary?.let {
+    "上" + analysisPeriodLabel(reportPeriod) + if (report.comparisonDays == null) "" else "同期"
+  }
   val breakdown = if (metric == AnalysisMetric.Expense) state.categoryBreakdown else report.incomeBreakdown
   val trend = if (metric == AnalysisMetric.Expense) report.trend else report.incomeTrend
   var selectedCategory by rememberSaveable(window, metric) { mutableStateOf<String?>(null) }
   Column(Modifier.fillMaxSize()) {
-    SextantFlexibleHeader(title = "分析", scrollState = listState,
-      subtitle = "按日期查看收支趋势与分类", modifier = Modifier.padding(horizontal = 20.dp))
+    SextantFlexibleHeader(title = "分析", scrollState = listState, modifier = Modifier.padding(horizontal = 20.dp))
     LazyColumn(state = listState, modifier = Modifier.fillMaxSize(),
       contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 28.dp + LocalBottomBarInset.current),
       verticalArrangement = Arrangement.spacedBy(24.dp)) {
@@ -165,30 +168,32 @@ private fun AnalyticsOverview(
           }
         }
       }
-      item(key = "summary") { AnalysisSummary(state, window, metric, reportPeriod) }
-      item(key = "trend") {
-        AnalyticsSection(label + "趋势", if (reportPeriod == AnalysisPeriod.Year) "按月汇总 · 单位：元" else "按日汇总 · 单位：元") {
-          if (total == 0L) {
-            EmptyCard("暂无" + label + "趋势", "这个时间范围还没有计入统计的" + label + "，可以切换时间查看。")
-          } else {
+      if (hasActivity) item(key = "summary") { AnalysisSummary(report, metric, previousLabel) }
+      if (total == 0L) {
+        item(key = "empty") {
+          EmptyCard(
+            title = "所选时间暂无计入统计的$label",
+            description = "可以切换时间或收支类型，记账后这里会显示趋势和分类占比。",
+          )
+        }
+      } else {
+        item(key = "trend") {
+          AnalyticsSection(label + "趋势", if (reportPeriod == AnalysisPeriod.Year) "按月汇总 · 单位：元" else "按日汇总 · 单位：元") {
             SextantSurface(Modifier.fillMaxWidth(), color = SextantColors.SurfaceContainerLow) {
               Box(Modifier.padding(16.dp)) { SpendingTrendChart(trend, reportPeriod, metric) }
             }
           }
         }
-      }
-      item(key = "structure") {
-        AnalyticsSection(label + "结构", "一级分类占比") {
-          if (breakdown.isEmpty()) {
-            EmptyCard("暂无分类占比", "计入统计的" + label + "会在这里按分类汇总。")
-          } else {
-            ExpensePieChart(breakdown, total, selectedCategory, metric = metric,
-              onSelect = { selectedCategory = it })
+        if (breakdown.isNotEmpty()) {
+          item(key = "structure") {
+            AnalyticsSection(label + "结构", "一级分类占比") {
+              ExpensePieChart(breakdown, total, selectedCategory, metric = metric, onSelect = { selectedCategory = it })
+            }
+          }
+          items(breakdown, key = { "category:" + it.memberCategoryIds.sorted() }) { category ->
+            CategorySpendingRow(category, total, previousLabel, metric, onCategoryClick)
           }
         }
-      }
-      items(breakdown, key = { "category:" + it.memberCategoryIds.sorted() }) { category ->
-        CategorySpendingRow(category, total, reportPeriod, metric, onCategoryClick)
       }
     }
   }
@@ -415,14 +420,11 @@ private fun detailMetadata(item: TransactionListItem): String = listOf(
 
 @Composable
 private fun AnalysisSummary(
-  state: AppState,
-  window: AnalysisWindow,
+  report: AnalysisReport,
   metric: AnalysisMetric,
-  period: AnalysisPeriod,
+  previousLabel: String?,
 ) {
-  val report = state.analysisReport ?: return
   val label = analysisMetricLabel(metric)
-  val previousLabel = "上" + analysisPeriodLabel(period)
   SextantSurface(Modifier.fillMaxWidth(), color = SextantColors.SurfaceContainerLow) {
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
       SextantMetric(label = "总" + label, value = formatCurrency(metric.amount(report.summary)), primary = true,
@@ -433,10 +435,15 @@ private fun AnalysisSummary(
         else SextantMetric(label = "支出", value = formatCurrency(report.summary.expenseCents))
         SextantMetric(label = "结余", value = formatCurrency(report.summary.netCents))
       }
-      Text(spendingChangeLabel(metric.amount(report.summary), metric.amount(report.previousSummary), previousLabel, label),
-        color = SextantColors.TextMuted, style = MaterialTheme.typography.bodyMedium)
-      analysisComparisonNote(AnalysisWindow(period, window.anchor), metric = metric)?.let {
-        Text(it, color = SextantColors.TextSubtle, style = MaterialTheme.typography.bodySmall)
+      val comparison = report.comparisonSummary
+      if (comparison != null && previousLabel != null) {
+        Text(spendingChangeLabel(metric.amount(comparison), metric.amount(report.previousSummary), previousLabel, label),
+          color = SextantColors.TextMuted, style = MaterialTheme.typography.bodyMedium)
+        report.comparisonDays?.let { days ->
+          val periodLabel = analysisPeriodLabel(report.period)
+          Text("对比本" + periodLabel + "与上" + periodLabel + "的前 $days 天",
+            color = SextantColors.TextMuted, style = MaterialTheme.typography.bodySmall)
+        }
       }
     }
   }
@@ -446,7 +453,7 @@ private fun AnalysisSummary(
 private fun CategorySpendingRow(
   item: CategoryBreakdown,
   total: Long,
-  period: AnalysisPeriod,
+  previousLabel: String?,
   metric: AnalysisMetric,
   onCategoryClick: (CategoryBreakdown) -> Unit,
 ) {
@@ -465,12 +472,14 @@ private fun CategorySpendingRow(
       horizontalArrangement = Arrangement.spacedBy(12.dp),
       verticalAlignment = Alignment.Top,
     ) {
-      Text(
-        spendingChangeLabel(item.amountCents, item.previousAmountCents, "上" + analysisPeriodLabel(period), analysisMetricLabel(metric)),
-        modifier = Modifier.weight(1f),
-        color = SextantColors.TextSubtle,
-        style = MaterialTheme.typography.bodySmall,
-      )
+      if (previousLabel != null) {
+        Text(
+          spendingChangeLabel(item.comparisonAmountCents, item.previousAmountCents, previousLabel, analysisMetricLabel(metric)),
+          modifier = Modifier.weight(1f),
+          color = SextantColors.TextMuted,
+          style = MaterialTheme.typography.bodySmall,
+        )
+      }
       Text(
         "占比 ${spendingShareLabel(item.amountCents, total)}",
         color = SextantColors.TextSubtle,

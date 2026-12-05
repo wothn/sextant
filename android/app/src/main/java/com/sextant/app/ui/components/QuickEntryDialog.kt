@@ -8,6 +8,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -23,6 +25,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -42,6 +46,7 @@ import com.sextant.app.ui.util.displayName
 import com.sextant.app.ui.util.formatAmountPlain
 import com.sextant.app.ui.util.label
 import com.sextant.app.ui.util.parseAmountCents
+import kotlinx.coroutines.flow.first
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
@@ -84,7 +89,7 @@ fun QuickEntryDialog(
   var amountError by rememberSaveable { mutableStateOf(false) }
   var amountFocused by remember { mutableStateOf(false) }
   var panel by rememberSaveable { mutableStateOf(EntryPanel.Form) }
-  val focus = LocalFocusManager.current
+  var focusNewAmount by rememberSaveable { mutableStateOf(editing == null && amountText.isEmpty()) }
   val initialFields = remember(editing?.transaction?.id) {
     listOf(
       type.name, amountText, categoryId, paymentMethodId, description, transactionDate, rememberMerchant,
@@ -96,14 +101,6 @@ fun QuickEntryDialog(
   val requestDismiss = {
     if (!saving) {
       if (dirty) showDiscard = true else onDismiss()
-    }
-  }
-  val submit = {
-    val cents = parseAmountCents(amountText)
-    amountError = cents == null
-    if (cents != null) {
-      focus.clearFocus()
-      onSubmit(type, cents, categoryId, paymentMethodId, description.trim(), transactionDate, rememberMerchant && canRememberMerchant)
     }
   }
   // 分类面板浏览到的父分类。打开面板时回到一级，重新进来不会停在上次钻进去的那一层。
@@ -140,6 +137,15 @@ fun QuickEntryDialog(
     // Keep boundary flings inside selection lists instead of moving the sheet.
     sheetGesturesEnabled = panel == EntryPanel.Form && !saving,
   ) {
+    val focus = LocalFocusManager.current
+    val submit = {
+      val cents = parseAmountCents(amountText)
+      amountError = cents == null
+      if (cents != null) {
+        focus.clearFocus()
+        onSubmit(type, cents, categoryId, paymentMethodId, description.trim(), transactionDate, rememberMerchant && canRememberMerchant)
+      }
+    }
     BackHandler(enabled = saving) { /* Keep the editor open until the save completes. */ }
     SextantPageContent(
       targetState = panel,
@@ -188,6 +194,20 @@ fun QuickEntryDialog(
         ) {
           when (visiblePanel) {
             EntryPanel.Form -> {
+              val amountFocus = remember { FocusRequester() }
+              val windowInfo = LocalWindowInfo.current
+              val keyboard = LocalSoftwareKeyboardController.current
+              LaunchedEffect(focusNewAmount, panel) {
+                if (focusNewAmount && panel == EntryPanel.Form) {
+                  snapshotFlow { sheetState.currentValue == SheetValue.Expanded && windowInfo.isWindowFocused }
+                    .first { it }
+                  withFrameNanos { }
+                  if (amountFocus.requestFocus()) {
+                    keyboard?.show()
+                    focusNewAmount = false
+                  }
+                }
+              }
               SextantSegmentedButtonGroup(
                 options = TransactionType.entries.filter { it != TransactionType.Transfer || type == TransactionType.Transfer },
                 selected = type,
@@ -210,6 +230,7 @@ fun QuickEntryDialog(
                     readOnly = saving,
                     onValueChange = { amountText = sanitizeAmountInput(it); amountError = false },
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                      .focusRequester(amountFocus)
                       .onFocusChanged { amountFocused = it.isFocused }
                       .semantics { contentDescription = "金额" },
                     textStyle = MaterialTheme.typography.headlineLarge.copy(
@@ -248,7 +269,7 @@ fun QuickEntryDialog(
                   browsingParentId = null
                   panel = EntryPanel.Category
                 }
-                SextantDetailTile("来源", selectedMethod?.name ?: "选择来源", R.drawable.symbol_account_balance_wallet,
+                SextantDetailTile("支付来源", selectedMethod?.name ?: "选择支付来源", R.drawable.symbol_account_balance_wallet,
                   Modifier.weight(1f), enabled = !saving) {
                   focus.clearFocus()
                   panel = EntryPanel.Source

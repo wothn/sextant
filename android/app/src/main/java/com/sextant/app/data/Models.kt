@@ -139,6 +139,7 @@ data class CategoryBreakdown(
   val amountCents: Long,
   val previousAmountCents: Long = 0,
   val memberCategoryIds: Set<String> = emptySet(),
+  val comparisonAmountCents: Long = amountCents,
 ) {
   /** 这笔流水是否算进这一行；没有分类的支出用 [UNCATEGORIZED_CATEGORY_ID] 表示。 */
   fun includes(categoryId: String?): Boolean =

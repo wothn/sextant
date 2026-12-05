@@ -106,6 +106,7 @@ fun LedgerFilterSheet(
   var maxAmountText by remember { mutableStateOf(filter.maxAmountCents.toAmountText()) }
   var picking by remember { mutableStateOf<DateField?>(null) }
   var choosingCategory by remember { mutableStateOf(false) }
+  var showMore by rememberSaveable { mutableStateOf(false) }
   var showDiscard by remember { mutableStateOf(false) }
   val dirty = draft != filter
   val requestDismiss = {
@@ -115,7 +116,6 @@ fun LedgerFilterSheet(
   val maxAmount = draft.maxAmountCents
   val amountRangeInvalid = minAmount != null && maxAmount != null && minAmount > maxAmount
 
-  val focus = LocalFocusManager.current
   val scrollState = rememberScrollState()
   val categoryPageHeight = (LocalConfiguration.current.screenHeightDp * 0.72f).dp
 
@@ -140,6 +140,7 @@ fun LedgerFilterSheet(
     onDismissRequest = requestDismiss,
     sheetState = sheetState,
   ) {
+    val focus = LocalFocusManager.current
     SextantPageContent(
       targetState = choosingCategory,
       depth = { if (it) 1 else 0 },
@@ -207,6 +208,17 @@ fun LedgerFilterSheet(
               .padding(start = 20.dp, end = 20.dp, top = 10.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
           ) {
+            SextantTextField(
+              value = queryText,
+              onValueChange = {
+                queryText = it
+                draft = draft.copy(query = it)
+              },
+              label = { Text("搜索备注") },
+              singleLine = true,
+              modifier = Modifier.fillMaxWidth(),
+            )
+
             FilterSection("时间范围") {
               FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 RangePreset.entries.forEach { preset ->
@@ -220,20 +232,66 @@ fun LedgerFilterSheet(
                   )
                 }
               }
-              Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                DateFieldTile(
-                  label = "开始日期",
-                  value = if (draft.isAllTime) "不限" else formatDay(draft.rangeStart),
-                  modifier = Modifier.weight(1f),
-                  onClick = { picking = DateField.Start },
-                )
-                DateFieldTile(
-                  label = "结束日期",
-                  value = if (draft.isAllTime) "不限" else formatDay((draft.rangeEnd - 1).coerceAtLeast(draft.rangeStart)),
-                  modifier = Modifier.weight(1f),
-                  onClick = { picking = DateField.End },
+            }
+
+            SextantTextButton(onClick = {
+              if (showMore) focus.clearFocus()
+              showMore = !showMore
+            }) { Text(if (showMore) "收起更多条件" else "更多条件 · 自定义日期、金额") }
+            if (showMore) {
+              FilterSection("自定义日期") {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                  DateFieldTile(
+                    label = "开始日期",
+                    value = if (draft.isAllTime) "不限" else formatDay(draft.rangeStart),
+                    modifier = Modifier.weight(1f),
+                    onClick = { picking = DateField.Start },
+                  )
+                  DateFieldTile(
+                    label = "结束日期",
+                    value = if (draft.isAllTime) "不限" else formatDay((draft.rangeEnd - 1).coerceAtLeast(draft.rangeStart)),
+                    modifier = Modifier.weight(1f),
+                    onClick = { picking = DateField.End },
+                  )
+                }
+              }
+              FilterSection("金额范围（元）") {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                  AmountField(
+                    label = "最低",
+                    value = minAmountText,
+                    modifier = Modifier.weight(1f),
+                  ) { text ->
+                    minAmountText = text.toAmountInput()
+                    draft = draft.copy(minAmountCents = parseAmountCents(minAmountText))
+                  }
+                  Text("—", color = SextantColors.TextSubtle)
+                  AmountField(
+                    label = "最高",
+                    value = maxAmountText,
+                    modifier = Modifier.weight(1f),
+                  ) { text ->
+                    maxAmountText = text.toAmountInput()
+                    draft = draft.copy(maxAmountCents = parseAmountCents(maxAmountText))
+                  }
+                }
+                val min = minAmount
+                val max = maxAmount
+                Text(
+                  text = when {
+                    min != null && max != null && min > max -> "最低金额比最高金额还大，将查不到记录"
+                    min != null && max != null -> "只看 ${formatAmountPlain(min)} - ${formatAmountPlain(max)} 元"
+                    min != null -> "只看 ${formatAmountPlain(min)} 元以上"
+                    max != null -> "只看 ${formatAmountPlain(max)} 元以下"
+                    else -> "留空表示不限金额"
+                  },
+                  color = if (amountRangeInvalid) SextantColors.Danger else SextantColors.TextSubtle,
+                  style = MaterialTheme.typography.bodySmall,
                 )
               }
+            } else if (amountRangeInvalid) {
+              Text("最低金额不能高于最高金额", color = SextantColors.Danger,
+                style = MaterialTheme.typography.bodySmall)
             }
 
             Row(
@@ -291,53 +349,6 @@ fun LedgerFilterSheet(
               }
             }
 
-            FilterSection("备注关键词") {
-              SextantTextField(
-                value = queryText,
-                onValueChange = {
-                  queryText = it
-                  draft = draft.copy(query = it)
-                },
-                label = { Text("搜索备注") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-              )
-            }
-
-            FilterSection("金额范围（元）") {
-              Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                AmountField(
-                  label = "最低",
-                  value = minAmountText,
-                  modifier = Modifier.weight(1f),
-                ) { text ->
-                  minAmountText = text.toAmountInput()
-                  draft = draft.copy(minAmountCents = parseAmountCents(minAmountText))
-                }
-                Text("—", color = SextantColors.TextSubtle)
-                AmountField(
-                  label = "最高",
-                  value = maxAmountText,
-                  modifier = Modifier.weight(1f),
-                ) { text ->
-                  maxAmountText = text.toAmountInput()
-                  draft = draft.copy(maxAmountCents = parseAmountCents(maxAmountText))
-                }
-              }
-              val min = minAmount
-              val max = maxAmount
-              Text(
-                text = when {
-                  min != null && max != null && min > max -> "最低金额比最高金额还大，将查不到记录"
-                  min != null && max != null -> "只看 ${formatAmountPlain(min)} - ${formatAmountPlain(max)} 元"
-                  min != null -> "只看 ${formatAmountPlain(min)} 元以上"
-                  max != null -> "只看 ${formatAmountPlain(max)} 元以下"
-                  else -> "留空表示不限金额"
-                },
-                color = if (amountRangeInvalid) SextantColors.Danger else SextantColors.TextSubtle,
-                style = MaterialTheme.typography.bodySmall,
-              )
-            }
 
             Spacer(Modifier.height(2.dp))
           }

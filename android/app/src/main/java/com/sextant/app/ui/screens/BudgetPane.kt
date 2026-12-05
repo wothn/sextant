@@ -124,10 +124,12 @@ fun BudgetPane(
           SextantHeading("分类预算")
           Text("${state.budgets.size} 个分类已设置", color = SextantColors.TextSubtle, style = MaterialTheme.typography.bodySmall)
         }
-        SextantTonalButton(onClick = { openCategoryEditor(null) }) {
-          SymbolIcon(R.drawable.symbol_add, null, modifier = Modifier.size(18.dp))
-          Spacer(Modifier.width(8.dp))
-          Text("添加")
+        if (state.budgets.isNotEmpty()) {
+          SextantTonalButton(onClick = { openCategoryEditor(null) }) {
+            SymbolIcon(R.drawable.symbol_add, null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("添加")
+          }
         }
       }
     }
@@ -268,9 +270,20 @@ fun BudgetPane(
 @Composable
 private fun BudgetOverview(state: AppState, onEdit: () -> Unit) {
   val total = state.monthlyBudgetCents
+  if (total == null) {
+    SextantSurface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
+      Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        SextantHeading("本月预算")
+        Text("设置一个总额度，随时查看本月还能花多少。",
+          color = SextantColors.TextMuted, style = MaterialTheme.typography.bodyMedium)
+        SextantButton(onClick = onEdit) { Text("设置本月预算") }
+      }
+    }
+    return
+  }
   val spent = state.monthSummary.expenseCents
-  val remaining = max(0, (total ?: 0) - spent)
-  val percent = if (total == null || total <= 0) 0f else (spent.toFloat() / total).coerceIn(0f, 1f)
+  val remaining = max(0, total - spent)
+  val percent = if (total <= 0) 0f else (spent.toFloat() / total).coerceIn(0f, 1f)
   val calendar = Calendar.getInstance()
   val daysRemaining = max(1, calendar.getActualMaximum(Calendar.DAY_OF_MONTH) - calendar.get(Calendar.DAY_OF_MONTH) + 1)
 
@@ -281,31 +294,25 @@ private fun BudgetOverview(state: AppState, onEdit: () -> Unit) {
         SextantTextButton(onClick = onEdit) {
           SymbolIcon(R.drawable.symbol_edit, null, modifier = Modifier.size(18.dp))
           Spacer(Modifier.width(8.dp))
-          Text(if (total == null) "设置预算" else "调整预算")
+          Text("调整预算")
         }
       }
       SextantMetric(
-        label = if (total == null) "尚未设置总预算" else if (spent > total) "本月已超支" else "本月剩余",
-        value = if (total == null) "—" else formatCurrency(if (spent > total) spent - total else remaining),
+        label = if (spent > total) "本月已超支" else "本月剩余",
+        value = formatCurrency(if (spent > total) spent - total else remaining),
         primary = true,
         valueStyle = MaterialTheme.typography.headlineLarge.sextantEmphasized(),
-        valueColor = when {
-          total == null -> SextantColors.TextSubtle
-          spent > total -> SextantColors.Danger
-          else -> SextantColors.Text
-        },
+        valueColor = if (spent > total) SextantColors.Danger else SextantColors.Text,
       )
-      if (total != null) {
-        BudgetScale(percent, when {
-          spent > total -> SextantColors.Danger
-          percent >= 0.8f -> SextantColors.Warning
-          else -> SextantColors.Accent
-        }, notchColor = SextantColors.SurfaceContainerLow)
-      }
+      BudgetScale(percent, when {
+        spent > total -> SextantColors.Danger
+        percent >= 0.8f -> SextantColors.Warning
+        else -> SextantColors.Accent
+      }, notchColor = SextantColors.SurfaceContainerLow)
       FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SextantMetric("已支出", formatCurrency(spent))
-        SextantMetric("总预算", total?.let(::formatCurrency) ?: "未设置")
-        SextantMetric("日均可用", if (total == null) "—" else formatCurrency(remaining / daysRemaining))
+        SextantMetric("总预算", formatCurrency(total))
+        SextantMetric("日均可用", formatCurrency(remaining / daysRemaining))
       }
       Text("本月还剩 $daysRemaining 天（含今天）", color = SextantColors.TextMuted, style = MaterialTheme.typography.bodyMedium)
     }

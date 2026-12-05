@@ -21,9 +21,9 @@ import com.sextant.app.ui.components.SextantPageContent
 import com.sextant.app.ui.components.SextantSegmentedButtonGroup
 
 /** 「计划」页里的两个一级视图。 */
-enum class PlanSection(val title: String, val subtitle: String) {
-  Budget("预算", "控制总支出，再为重要分类分配额度。"),
-  Recurring("周期支出", "记录房租、宽带、会员这类按固定节奏发生的支出。"),
+enum class PlanSection(val title: String) {
+  Budget("预算"),
+  Recurring("周期支出"),
 }
 
 /**
@@ -49,7 +49,6 @@ fun PlansScreen(state: AppState, repository: SextantRepository,
     SextantFlexibleHeader(
       title = "计划",
       scrollState = activeListState,
-      subtitle = section.subtitle,
       modifier = Modifier.padding(horizontal = 20.dp),
     )
     SextantSegmentedButtonGroup(

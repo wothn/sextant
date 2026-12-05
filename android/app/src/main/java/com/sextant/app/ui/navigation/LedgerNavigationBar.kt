@@ -14,7 +14,7 @@ import com.sextant.app.ui.components.SextantNavigationItem
 import com.sextant.app.ui.components.SymbolIcon
 import com.sextant.app.ui.theme.SextantMotion
 
-/** 图标底栏：共享组件负责整项胶囊和按下、聚焦、选中反馈。 */
+/** 账本的四个主入口。 */
 @Composable
 fun LedgerNavigationBar(
   selectedTab: Tab,
@@ -27,6 +27,7 @@ fun LedgerNavigationBar(
     Tab.entries.forEach { tab ->
       SextantNavigationItem(
         selected = tab == selectedTab,
+        label = tab.title,
         onClick = { onTabSelected(tab) },
         icon = {
           // 描边 → 填充 不硬切：淡出叠一次轻微缩放，和指示器滑动同一套弹簧。
@@ -41,7 +42,7 @@ fun LedgerNavigationBar(
           ) { selected ->
             SymbolIcon(
               if (selected) tab.selectedIcon else tab.icon,
-              contentDescription = tab.title,
+              contentDescription = null,
               modifier = Modifier.size(24.dp),
             )
           }

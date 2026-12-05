@@ -88,26 +88,41 @@ class SextantRepository(context: Context) {
       )
     }
     if (projection == StateProjection.Analytics) {
-      val window = AnalysisWindow(analysisPeriod, if (filter.isAllTime) java.time.LocalDate.now() else filter.rangeStart.toLocalDate())
+      val today = java.time.LocalDate.now()
+      val window = AnalysisWindow(analysisPeriod, if (filter.isAllTime) today else filter.rangeStart.toLocalDate())
       val rows = listTransactions(categories, allPaymentMethods, window.filter)
-      val previousRows = listTransactions(categories, allPaymentMethods, window.previous.filter)
-      val previous = LedgerCalculations.breakdown(monthSpending(previousRows), categories).associateBy { it.categoryName }
-      val previousIncome = LedgerCalculations.breakdown(previousRows.filter(AnalysisMetric.Income::includes), categories)
-        .associateBy { it.categoryName }
+      val comparison = window.comparison(today)
+      val comparisonRows = if (comparison?.days == null) rows else rows.filter {
+        it.transaction.transactionDate < comparison.current.rangeEnd
+      }
+      val previousRows = comparison?.let { listTransactions(categories, allPaymentMethods, it.previous) }.orEmpty()
       val summary = LedgerCalculations.summarize(rows)
+      fun breakdown(metric: AnalysisMetric): List<CategoryBreakdown> {
+        val previous = LedgerCalculations.breakdown(previousRows.filter(metric::includes), categories)
+          .associateBy { it.categoryName }
+        val comparable = if (comparison?.days != null) {
+          LedgerCalculations.breakdown(comparisonRows.filter(metric::includes), categories).associateBy { it.categoryName }
+        } else null
+        return LedgerCalculations.breakdown(rows.filter(metric::includes), categories).map { category ->
+          category.copy(
+            previousAmountCents = previous[category.categoryName]?.amountCents ?: 0L,
+            comparisonAmountCents = comparable?.let { it[category.categoryName]?.amountCents ?: 0L } ?: category.amountCents,
+          )
+        }
+      }
       return AppState(
         categories = categories, paymentMethods = paymentMethods, allPaymentMethods = allPaymentMethods,
         monthSummary = summary,
         analysisTransactions = rows,
-        categoryBreakdown = LedgerCalculations.breakdown(monthSpending(rows), categories).map {
-          it.copy(previousAmountCents = previous[it.categoryName]?.amountCents ?: 0L)
-        },
+        categoryBreakdown = breakdown(AnalysisMetric.Expense),
         analysisReport = AnalysisReport(summary, LedgerCalculations.summarize(previousRows), expenseTrend(rows, window),
           incomeTrend = expenseTrend(rows, window, AnalysisMetric.Income),
-          incomeBreakdown = LedgerCalculations.breakdown(rows.filter(AnalysisMetric.Income::includes), categories).map {
-            it.copy(previousAmountCents = previousIncome[it.categoryName]?.amountCents ?: 0L)
-          },
+          incomeBreakdown = breakdown(AnalysisMetric.Income),
           period = analysisPeriod,
+          comparisonSummary = comparison?.let {
+            if (it.days == null) summary else LedgerCalculations.summarize(comparisonRows)
+          },
+          comparisonDays = comparison?.days,
         ),
       )
     }

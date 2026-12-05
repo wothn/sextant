@@ -41,11 +41,5 @@ fun analysisWeeksInMonth(month: YearMonth): List<AnalysisWindow> =
 fun analysisWeekLabel(window: AnalysisWindow): String =
   "第${window.start.get(WeekFields.ISO.weekOfWeekBasedYear())}周"
 
-fun analysisComparisonNote(window: AnalysisWindow, today: LocalDate = LocalDate.now(), metric: AnalysisMetric = AnalysisMetric.Expense): String? = when {
-  window.start > today -> "仅统计已录入记录，未来日期不代表已发生${analysisMetricLabel(metric)}。"
-  window.end > today -> "本${analysisPeriodLabel(window.period)}尚未结束，对比的是上${analysisPeriodLabel(window.period)}完整周期。"
-  else -> null
-}
-
 fun expensePointLabel(date: LocalDate, period: AnalysisPeriod): String =
   if (period == AnalysisPeriod.Year) "${date.year}年${date.monthValue}月" else "${date.monthValue}月${date.dayOfMonth}日"

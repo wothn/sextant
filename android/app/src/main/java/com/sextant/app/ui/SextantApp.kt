@@ -395,7 +395,8 @@ fun SextantApp(
             // 记账入口只服务概览：这里才是「翻明细、看到想补记的一笔」的地方。
             // 分析、计划、设置都在做别的事，右下角常驻一颗铜橙按钮只会抢注意力；计划页的新增
             // 入口用区块标题右侧的按钮，和分类预算保持同一个模式。
-            visible = tab == Tab.Home && !calendarOpen && quickEntryFab.visible && currentData != null,
+            visible = tab == Tab.Home && !calendarOpen && quickEntryFab.visible &&
+              currentData?.let { it.groups.isNotEmpty() || filter.hasConditions } == true,
             onClick = { saveAction.dismissError(); showQuickEntry = true },
             icon = R.drawable.symbol_add,
             contentDescription = "记一笔",

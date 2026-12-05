@@ -10,7 +10,6 @@ import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -36,14 +35,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.lerp
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -151,7 +152,7 @@ fun SextantCollapsibleFab(
  */
 val LocalBottomBarInset = compositionLocalOf { 0.dp }
 
-/** 悬浮胶囊底栏：60dp 高，图标和 56×32 的指示器垂直居中。 */
+/** 悬浮底栏。选中指示器在图标后移动，标签始终可见。 */
 @Composable
 fun SextantNavigationBar(
   selectedIndex: Int,
@@ -174,7 +175,7 @@ fun SextantNavigationBar(
     ) {
       val slotWidth = maxWidth / itemCount.coerceAtLeast(1)
       val lastIndex = (itemCount - 1).coerceAtLeast(0)
-      val indicatorWidth = 56.dp
+      val indicatorWidth = minOf(56.dp, slotWidth)
       val indicatorHeight = 32.dp
       val indicatorOffset by animateDpAsState(
         targetValue = slotWidth * selectedIndex.coerceIn(0, lastIndex) +
@@ -189,7 +190,7 @@ fun SextantNavigationBar(
             .offset {
               IntOffset(
                 with(density) { indicatorOffset.toPx().roundToInt() },
-                with(density) { 8.dp.toPx().roundToInt() },
+                0,
               )
             }
             .size(indicatorWidth, indicatorHeight)
@@ -209,17 +210,13 @@ fun SextantNavigationBar(
 @Composable
 fun RowScope.SextantNavigationItem(
   selected: Boolean,
+  label: String,
   onClick: () -> Unit,
   icon: @Composable () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val interactionSource = remember { MutableInteractionSource() }
   val focused by interactionSource.collectIsFocusedAsState()
-  val contentScale by animateFloatAsState(
-    targetValue = if (selected) 1f else 1f,
-    animationSpec = SextantMotion.fastSpatial(),
-    label = "navContentScale",
-  )
   val iconColor by animateColorAsState(
     targetValue = if (selected) {
       MaterialTheme.colorScheme.onSecondaryContainer
@@ -229,7 +226,7 @@ fun RowScope.SextantNavigationItem(
     animationSpec = SextantMotion.defaultEffects(),
     label = "navIconColor",
   )
-  Box(
+  Column(
     modifier = modifier
       .weight(1f)
       .heightIn(min = 48.dp)
@@ -241,19 +238,20 @@ fun RowScope.SextantNavigationItem(
         indication = null,
         role = Role.Tab,
         onClick = onClick,
-      ),
-    contentAlignment = Alignment.Center,
+      )
+      .semantics { contentDescription = label },
+    horizontalAlignment = Alignment.CenterHorizontally,
   ) {
-    Box(
-      modifier = Modifier
-        .fillMaxWidth()
-        .graphicsLayer { scaleX = contentScale; scaleY = contentScale },
-      contentAlignment = Alignment.Center,
-    ) {
-      Box(Modifier.size(width = 56.dp, height = 32.dp), contentAlignment = Alignment.Center) {
-        CompositionLocalProvider(LocalContentColor provides iconColor) { icon() }
-      }
+    Box(Modifier.fillMaxWidth().height(32.dp), contentAlignment = Alignment.Center) {
+      CompositionLocalProvider(LocalContentColor provides iconColor) { icon() }
     }
+    Text(
+      label,
+      modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp).clearAndSetSemantics { },
+      style = MaterialTheme.typography.labelMedium,
+      color = if (selected) SextantColors.Text else SextantColors.TextMuted,
+      textAlign = TextAlign.Center,
+    )
   }
 }
 
