@@ -32,7 +32,7 @@ internal object WidgetRenderer {
     val manager = AppWidgetManager.getInstance(context)
     val bounds = manager.getAppWidgetOptions(id)
     val width = bounds.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 300).coerceAtLeast(120)
-    val height = bounds.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 240).coerceAtLeast(120)
+    val height = bounds.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 240).coerceAtLeast(80)
     val fontScale = context.resources.configuration.fontScale.coerceAtLeast(1f)
     val money: (Long) -> String = { if (options.hideAmounts) "••••" else formatCurrency(it) }
     val date = data.updatedAt.toLocalDate()
@@ -46,10 +46,10 @@ internal object WidgetRenderer {
         setOnClickPendingIntent(R.id.widget_text, openApp)
       })
     }
-    fun row(title: String, subtitle: String, amount: String) {
-      // 金额过长时整行改为上下布局，不挤掉右边金额，也不缩小系统字号。
-      val estimatedAmountWidth = amount.length * 9 * fontScale
-      val stacked = width - 32 - estimatedAmountWidth < 90 * fontScale
+    fun stackedAmount(amount: String): Boolean =
+      width - 40 - amount.length * 9 * fontScale < 90 * fontScale
+
+    fun row(title: String, subtitle: String, amount: String, divider: Boolean) {
       val row = RemoteViews(context.packageName, R.layout.widget_row).apply {
         setTextViewText(R.id.widget_row_title, title)
         setTextViewText(R.id.widget_row_subtitle, subtitle)
@@ -57,48 +57,67 @@ internal object WidgetRenderer {
         setTextColor(R.id.widget_row_title, colors.text)
         setTextColor(R.id.widget_row_subtitle, colors.muted)
         setTextColor(R.id.widget_row_amount, colors.text)
-        if (stacked) {
+        setInt(R.id.widget_row_divider, "setColorFilter", colors.track)
+        setViewVisibility(R.id.widget_row_divider, if (divider) View.VISIBLE else View.GONE)
+        if (stackedAmount(amount)) {
           setViewVisibility(R.id.widget_row_amount, View.GONE)
-          setTextViewText(R.id.widget_row_subtitle, amount)
-          setTextColor(R.id.widget_row_subtitle, colors.text)
-          setInt(R.id.widget_row_subtitle, "setMaxLines", 3)
+          setViewVisibility(R.id.widget_row_stacked_amount, View.VISIBLE)
+          setTextViewText(R.id.widget_row_stacked_amount, amount)
+          setTextColor(R.id.widget_row_stacked_amount, colors.text)
         }
         setContentDescription(R.id.widget_row, "$title，$subtitle，$amount")
         setOnClickPendingIntent(R.id.widget_row, openApp)
       }
       views.addView(R.id.widget_body, row)
     }
+    fun rows(items: List<Triple<String, String, String>>, footerSpace: Int = 0): Int {
+      var space = height - 62 - footerSpace * fontScale
+      var count = 0
+      for ((_, _, amount) in items) {
+        val rowHeight = (if (stackedAmount(amount)) 72 else 52) * fontScale
+        if (count > 0 && space < rowHeight) break
+        space -= rowHeight
+        count++
+      }
+      items.take(count).forEachIndexed { index, (title, subtitle, amount) ->
+        row(title, subtitle, amount, divider = index < count - 1)
+      }
+      return count
+    }
     when (kind) {
       WidgetKind.Today -> {
         text(money(data.todaySummary.expenseCents), 28f, colors.text)
-        if (height >= 170 * fontScale) text(if (data.todayCount == 0) "今天还没有消费记录" else "今天 · ${data.todayCount} 笔")
-      }
-      WidgetKind.QuickEntry -> {
-        text("打开账本", 24f, colors.accent)
-        if (height >= 170 * fontScale) text("查看收支与记录")
+        if (height >= 125 * fontScale) {
+          text(when {
+            options.hideAmounts -> "已隐藏金额"
+            data.todayCount == 0 -> "今天还没有消费记录"
+            else -> "今天 · ${data.todayCount} 笔"
+          }, 12f)
+        }
       }
       WidgetKind.Budget -> {
         val limit = data.monthlyBudgetCents
         if (limit == null || limit <= 0) {
-          text("尚未设置预算", 20f, colors.text)
-          text("在应用中设置本月额度")
+          text("尚未设置", 20f, colors.text)
+          if (height >= 120 * fontScale) text("在应用中设置本月额度")
         } else {
           val spent = data.monthSummary.expenseCents
           val over = spent > limit
           views.setTextViewText(R.id.widget_title, if (over) "本月预算超出" else "本月预算剩余")
           text(money(abs(limit - spent)), 28f, if (over) colors.danger else colors.text)
-          if (!options.hideAmounts && height >= 170 * fontScale) {
+          if (!options.hideAmounts && height >= 138 * fontScale) {
             val ratio = spent.toDouble() / limit
             views.addView(R.id.widget_body, RemoteViews(context.packageName, R.layout.widget_progress).apply {
               setImageViewBitmap(R.id.widget_progress, progress(ratio, colors, over))
               setContentDescription(R.id.widget_progress, "已用 ${percentageLabel(ratio * 100)}")
             })
-            text("已用 ${percentageLabel(ratio * 100)} · 共 ${money(limit)}", 12f)
+            val used = "已用 ${percentageLabel(ratio * 100)}"
+            text(if (over) used else "$used · 共 ${money(limit)}", 12f)
           }
         }
       }
       WidgetKind.Month -> {
-        views.setTextViewText(R.id.widget_title, "${date.monthValue}月收支")
+        views.setTextViewText(R.id.widget_title, "${date.monthValue} 月收支")
         val expense = money(data.monthSummary.expenseCents)
         val income = money(data.monthSummary.incomeCents)
         if (width >= 280 * fontScale && maxOf(expense.length, income.length) <= 12) {
@@ -111,28 +130,44 @@ internal object WidgetRenderer {
             setOnClickPendingIntent(R.id.widget_month_income, openApp)
           })
         } else {
-          text("支出 $expense", 18f, colors.text)
-          text("收入 $income", 18f, colors.text)
+          val size = if (height < 125 * fontScale) 14f else 18f
+          text("支出 $expense", size, colors.text)
+          text("收入 $income", size, colors.text)
         }
-        if (height >= 190 * fontScale) text("本月结余 ${money(data.monthSummary.netCents)}", 12f)
+        if (height >= 144 * fontScale) {
+          val net = money(data.monthSummary.netCents)
+          views.addView(R.id.widget_body, RemoteViews(context.packageName, R.layout.widget_month_balance).apply {
+            setTextViewText(R.id.widget_balance_amount, net)
+            setTextColor(R.id.widget_balance_label, colors.muted)
+            setTextColor(R.id.widget_balance_amount, colors.accent)
+            setInt(R.id.widget_balance_divider, "setColorFilter", colors.track)
+            setOnClickPendingIntent(R.id.widget_balance, openApp)
+          })
+        }
       }
       WidgetKind.Upcoming -> {
-        views.setTextViewText(R.id.widget_title, "近期扣费 · 未来7天")
-        val count = ((height - 72) / (58 * fontScale)).toInt().coerceIn(1, 2)
-        data.upcoming.take(count).forEach { charge ->
-          row(charge.expense.name, futureDayLabel(charge.date.toStartOfDayMillis(), date), money(charge.expense.amountCents))
+        if (width >= 210 * fontScale) {
+          views.setTextViewText(R.id.widget_header_detail, "未来 7 天")
+          views.setViewVisibility(R.id.widget_header_detail, View.VISIBLE)
+        } else {
+          views.setTextViewText(R.id.widget_title, "近期扣费 · 未来 7 天")
         }
-        if (data.upcoming.isEmpty()) text("未来7天没有预计扣费", 16f, colors.text)
-        val more = data.upcoming.size - count
-        text(if (more > 0) "预计扣费 · 还有${more}笔" else "预计扣费，以实际账单为准", 11f)
+        val items = data.upcoming.take(2).map { charge ->
+          Triple(charge.expense.name, futureDayLabel(charge.date.toStartOfDayMillis(), date), money(charge.expense.amountCents))
+        }
+        if (items.isEmpty()) {
+          text("未来 7 天没有预计扣费", 16f, colors.text)
+        } else {
+          val more = data.upcoming.size - rows(items, footerSpace = 28)
+          text(if (more > 0) "预计扣费 · 还有 ${more} 笔" else "预计扣费，以实际账单为准", 11f)
+        }
       }
       WidgetKind.Recent -> {
-        val count = ((height - 56) / (56 * fontScale)).toInt().coerceIn(1, 3)
-        data.recent.take(count).forEach { item ->
-          row(item.categoryName, dayGroupLabel(item.transaction.transactionDate, date),
+        val items = data.recent.take(3).map { item ->
+          Triple(item.categoryName, dayGroupLabel(item.transaction.transactionDate, date),
             if (options.hideAmounts) "••••" else "−${formatCurrency(item.transaction.amountCents)}")
         }
-        if (data.recent.isEmpty()) text("还没有消费记录", 18f, colors.text)
+        if (items.isEmpty()) text("还没有消费记录", 18f, colors.text) else rows(items)
       }
     }
     return views
@@ -141,13 +176,18 @@ internal object WidgetRenderer {
   internal fun shell(context: Context, kind: WidgetKind, colors: SextantWidgetPalette): RemoteViews =
     RemoteViews(context.packageName, R.layout.widget_shell).apply {
       setInt(R.id.widget_background, "setColorFilter", colors.surface)
+      setImageViewResource(R.id.widget_icon, kind.icon)
+      setInt(R.id.widget_icon, "setColorFilter", colors.accent)
+      setInt(R.id.widget_icon_background, "setColorFilter", colors.accentSoft)
       setTextViewText(R.id.widget_title, kind.title)
-      setTextColor(R.id.widget_title, colors.muted)
+      setTextColor(R.id.widget_title, colors.text)
+      setTextColor(R.id.widget_header_detail, colors.muted)
+      setViewVisibility(R.id.widget_header_detail, View.GONE)
       setTextColor(R.id.widget_status, colors.muted)
       setViewVisibility(R.id.widget_status, View.GONE)
       removeAllViews(R.id.widget_body)
       val openApp = WidgetNavigation.pending(context, "home")
-      for (target in listOf(R.id.widget_root, R.id.widget_title, R.id.widget_body, R.id.widget_status)) {
+      for (target in listOf(R.id.widget_root, R.id.widget_header, R.id.widget_body, R.id.widget_status)) {
         setOnClickPendingIntent(target, openApp)
       }
     }

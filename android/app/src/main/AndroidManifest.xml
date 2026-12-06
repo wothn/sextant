@@ -94,16 +94,6 @@
       </intent-filter>
       <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_today" />
     </receiver>
-    <receiver android:name=".widget.QuickEntryWidget" android:exported="false" android:label="@string/widget_entry">
-      <intent-filter>
-        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-        <action android:name="android.intent.action.DATE_CHANGED" />
-        <action android:name="android.intent.action.TIME_SET" />
-        <action android:name="android.intent.action.TIMEZONE_CHANGED" />
-        <action android:name="android.intent.action.LOCALE_CHANGED" />
-      </intent-filter>
-      <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_entry" />
-    </receiver>
     <receiver android:name=".widget.BudgetWidget" android:exported="false" android:label="@string/widget_budget">
       <intent-filter>
         <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />

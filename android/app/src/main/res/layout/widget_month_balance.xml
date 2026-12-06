@@ -1,0 +1,14 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:id="@+id/widget_balance" android:layout_width="match_parent" android:layout_height="wrap_content"
+  android:orientation="vertical" android:layout_marginTop="4dp">
+  <ImageView android:id="@+id/widget_balance_divider" android:layout_width="match_parent" android:layout_height="1dp"
+    android:src="@android:color/white" android:scaleType="fitXY" android:importantForAccessibility="no" />
+  <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:layout_marginTop="8dp" android:gravity="center_vertical" android:baselineAligned="false">
+    <TextView android:id="@+id/widget_balance_label" android:layout_width="wrap_content" android:layout_height="wrap_content"
+      android:text="本月结余" android:textSize="12sp" android:layout_marginEnd="8dp" />
+    <TextView android:id="@+id/widget_balance_amount" android:layout_width="0dp" android:layout_height="wrap_content"
+      android:layout_weight="1" android:gravity="end" android:textSize="15sp" android:textStyle="bold"
+      android:fontFeatureSettings="tnum" />
+  </LinearLayout>
+</LinearLayout>

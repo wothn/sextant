@@ -11,18 +11,18 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.sextant.app.R
 import com.sextant.app.SextantApplication
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-enum class WidgetKind(val title: String, val provider: Class<out SextantWidgetProvider>) {
-  Today("今日支出", TodayWidget::class.java),
-  QuickEntry("账本入口", QuickEntryWidget::class.java),
-  Budget("本月预算", BudgetWidget::class.java),
-  Month("月度收支", MonthWidget::class.java),
-  Upcoming("近期扣费", UpcomingWidget::class.java),
-  Recent("最近消费", RecentWidget::class.java),
+enum class WidgetKind(val title: String, val provider: Class<out SextantWidgetProvider>, val icon: Int) {
+  Today("今日支出", TodayWidget::class.java, R.drawable.widget_icon_today),
+  Budget("本月预算", BudgetWidget::class.java, R.drawable.widget_icon_budget),
+  Month("月度收支", MonthWidget::class.java, R.drawable.widget_icon_month),
+  Upcoming("近期扣费", UpcomingWidget::class.java, R.drawable.widget_icon_upcoming),
+  Recent("最近消费", RecentWidget::class.java, R.drawable.widget_icon_recent),
 }
 
 open class SextantWidgetProvider : AppWidgetProvider() {
@@ -49,7 +49,6 @@ open class SextantWidgetProvider : AppWidgetProvider() {
 }
 
 class TodayWidget : SextantWidgetProvider()
-class QuickEntryWidget : SextantWidgetProvider()
 class BudgetWidget : SextantWidgetProvider()
 class MonthWidget : SextantWidgetProvider()
 class UpcomingWidget : SextantWidgetProvider()
