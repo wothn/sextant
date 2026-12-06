@@ -1,6 +1,7 @@
 package com.sextant.app.ui.screens
 
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.net.Uri
 import android.os.Build
@@ -47,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.core.content.FileProvider
 import com.mikepenz.markdown.m3.Markdown
 import com.mikepenz.markdown.m3.markdownTypography
 import com.mikepenz.markdown.model.rememberMarkdownState
@@ -73,6 +75,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import java.io.File
+import java.io.IOException
 
 private fun ClipData.imageUris(): List<Uri> {
   if (!description.hasMimeType("image/*")) return emptyList()
@@ -113,18 +117,27 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
     conversation.messages.flatMap { it.documents }.filter { it.localAnalysis }.distinctBy { it.id }
   }
   val scope = rememberCoroutineScope()
+  val context = LocalContext.current
   val snackbarHost = LocalSnackbarHostState.current
   val speech = rememberAgentSpeech(coordinator.settings, conversationId)
-  fun importImages(uris: List<Uri>, failureMessage: String) {
+  var cameraPhotoPath by rememberSaveable { mutableStateOf<String?>(null) }
+  var cameraConversationId by rememberSaveable { mutableStateOf<String?>(null) }
+  var cameraPhotoCaptured by rememberSaveable { mutableStateOf(false) }
+  val cameraAuthority = "${context.packageName}.agent-camera"
+  fun importImages(uris: List<Uri>, failureMessage: String, cameraPhoto: File? = null) {
     if (uris.isEmpty() || preparingAttachment != null || sharedItem != null ||
-      conversationId != coordinator.conversationId.value || coordinator.state.value.running) return
+      conversationId != coordinator.conversationId.value || coordinator.state.value.running) {
+      cameraPhoto?.delete()
+      return
+    }
     if (pendingImages.size + uris.size > AgentImageStore.MAX_IMAGES) {
+      cameraPhoto?.delete()
       attachmentError = "每条消息最多4张图片"
       return
     }
     preparingAttachment = "正在准备图片…"
     attachmentError = null
-    scope.launch {
+    scope.launch(start = CoroutineStart.UNDISPATCHED) {
       val imported = mutableListOf<String>()
       var retained = false
       try {
@@ -140,6 +153,7 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
           attachmentError = (error as? IllegalArgumentException)?.message ?: failureMessage
         }
       } finally {
+        cameraPhoto?.delete()
         if (!retained) withContext(NonCancellable) { imported.forEach { coordinator.images.removePending(it) } }
         preparingAttachment = null
       }
@@ -147,6 +161,56 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
   }
   val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(AgentImageStore.MAX_IMAGES)) { uris ->
     importImages(uris, "图片读取失败，请重新选择")
+  }
+  val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { captured ->
+    if (captured) {
+      cameraPhotoCaptured = true
+    } else {
+      cameraPhotoPath?.let { File(it).delete() }
+      cameraPhotoPath = null
+      cameraConversationId = null
+    }
+  }
+  LaunchedEffect(ready, conversationId, cameraPhotoCaptured) {
+    if (!ready || conversationId == null || !cameraPhotoCaptured) return@LaunchedEffect
+    cameraPhotoCaptured = false
+    val photo = cameraPhotoPath?.let(::File) ?: return@LaunchedEffect
+    val target = cameraConversationId
+    cameraPhotoPath = null
+    cameraConversationId = null
+    if (target == conversationId && target == coordinator.conversationId.value) {
+      val uri = FileProvider.getUriForFile(context, cameraAuthority, photo)
+      importImages(listOf(uri), "照片读取失败，请重新拍照", photo)
+    } else {
+      photo.delete()
+    }
+  }
+  fun takePhoto() {
+    if (cameraPhotoPath != null) return
+    var photo: File? = null
+    var launched = false
+    try {
+      val directory = File(context.cacheDir, "agent-camera").apply { mkdirs() }
+      photo = File.createTempFile("photo-", ".jpg", directory)
+      cameraPhotoPath = photo.path
+      cameraConversationId = conversationId
+      val uri = FileProvider.getUriForFile(context, cameraAuthority, photo)
+      attachmentError = null
+      camera.launch(uri)
+      launched = true
+    } catch (_: ActivityNotFoundException) {
+      attachmentError = "此设备没有可用的相机应用"
+    } catch (_: SecurityException) {
+      attachmentError = "无法打开相机，请重试"
+    } catch (_: IOException) {
+      attachmentError = "无法保存照片，请重试"
+    } finally {
+      if (!launched) {
+        photo?.delete()
+        cameraPhotoPath = null
+        cameraConversationId = null
+      }
+    }
   }
   val documentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
     if (uris.isEmpty()) return@rememberLauncherForActivityResult
@@ -594,6 +658,11 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
                   SymbolIcon(R.drawable.symbol_attach_file, "添加附件")
                 }
                 DropdownMenu(expanded = showAttachments && visibleEditing == editing, onDismissRequest = { showAttachments = false }) {
+                  DropdownMenuItem(text = { Text("拍照") }, leadingIcon = { SymbolIcon(R.drawable.symbol_photo_camera, null) },
+                    enabled = cameraPhotoPath == null && pendingImages.size < AgentImageStore.MAX_IMAGES, onClick = {
+                      showAttachments = false
+                      takePhoto()
+                    })
                   DropdownMenuItem(text = { Text("添加图片") }, leadingIcon = { SymbolIcon(R.drawable.symbol_add_photo_alternate, null) },
                     enabled = pendingImages.size < AgentImageStore.MAX_IMAGES, onClick = {
                       showAttachments = false

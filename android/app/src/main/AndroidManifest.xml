@@ -39,6 +39,13 @@
       android:grantUriPermissions="true">
       <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/update_file_paths" />
     </provider>
+    <provider
+      android:name=".agent.AgentCameraFileProvider"
+      android:authorities="${applicationId}.agent-camera"
+      android:exported="false"
+      android:grantUriPermissions="true">
+      <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/agent_camera_file_paths" />
+    </provider>
     <activity
       android:name=".MainActivity"
       android:launchMode="singleTop"
