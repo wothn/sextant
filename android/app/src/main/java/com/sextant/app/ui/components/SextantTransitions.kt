@@ -4,6 +4,8 @@ import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.SeekableTransitionState
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.rememberTransition
@@ -33,6 +35,9 @@ import kotlinx.coroutines.launch
 
 // A page kept on screen for a transition must not take Back from the committed page.
 private val LocalBackActive = staticCompositionLocalOf { true }
+private const val BackSlideDurationMillis = 240
+private const val BackPreviewFraction = 0.85f
+private val BackPreviewEasing = CubicBezierEasing(0f, 0f, 0f, 1f)
 
 /**
  * 动效包装层。
@@ -111,7 +116,10 @@ fun <T> SextantPageContent(
       try {
         events.collect { event ->
           if (pageState.currentState != targetState) pageState.snapTo(targetState)
-          pageState.seekTo(event.progress, backTarget)
+          // Keep part of the current page visible until the gesture is committed,
+          // even once Android reports full progress.
+          val previewFraction = BackPreviewEasing.transform(event.progress) * BackPreviewFraction
+          pageState.seekTo(previewFraction, backTarget)
         }
         if (latestBackState == (targetState to true)) onBack()
       } finally {
@@ -124,7 +132,7 @@ fun <T> SextantPageContent(
         if (pageState.currentState == targetState && pageState.targetState != targetState) {
           // Rewind the same transition after a cancelled gesture.
           val durationMillis = (pageTransition.totalDurationNanos / 1_000_000 * pageState.fraction).toInt()
-          animate(pageState.fraction, 0f, animationSpec = tween(durationMillis)) { fraction, _ ->
+          animate(pageState.fraction, 0f, animationSpec = tween(durationMillis, easing = LinearEasing)) { fraction, _ ->
             launch {
               if (fraction > 0f) pageState.seekTo(fraction) else pageState.snapTo(targetState)
             }
@@ -137,9 +145,21 @@ fun <T> SextantPageContent(
     pageTransition
   }
   transition.AnimatedContent(
-    modifier = modifier,
+    modifier = modifier.clipToBounds(),
     transitionSpec = {
-      val direction = if (depth(targetState) >= depth(initialState)) 1 else -1
+      val goingBack = depth(this.targetState) < depth(initialState)
+      if (onBack != null && goingBack) {
+        // Equal-duration tracks use the eased preview fraction directly.
+        // Slide the pages side by side so both remain legible throughout the preview.
+        val slide = tween<IntOffset>(BackSlideDurationMillis, easing = LinearEasing)
+        return@AnimatedContent (
+          slideIntoContainer(AnimatedContentTransitionScope.SlideDirection.Right, animationSpec = slide) togetherWith
+            slideOutOfContainer(AnimatedContentTransitionScope.SlideDirection.Right, animationSpec = slide)
+          ).using(SizeTransform(clip = true, sizeAnimationSpec = { _, _ ->
+            tween(BackSlideDurationMillis, easing = LinearEasing)
+          }))
+      }
+      val direction = if (goingBack) -1 else 1
       (slideInHorizontally(spatial) { it / 8 * direction } + fadeIn(effects) togetherWith
         slideOutHorizontally(spatial) { -it / 12 * direction } + fadeOut(effects))
         .using(SizeTransform(clip = true, sizeAnimationSpec = { _, _ -> size }))
