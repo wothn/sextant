@@ -70,6 +70,7 @@ data class ParsedTransactionCandidate(
   // A merchant card without a completion signal may only enrich a posted notification.
   val enrichmentOnly: Boolean = false,
   val hasFinalPageTotal: Boolean = false,
+  val orderSourceApp: String? = null,
 )
 
 sealed interface LocalParseOutcome {

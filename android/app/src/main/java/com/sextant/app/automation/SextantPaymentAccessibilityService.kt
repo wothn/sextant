@@ -3,6 +3,8 @@ package com.sextant.app.automation
 import android.accessibilityservice.AccessibilityService
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.provider.Settings
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
@@ -20,7 +22,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Read-only and restricted to the two payment apps. No gestures, screenshots or network calls. */
+/** Reads payment pages in WeChat and Alipay and tracks foreground package transitions. */
 class SextantPaymentAccessibilityService : AccessibilityService() {
   private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
   private var scanJob: Job? = null
@@ -28,6 +30,7 @@ class SextantPaymentAccessibilityService : AccessibilityService() {
   private var lastPage: String? = null
   private var lastWindow: Pair<String, Int>? = null
   private val alipayPaymentContext = AlipayPaymentPageContext()
+  private val alipayOrderSource = AlipayOrderSource()
   private val recentPages = PaymentPageRepeatGuard()
 
   override fun onServiceConnected() {
@@ -37,6 +40,18 @@ class SextantPaymentAccessibilityService : AccessibilityService() {
 
   override fun onAccessibilityEvent(event: AccessibilityEvent?) {
     val packageName = event?.packageName?.toString() ?: return
+    if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && packageName != "com.android.systemui") {
+      val active = rootInActiveWindow
+      try {
+        if (packageName == ALIPAY_PACKAGE ||
+          (active?.packageName?.toString() == packageName && active.windowId == event.windowId)) {
+          alipayOrderSource.onForeground(packageName, event.eventTime)
+        }
+      } finally {
+        @Suppress("DEPRECATION")
+        active?.recycle()
+      }
+    }
     if (packageName != WECHAT_PACKAGE && packageName != ALIPAY_PACKAGE) return
     if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
       event.eventType != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) return
@@ -70,11 +85,13 @@ class SextantPaymentAccessibilityService : AccessibilityService() {
           (packageName == WECHAT_PACKAGE && !settings.wechatEnabled) ||
           (packageName == ALIPAY_PACKAGE && !settings.alipayEnabled)) {
           alipayPaymentContext.clear()
+          alipayOrderSource.clear()
           result = "automation_disabled"
           return@launch
         }
         var promotion: WechatPaymentPromotion? = null
         var sawCheckout = false
+        var orderSourcePackage: String? = null
         val candidate = awaitPaymentPageCandidate(pause = { delay(it) }, settle = packageName == ALIPAY_PACKAGE) {
           val root = rootInActiveWindow ?: run {
             reasons.add("root_unavailable")
@@ -98,6 +115,9 @@ class SextantPaymentAccessibilityService : AccessibilityService() {
           }
           val inspection = alipayPaymentContext.inspect(packageName, window.second, texts.text,
             System.currentTimeMillis(), SystemClock.elapsedRealtime())
+          if (packageName == ALIPAY_PACKAGE) {
+            orderSourcePackage = alipayOrderSource.inspect(texts.text, inspection.candidate, SystemClock.uptimeMillis())
+          }
           if (packageName == WECHAT_PACKAGE) {
             promotion = inspection.candidate?.let { wechatPaymentPromotion(texts.text) }
             if (!sawCheckout && inspection.candidate == null && texts.text.any { it in wechatCheckoutActions }) {
@@ -127,8 +147,9 @@ class SextantPaymentAccessibilityService : AccessibilityService() {
           result = "page_repeated"
           return@launch
         }
+        val sourceApp = orderSourcePackage?.let(::orderSourceLabel)
         withContext(NonCancellable + Dispatchers.Default) {
-          app.automationCoordinator.receivePaymentPage(packageName, scanSession, candidate)
+          app.automationCoordinator.receivePaymentPage(packageName, scanSession, candidate.copy(orderSourceApp = sourceApp))
         }
         lastPage = identity
         recentPages.record(window, identity, SystemClock.elapsedRealtime(), promotion)
@@ -157,14 +178,29 @@ class SextantPaymentAccessibilityService : AccessibilityService() {
 
   override fun onInterrupt() {
     alipayPaymentContext.clear()
+    alipayOrderSource.clear()
     (application as SextantApplication).automationCoordinator.noteServiceEvent("page", "page_service_interrupted")
   }
 
   override fun onDestroy() {
     alipayPaymentContext.clear()
+    alipayOrderSource.clear()
     (application as SextantApplication).automationCoordinator.noteServiceEvent("page", "page_service_destroyed")
     serviceScope.cancel()
     super.onDestroy()
+  }
+
+  @Suppress("DEPRECATION")
+  private fun orderSourceLabel(sourcePackage: String): String? {
+    if (sourcePackage == packageName || packageManager.getLaunchIntentForPackage(sourcePackage) == null) return null
+    val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setPackage(sourcePackage)
+    if (packageManager.queryIntentActivities(home, 0).isNotEmpty()) return null
+    return try {
+      val app = packageManager.getApplicationInfo(sourcePackage, 0)
+      packageManager.getApplicationLabel(app).toString().trim().takeIf { it.isNotBlank() && it != sourcePackage }
+    } catch (_: PackageManager.NameNotFoundException) {
+      null
+    }
   }
 }
 

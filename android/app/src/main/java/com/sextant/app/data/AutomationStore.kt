@@ -146,6 +146,8 @@ internal class AutomationStore(private val database: SextantDatabase) {
     if (event.status != AutomationEventStatus.Captured || event.sourcePackage != sourcePackage) return@withTransaction null
     val summary = "${candidate.direction.storageValue()}|${candidate.kind.storageValue()}|${candidate.amountCents}"
     val isPage = candidate.parser.contains("-page-")
+    val sourceNote = candidate.orderSourceApp?.let { "来源：${it.take(117)}" }.orEmpty()
+    val descriptionWithSource = candidate.description.trim().take(120).ifBlank { sourceNote }
     val referenceMatch = candidate.providerReference?.let { events.findByReference(sourcePackage, it, eventId) }
     val notificationMatch = if (!isPage && ':' in event.eventKey) {
       val identity = event.eventKey.substringBefore(':')
@@ -169,13 +171,16 @@ internal class AutomationStore(private val database: SextantDatabase) {
           // Same-channel notifications can be two legitimate purchases. Include pages
           // with an unknown merchant so the ambiguity guard below prevents duplicate bills.
           val row = previous.transactionId?.let { database.transactionDao().findById(it) }
-          val compatibleParty = row == null || row.description.isBlank() || candidate.description.isBlank() ||
-            row.description == candidate.description || row.isUserEdited
+          val previousDescription = row?.description.orEmpty().let {
+            if (row?.isUserEdited == false && it.startsWith("来源：")) row.merchantName.orEmpty() else it
+          }
+          val sameParty = previousDescription.isBlank() || candidate.description.isBlank() ||
+            previousDescription == candidate.description
+          val compatibleParty = sameParty || row?.isUserEdited == true
           val compatibleReference = previous.providerReference == null || candidate.providerReference == null ||
             previous.providerReference == candidate.providerReference
           compatibleReference && compatibleParty && (previousPage != isPage ||
-            (isPage && row != null && (row.description == candidate.description ||
-              row.description.isBlank() || candidate.description.isBlank())))
+            (isPage && row != null && sameParty))
         }
     }
     // A notification-triggered pass only acts on a page that uniquely matches that transaction.
@@ -209,7 +214,7 @@ internal class AutomationStore(private val database: SextantDatabase) {
       if (row != null && !row.isUserEdited) {
         val merchant = row.merchantName ?: candidate.merchant?.trim()?.takeIf { it.isNotBlank() }
         val category = row.categoryId ?: if (row.merchantName == null) MerchantClassifier(database).classify(merchant, row.type, row.automationKind) else null
-        val description = row.description.ifBlank { candidate.description.trim().take(120) }
+        val description = row.description.ifBlank { descriptionWithSource }
         if (merchant != row.merchantName || category != row.categoryId || description != row.description) {
           val updatedAt = maxOf(now, row.updatedAt + 1)
           database.transactionDao().enrichMerchant(row.id, merchant, category, description, updatedAt)
@@ -255,7 +260,7 @@ internal class AutomationStore(private val database: SextantDatabase) {
         paymentMethodId = paymentMethodId,
         amountCents = candidate.amountCents,
         type = candidate.direction,
-        description = candidate.description.trim().take(120),
+        description = descriptionWithSource,
         transactionDate = candidate.occurredAt,
         createdAt = now,
         updatedAt = now,
