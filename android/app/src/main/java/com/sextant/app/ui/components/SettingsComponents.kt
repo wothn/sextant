@@ -39,6 +39,8 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.sextant.app.R
 import com.sextant.app.ui.components.SymbolIcon
@@ -108,6 +110,8 @@ internal fun SettingsEntry(
   value: String? = null,
   status: String? = null,
   enabled: Boolean = true,
+  valueMaxWidth: Dp = 85.dp,
+  arrowMenu: @Composable () -> Unit = {},
   onClick: () -> Unit,
 ) {
   val muted = if (enabled) SextantColors.TextMuted else SextantColors.TextSubtle
@@ -134,11 +138,15 @@ internal fun SettingsEntry(
         color = SextantColors.AccentStrong, style = MaterialTheme.typography.labelSmall,
         fontWeight = FontWeight.Bold)
     } else if (value != null) {
-      Text(value, Modifier.widthIn(max = 85.dp), color = muted,
-        style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.End)
+      Text(value, Modifier.widthIn(max = valueMaxWidth), color = muted,
+        style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.End,
+        maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
-    SymbolIcon(R.drawable.symbol_keyboard_arrow_right, contentDescription = null,
-      modifier = Modifier.size(16.dp), tint = muted)
+    Box {
+      SymbolIcon(R.drawable.symbol_keyboard_arrow_right, contentDescription = null,
+        modifier = Modifier.size(16.dp), tint = muted)
+      arrowMenu()
+    }
   }
 }
 

@@ -35,6 +35,9 @@ data class AgentMcpServer(
 )
 
 @Serializable
+data class AgentCatalogModel(val id: String, val name: String? = null)
+
+@Serializable
 data class AgentSettings(
   val apiKey: String = "",
   val model: String = "deepseek-flash",
@@ -49,6 +52,8 @@ data class AgentSettings(
   val skillNotes: Map<AgentSkill, String> = emptyMap(),
   val mcpServers: List<AgentMcpServer> = emptyList(),
   val customSkills: List<AgentCustomSkill> = emptyList(),
+  val modelCatalog: List<AgentCatalogModel> = emptyList(),
+  val customModels: List<String> = emptyList(),
 ) {
   val remoteServers: List<AgentMcpServer>
     get() = if (mcpServers.isEmpty() && mcpEndpoint.isNotBlank()) {

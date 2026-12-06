@@ -2,13 +2,17 @@ package com.sextant.app.ui.screens
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -27,7 +31,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 private enum class AgentSection(val title: String) {
-  Home("助手设置"), Model("模型与联网"), Mcp("MCP 服务"), Skills("技能"), Script("JavaScript 执行环境"),
+  Home("助手设置"), Model("模型与联网"), ModelList("模型列表"), Mcp("MCP 服务"), Skills("技能"), Script("JavaScript 执行环境"),
 }
 
 @Composable
@@ -35,22 +39,33 @@ internal fun AgentSettingsScreen(
   settings: AgentSettings,
   saving: Boolean,
   error: String?,
+  syncingCatalog: Boolean,
+  catalogError: String?,
+  onSyncCatalog: () -> Unit,
   onBack: () -> Unit,
   onSave: (AgentSettings, () -> Unit) -> Unit,
   onSkillTaskInChat: (String) -> Unit,
 ) {
   var section by rememberSaveable { mutableStateOf(AgentSection.Home) }
-  SextantPageContent(section, depth = { if (it == AgentSection.Home) 0 else 1 },
-    modifier = Modifier.fillMaxSize(), backTarget = AgentSection.Home,
-    onBack = { section = AgentSection.Home }) { page ->
+  val parent = if (section == AgentSection.ModelList) AgentSection.Model else AgentSection.Home
+  SextantPageContent(section, depth = { when (it) {
+    AgentSection.Home -> 0
+    AgentSection.ModelList -> 2
+    else -> 1
+  } }, modifier = Modifier.fillMaxSize(), backTarget = parent,
+    onBack = { section = parent }) { page ->
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-      SettingsHeader(page.title, onBack = { if (page == AgentSection.Home) onBack() else section = AgentSection.Home })
+      Box(Modifier.fillMaxWidth()) {
+        SettingsHeader(page.title, onBack = { if (page == AgentSection.Home) onBack() else section = parent })
+        if (saving && page != AgentSection.Model && page != AgentSection.ModelList) {
+          LinearProgressIndicator(Modifier.align(Alignment.BottomCenter).fillMaxWidth())
+        }
+      }
       Column(
         Modifier.widthIn(max = 680.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
       ) {
         if (error != null) Text(error, color = MaterialTheme.colorScheme.error)
-        if (saving) LinearProgressIndicator(Modifier.fillMaxWidth())
         val save: (AgentSettings) -> Unit = { onSave(it) {} }
         when (page) {
           AgentSection.Home -> {
@@ -72,7 +87,8 @@ internal fun AgentSettingsScreen(
                 status = "${settings.customSkills.size} 项") { section = AgentSection.Skills }
             }
           }
-          AgentSection.Model -> AgentModelSettings(settings, saving, error, onSave)
+          AgentSection.Model -> AgentModelSettings(settings, saving, error, onSave) { section = AgentSection.ModelList }
+          AgentSection.ModelList -> AgentModelList(settings, saving, syncingCatalog, catalogError, onSyncCatalog, onSave)
           AgentSection.Mcp -> AgentMcpSettings(settings, saving, onSave)
           AgentSection.Skills -> AgentSkillSettings(settings, saving, error, onSave, onSkillTaskInChat)
           AgentSection.Script -> {
@@ -107,13 +123,17 @@ private fun AgentToggle(title: String, detail: String, checked: Boolean, enabled
 @Composable
 private fun AgentModelSettings(
   settings: AgentSettings, saving: Boolean, error: String?, onSave: (AgentSettings, () -> Unit) -> Unit,
+  onOpenModelList: () -> Unit,
 ) {
   var edit by rememberSaveable { mutableStateOf(false) }
   SettingsGroup("DeepSeek") {
-    SettingsEntry("连接配置", R.drawable.symbol_settings, "API Key 与自定义模型", enabled = !saving) { edit = true }
+    SettingsEntry("连接配置", R.drawable.symbol_settings, "API Key") {
+      if (!saving) edit = true
+    }
     SettingsDivider()
-    AgentSettingChoice("默认模型", settings.model, agentModelPresets + listOfNotNull(settings.savedCustomModel()), { it }, !saving) {
-      onSave(settings.copy(model = it, customModel = settings.savedCustomModel())) {}
+    SettingsEntry("模型列表", R.drawable.symbol_tune, value = settings.modelLabel(settings.model),
+      valueMaxWidth = 144.dp) {
+      onOpenModelList()
     }
     SettingsDivider()
     AgentSettingChoice("思考强度", settings.reasoning, AgentReasoning.entries, { it.displayName() }, !saving) {
@@ -132,20 +152,101 @@ private fun AgentModelSettings(
 }
 
 @Composable
-private fun <T> AgentSettingChoice(title: String, value: T, options: List<T>, label: (T) -> String,
-  enabled: Boolean, onSelect: (T) -> Unit) {
-  var expanded by remember { mutableStateOf(false) }
-  Box {
-    SettingsEntry(title, R.drawable.symbol_tune, value = label(value), enabled = enabled) { expanded = true }
-    DropdownMenu(expanded, { expanded = false }) {
-      options.forEach { option ->
-        DropdownMenuItem(text = { Text(label(option)) }, onClick = {
-          expanded = false
-          if (option != value) onSelect(option)
-        })
+private fun AgentModelList(
+  settings: AgentSettings,
+  saving: Boolean,
+  syncing: Boolean,
+  syncError: String?,
+  onSync: () -> Unit,
+  onSave: (AgentSettings, () -> Unit) -> Unit,
+) {
+  var adding by rememberSaveable { mutableStateOf(false) }
+  var draft by rememberSaveable { mutableStateOf("") }
+  val models = settings.selectableModels()
+  Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    OutlinedButton(onClick = { if (!saving) onSync() }, enabled = settings.apiKey.isNotBlank() && !syncing) {
+      Text(if (syncing) "同步中…" else "同步模型")
+    }
+    OutlinedButton(onClick = {
+      if (!saving) {
+        draft = ""
+        adding = true
+      }
+    }) { Text("添加模型") }
+  }
+  if (settings.apiKey.isBlank()) Text("配置 API Key 后即可同步 DeepSeek 模型。")
+  syncError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+  SettingsGroup("默认模型") {
+    Column(Modifier.selectableGroup()) {
+      models.forEachIndexed { index, id ->
+        if (index > 0) SettingsDivider()
+        val name = settings.modelLabel(id)
+        val isDefault = settings.model == id
+        Row(Modifier.fillMaxWidth().selectable(selected = isDefault, role = Role.RadioButton) {
+          if (!saving && !isDefault) onSave(settings.copy(model = id, customModels = settings.manualModelIds())) {}
+        }.heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 12.dp),
+          horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+          SettingsRowCopy(name, id.takeUnless { it == name }, Modifier.weight(1f))
+          Box(Modifier.size(18.dp)) {
+            if (isDefault) SymbolIcon(R.drawable.symbol_check, contentDescription = null,
+              modifier = Modifier.fillMaxSize(), tint = MaterialTheme.colorScheme.primary)
+          }
+        }
       }
     }
   }
+  if (adding) {
+    val id = draft.trim()
+    val duplicate = id in models
+    SextantAlertDialog(
+      onDismissRequest = { if (!saving) adding = false },
+      title = { Text("添加模型") },
+      text = {
+        OutlinedTextField(draft, { if (it.length <= 100) draft = it }, label = { Text("模型 ID") },
+          singleLine = true, enabled = !saving, isError = duplicate,
+          supportingText = { if (duplicate) Text("该模型已在列表中") })
+      },
+      confirmButton = {
+        TextButton(enabled = !saving && id.isNotEmpty() && id.none(Char::isWhitespace) && !duplicate, onClick = {
+          onSave(settings.copy(customModels = settings.manualModelIds() + id)) { adding = false }
+        }) { Text("添加") }
+      },
+      dismissButton = { TextButton(enabled = !saving, onClick = { adding = false }) { Text("取消") } },
+    )
+  }
+}
+
+@Composable
+private fun <T> AgentSettingChoice(title: String, value: T, options: List<T>, label: (T) -> String,
+  canOpen: Boolean, onSelect: (T) -> Unit) {
+  var expanded by remember { mutableStateOf(false) }
+  SettingsEntry(
+    title, R.drawable.symbol_tune, value = label(value),
+    valueMaxWidth = 144.dp,
+    arrowMenu = {
+      DropdownMenu(expanded, { expanded = false }) {
+        options.forEach { option ->
+          val isSelected = option == value
+          DropdownMenuItem(
+            text = { Text(label(option)) },
+            modifier = Modifier.semantics { selected = isSelected },
+            trailingIcon = {
+              Box(Modifier.size(18.dp)) {
+                if (isSelected) {
+                  SymbolIcon(R.drawable.symbol_check, contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary)
+                }
+              }
+            },
+            onClick = {
+              expanded = false
+              if (!isSelected) onSelect(option)
+            },
+          )
+        }
+      }
+    },
+  ) { if (canOpen) expanded = true }
 }
 
 @Composable

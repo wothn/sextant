@@ -9,9 +9,14 @@ import ai.koog.prompt.executor.model.PromptExecutor
 import ai.koog.prompt.message.Message
 import ai.koog.prompt.params.LLMParams
 import com.sextant.app.data.AgentReasoning
+import com.sextant.app.data.AgentCatalogModel
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
+import io.ktor.client.request.bearerAuth
+import io.ktor.client.request.get
+import io.ktor.client.statement.bodyAsText
 import java.io.Closeable
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -34,6 +39,22 @@ internal fun deepSeekChatParams(reasoning: AgentReasoning): LLMParams {
     },
   )
 }
+
+private val modelCatalogJson = Json { ignoreUnknownKeys = true }
+
+internal suspend fun fetchDeepSeekModelCatalog(apiKey: String): List<AgentCatalogModel> =
+  HttpClient(OkHttp) { followRedirects = false }.use { http ->
+    withTimeoutOrNull(15_000) {
+      val response = http.get("https://api.deepseek.com/models") { bearerAuth(apiKey) }
+      check(response.status.value != 401 && response.status.value != 403) { "DeepSeek API Key 无效或没有权限" }
+      check(response.status.value == 200) { "同步模型失败（HTTP ${response.status.value}）" }
+      val catalog = modelCatalogJson.decodeFromString<DeepSeekModelCatalog>(response.bodyAsText())
+      catalog.data.distinctBy { it.id }.filter { it.id.isNotBlank() && it.id.length <= 100 }
+    } ?: error("同步模型超时，请重试")
+  }
+
+@kotlinx.serialization.Serializable
+private data class DeepSeekModelCatalog(val data: List<AgentCatalogModel>)
 
 /** 模型能力与客户端生命周期集中在供应商适配层。 */
 internal interface AgentModelConnection : Closeable {

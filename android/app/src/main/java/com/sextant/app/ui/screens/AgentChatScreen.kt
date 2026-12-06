@@ -56,6 +56,7 @@ import com.sextant.app.ui.components.SextantPageContent
 import com.sextant.app.agent.AgentCoordinator
 import com.sextant.app.agent.AgentSpeech
 import com.sextant.app.agent.AgentSpeechException
+import com.sextant.app.agent.fetchDeepSeekModelCatalog
 import com.sextant.app.data.*
 import com.sextant.app.ui.components.LocalSnackbarHostState
 import com.sextant.app.ui.components.SextantAlertDialog
@@ -67,6 +68,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.job
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -208,6 +210,9 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
   var settingsLoaded by remember { mutableStateOf(false) }
   var savingSettings by remember { mutableStateOf(false) }
   var settingsError by remember { mutableStateOf<String?>(null) }
+  var catalogRefresh by remember { mutableIntStateOf(0) }
+  var syncingCatalog by remember { mutableStateOf(false) }
+  var catalogError by remember { mutableStateOf<String?>(null) }
   LaunchedEffect(coordinator) {
     try {
       settings = coordinator.settings.read()
@@ -229,7 +234,9 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
         val oldServers = settings.remoteServers.associateBy { it.id }
         mcpServerIds = updated.remoteServers.filter { it.enabled && it.id in mcpServerIds &&
           it.endpoint == oldServers[it.id]?.endpoint }.map { it.id }
+        val keyChanged = settings.apiKey != updated.apiKey
         settings = updated
+        if (keyChanged) catalogRefresh++
         onSaved()
       } catch (cancelled: CancellationException) {
         throw cancelled
@@ -238,6 +245,27 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
       } finally {
         savingSettings = false
       }
+    }
+  }
+  LaunchedEffect(settingsLoaded, settings.apiKey, catalogRefresh) {
+    val apiKey = settings.apiKey
+    catalogError = null
+    if (!settingsLoaded || apiKey.isBlank() || (catalogRefresh == 0 && settings.modelCatalog.isNotEmpty())) {
+      return@LaunchedEffect
+    }
+    syncingCatalog = true
+    try {
+      val catalog = fetchDeepSeekModelCatalog(apiKey)
+      snapshotFlow { savingSettings }.first { !it }
+      if (settings.apiKey == apiKey) {
+        saveSettings(settings.copy(modelCatalog = catalog, customModels = settings.manualModelIds()))
+      }
+    } catch (cancelled: CancellationException) {
+      throw cancelled
+    } catch (_: Exception) {
+      catalogError = "无法同步 DeepSeek 模型，请检查网络和 API Key 后重试。"
+    } finally {
+      syncingCatalog = false
     }
   }
   var showHistory by rememberSaveable { mutableStateOf(false) }
@@ -304,6 +332,8 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
   ) { settingsPage ->
     if (settingsPage) {
       AgentSettingsScreen(settings, savingSettings, settingsError,
+        syncingCatalog = syncingCatalog, catalogError = catalogError,
+        onSyncCatalog = { catalogRefresh++ },
         onBack = { showSettings = false },
         onSave = ::saveSettings,
         onSkillTaskInChat = { prompt ->
@@ -600,10 +630,10 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
                     Text("选择模型", style = MaterialTheme.typography.titleLarge)
                     Spacer(Modifier.height(8.dp))
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                      (agentModelPresets + listOfNotNull(settings.savedCustomModel())).forEach { model ->
-                        AgentModelOption(model, model == settings.model, !savingSettings, Modifier.fillMaxWidth()) {
+                      settings.selectableModels().forEach { model ->
+                        AgentModelOption(settings.modelLabel(model), model == settings.model, !savingSettings, Modifier.fillMaxWidth()) {
                           if (model != settings.model) {
-                            saveSettings(settings.copy(model = model, customModel = settings.savedCustomModel()))
+                            saveSettings(settings.copy(model = model, customModels = settings.manualModelIds()))
                           }
                         }
                       }
@@ -959,26 +989,31 @@ private fun AgentModelOption(label: String, selected: Boolean, enabled: Boolean,
 
 internal val agentModelPresets = listOf("deepseek-flash", "deepseek-v4-pro")
 
-internal fun AgentSettings.savedCustomModel(): String? =
-  (customModel ?: model).takeUnless { it in agentModelPresets }
+internal fun AgentSettings.manualModelIds(): List<String> {
+  val legacy = customModel ?: model.takeIf {
+    modelCatalog.isEmpty() && customModels.isEmpty() && it !in agentModelPresets
+  }
+  return (customModels + listOfNotNull(legacy)).filter { it.isNotBlank() }.distinct()
+}
+
+internal fun AgentSettings.selectableModels(): List<String> =
+  ((modelCatalog.map { it.id }.ifEmpty { agentModelPresets }) + manualModelIds() + model).distinct()
+
+internal fun AgentSettings.modelLabel(id: String): String =
+  modelCatalog.firstOrNull { it.id == id }?.name?.takeIf { it.isNotBlank() } ?: id
 
 @Composable
 internal fun AgentConnectionDialog(settings: AgentSettings, saving: Boolean, error: String?, onDismiss: () -> Unit, onSave: (AgentSettings) -> Unit) {
   var key by remember { mutableStateOf(settings.apiKey) }
-  var customModel by remember { mutableStateOf(settings.savedCustomModel().orEmpty()) }
   SextantAlertDialog(onDismissRequest = { if (!saving) onDismiss() }, title = { Text("DeepSeek 连接") },
     text = { Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
       Text("使用你自己的 API Key，费用由 DeepSeek 账户承担。Key 加密保存在本机，不进入账本备份。")
       OutlinedTextField(key, { key = it }, label = { Text("API Key") }, singleLine = true,
         visualTransformation = PasswordVisualTransformation(), enabled = !saving)
-      OutlinedTextField(customModel, { if (it.length <= 100) customModel = it }, label = { Text("自定义模型（可选）") },
-        singleLine = true, enabled = !saving)
       error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     } },
     confirmButton = { TextButton(enabled = !saving, onClick = {
-      val custom = customModel.trim().takeUnless { it.isEmpty() || it in agentModelPresets }
-      val model = if (settings.model in agentModelPresets) settings.model else custom ?: agentModelPresets.first()
-      onSave(settings.copy(apiKey = key.trim(), model = model, customModel = custom))
+      onSave(settings.copy(apiKey = key.trim()))
     }) {
       Text(if (saving) "保存中…" else "保存")
     } },
