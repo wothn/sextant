@@ -1,0 +1,6 @@
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:layout_width="match_parent" android:layout_height="match_parent"
+  android:paddingHorizontal="16dp" android:paddingVertical="10dp"
+  android:background="@drawable/widget_surface" android:backgroundTint="#F8F2EE">
+  <include layout="@layout/widget_weekly_content" />
+</FrameLayout>

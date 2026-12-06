@@ -33,7 +33,9 @@ class SextantRepository(context: Context) {
   val changes: StateFlow<Long> = _changes.asStateFlow()
 
   /** 同一次事务内读取桌面数据，月份固定为真实当前月。 */
-  suspend fun loadWidgetSnapshot(now: Long = System.currentTimeMillis()): WidgetSnapshot = withContext(Dispatchers.Default) {
+  suspend fun loadWidgetSnapshot(
+    now: Long = System.currentTimeMillis(), includeWeeklyTrend: Boolean = false,
+  ): WidgetSnapshot = withContext(Dispatchers.Default) {
     database.withTransaction {
       val categories = listCategories()
       val methods = listPaymentMethods()
@@ -41,6 +43,12 @@ class SextantRepository(context: Context) {
       val (start, end) = dayRangeOf(now)
       val today = month.filter { it.transaction.transactionDate in start until end }
       val recent = transactionItems(database.transactionDao().recentSpending(now + 1, 3), categories, methods)
+      val date = now.toLocalDate()
+      val weeklyTrend = if (includeWeeklyTrend) {
+        val week = AnalysisWindow(AnalysisPeriod.Week, date)
+        val filter = week.filter.copy(rangeEnd = end, type = TransactionType.Expense)
+        expenseTrend(listTransactions(categories, methods, filter), week)
+      } else emptyList()
       WidgetSnapshot(
         updatedAt = now,
         todaySummary = LedgerCalculations.summarize(today),
@@ -48,8 +56,9 @@ class SextantRepository(context: Context) {
         monthSummary = LedgerCalculations.summarize(month),
         monthlyBudgetCents = monthlyBudget(LedgerFilter.forMonth(now).rangeStart),
         recent = recent,
-        upcoming = upcomingWidgetCharges(listRecurringExpenses(), now.toLocalDate()),
+        upcoming = upcomingWidgetCharges(listRecurringExpenses(), date),
         theme = loadThemePreference(),
+        weeklyTrend = weeklyTrend,
       )
     }
   }

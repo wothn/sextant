@@ -32,12 +32,20 @@ internal object WidgetRenderer {
     val manager = AppWidgetManager.getInstance(context)
     val bounds = manager.getAppWidgetOptions(id)
     val width = bounds.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 300).coerceAtLeast(120)
-    val height = bounds.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 240).coerceAtLeast(80)
+    val availableHeight = bounds.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 240)
+    val height = availableHeight.coerceAtLeast(80)
     val fontScale = context.resources.configuration.fontScale.coerceAtLeast(1f)
     val money: (Long) -> String = { if (options.hideAmounts) "••••" else formatCurrency(it) }
     val date = data.updatedAt.toLocalDate()
     val views = shell(context, kind, colors)
     val openApp = WidgetNavigation.pending(context, "home")
+    fun compactLayout() {
+      val density = context.resources.displayMetrics.density
+      val horizontalPadding = (16 * density).toInt()
+      val verticalPadding = ((if (availableHeight < 64) 4 else 10) * density).toInt()
+      views.setViewVisibility(R.id.widget_header, View.GONE)
+      views.setViewPadding(R.id.widget_container, horizontalPadding, verticalPadding, horizontalPadding, verticalPadding)
+    }
     fun text(value: String, size: Float = 13f, color: Int = colors.muted) {
       views.addView(R.id.widget_body, RemoteViews(context.packageName, R.layout.widget_text).apply {
         setTextViewText(R.id.widget_text, value)
@@ -95,24 +103,76 @@ internal object WidgetRenderer {
           }, 12f)
         }
       }
+      WidgetKind.Weekly -> {
+        val trend = data.weeklyTrend
+        val amount = money(trend.sumOf { it.amountCents })
+        val showChart = !options.hideAmounts && width >= maxOf(260f, amount.length * 12 * fontScale * 2 + 44)
+        compactLayout()
+        views.addView(R.id.widget_body, RemoteViews(context.packageName, R.layout.widget_weekly_content).apply {
+          setTextViewText(R.id.widget_weekly_amount, amount)
+          setTextColor(R.id.widget_weekly_title, colors.muted)
+          setTextColor(R.id.widget_weekly_amount, colors.text)
+          setViewVisibility(R.id.widget_weekly_chart, if (showChart) View.VISIBLE else View.GONE)
+          if (showChart) {
+            setImageViewBitmap(R.id.widget_weekly_chart, weeklyBars(trend.map { it.amountCents }, colors))
+            val weekdays = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
+            setContentDescription(R.id.widget_weekly_chart, trend.zip(weekdays).joinToString("，") { (point, day) ->
+              if (point.date > date) "${day}未到" else "$day ${formatCurrency(point.amountCents)}"
+            })
+          } else {
+            setImageViewResource(R.id.widget_weekly_chart, 0)
+            setContentDescription(R.id.widget_weekly_chart, null)
+          }
+          setOnClickPendingIntent(R.id.widget_weekly_content, openApp)
+        })
+      }
       WidgetKind.Budget -> {
-        val limit = data.monthlyBudgetCents
-        if (limit == null || limit <= 0) {
-          text("尚未设置", 20f, colors.text)
-          if (height >= 120 * fontScale) text("在应用中设置本月额度")
+        val limit = data.monthlyBudgetCents ?: 0L
+        val spent = data.monthSummary.expenseCents
+        val configured = limit > 0
+        val over = configured && spent > limit
+        val title = when {
+          !configured -> kind.title
+          over -> "本月预算超出"
+          else -> "本月预算剩余"
+        }
+        val amount = if (configured) money(abs(limit - spent)) else "尚未设置"
+        val color = if (over && !options.hideAmounts) colors.danger else colors.text
+        val ratio = if (configured) spent.toDouble() / limit else 0.0
+        val showProgress = configured && !options.hideAmounts
+        val used = "已用 ${percentageLabel(ratio * 100)}"
+        val detail = when {
+          !configured -> "在应用中设置本月额度"
+          over -> used
+          else -> "$used · 共 ${money(limit)}"
+        }
+        if (width >= 260 * fontScale || height < 125 * fontScale) {
+          val showDetails = (!configured || showProgress) && width >= maxOf(260f, amount.length * 12 * fontScale * 2 + 44)
+          compactLayout()
+          views.addView(R.id.widget_body, RemoteViews(context.packageName, R.layout.widget_budget_compact).apply {
+            setTextViewText(R.id.widget_budget_title, title)
+            setTextViewText(R.id.widget_budget_amount, amount)
+            setTextColor(R.id.widget_budget_title, colors.muted)
+            setTextColor(R.id.widget_budget_amount, color)
+            setViewVisibility(R.id.widget_budget_details, if (showDetails) View.VISIBLE else View.GONE)
+            if (showDetails) {
+              setTextViewText(R.id.widget_budget_detail, detail)
+              setTextColor(R.id.widget_budget_detail, colors.muted)
+              setViewVisibility(R.id.widget_budget_progress, if (showProgress) View.VISIBLE else View.GONE)
+              if (showProgress) setImageViewBitmap(R.id.widget_budget_progress, progress(ratio, colors, over))
+            }
+            setOnClickPendingIntent(R.id.widget_budget_compact, openApp)
+          })
         } else {
-          val spent = data.monthSummary.expenseCents
-          val over = spent > limit
-          views.setTextViewText(R.id.widget_title, if (over) "本月预算超出" else "本月预算剩余")
-          text(money(abs(limit - spent)), 28f, if (over) colors.danger else colors.text)
-          if (!options.hideAmounts && height >= 138 * fontScale) {
-            val ratio = spent.toDouble() / limit
+          views.setTextViewText(R.id.widget_title, title)
+          text(amount, if (configured) 28f else 20f, color)
+          if (!configured) text(detail)
+          if (showProgress && height >= 138 * fontScale) {
             views.addView(R.id.widget_body, RemoteViews(context.packageName, R.layout.widget_progress).apply {
               setImageViewBitmap(R.id.widget_progress, progress(ratio, colors, over))
-              setContentDescription(R.id.widget_progress, "已用 ${percentageLabel(ratio * 100)}")
+              setContentDescription(R.id.widget_progress, used)
             })
-            val used = "已用 ${percentageLabel(ratio * 100)}"
-            text(if (over) used else "$used · 共 ${money(limit)}", 12f)
+            text(detail, 12f)
           }
         }
       }
@@ -222,6 +282,21 @@ internal object WidgetRenderer {
       }
     }
     return sextantWidgetPalette(dark)
+  }
+
+  private fun weeklyBars(amounts: List<Long>, colors: SextantWidgetPalette): Bitmap {
+    val bitmap = Bitmap.createBitmap(438, 156, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    canvas.scale(3f, 3f)
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    val peak = (amounts.maxOrNull() ?: 0L).coerceAtLeast(1L).toDouble()
+    amounts.forEachIndexed { index, amount ->
+      val left = 3.5f + index * 21
+      val height = if (amount > 0) (amount / peak * 48).toFloat().coerceAtLeast(3f) else 2f
+      paint.color = if (amount > 0) colors.accent else colors.track
+      canvas.drawRoundRect(left, 50f - height, left + 11f, 50f, 4f, 4f, paint)
+    }
+    return bitmap
   }
 
   private fun progress(ratio: Double, colors: SextantWidgetPalette, over: Boolean): Bitmap {

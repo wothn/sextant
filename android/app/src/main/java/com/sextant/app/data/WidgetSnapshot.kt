@@ -13,6 +13,7 @@ data class WidgetSnapshot(
   val recent: List<TransactionListItem>,
   val upcoming: List<WidgetCharge>,
   val theme: ThemePreference,
+  val weeklyTrend: List<ExpenseTrendPoint>,
 )
 
 /** 含今天、不含第8天；同一计划在窗口内的多次扣费分别展示。 */

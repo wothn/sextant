@@ -7,13 +7,15 @@ $resources = Join-Path $repoRoot 'android/app/src/main/res'
 $utf8 = [Text.UTF8Encoding]::new($false)
 $widgets = @(
     @{ Name = 'today'; Title = '今日支出'; Main = '¥ —'; Detail = '今天的消费'; Width = 160; Height = 140 },
-    @{ Name = 'budget'; Title = '本月预算剩余'; Main = '¥ —'; Detail = '预算进度'; Width = 160; Height = 144 },
+    @{ Name = 'budget'; Title = '本月预算剩余'; Detail = '预算进度'; Width = 332; Height = 80 },
     @{ Name = 'month'; Title = '月度收支'; Detail = '本月结余'; Width = 280; Height = 152 },
     @{ Name = 'upcoming'; Title = '近期扣费'; Detail = '预计扣费，以实际账单为准'; Width = 250; Height = 205 },
-    @{ Name = 'recent'; Title = '最近消费'; Width = 250; Height = 220 }
+    @{ Name = 'recent'; Title = '最近消费'; Width = 250; Height = 220 },
+    @{ Name = 'weekly'; Title = '本周支出趋势'; Width = 332; Height = 80 }
 )
 [IO.Directory]::CreateDirectory((Join-Path $resources 'drawable-nodpi')) | Out-Null
 foreach ($widget in $widgets) {
+    $compact = $widget.Name -in @('budget', 'weekly')
     $mainSize = 28
     $bodyMarkup = @"
     <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
@@ -70,13 +72,6 @@ foreach ($widget in $widgets) {
 "@
         }
     }
-    if ($widget.Name -eq 'budget') {
-        $bodyMarkup = $bodyMarkup.Replace('    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp"', @'
-    <ProgressBar style="?android:attr/progressBarStyleHorizontal" android:layout_width="match_parent" android:layout_height="6dp"
-      android:layout_marginTop="6dp" android:indeterminate="false" android:progress="0" android:progressBackgroundTint="#DFD1C7" />
-    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp"
-'@)
-    }
     $headerDetail = if ($widget.Name -eq 'upcoming') {
         '    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="未来 7 天" android:textSize="12sp" android:textColor="#595959" />'
     } else { '' }
@@ -103,7 +98,9 @@ $bodyMarkup
   </LinearLayout>
 </LinearLayout>
 "@
-    [IO.File]::WriteAllText((Join-Path $resources "layout/widget_preview_$($widget.Name).xml"), $layout + "`n", $utf8)
+    if (!$compact) {
+        [IO.File]::WriteAllText((Join-Path $resources "layout/widget_preview_$($widget.Name).xml"), $layout + "`n", $utf8)
+    }
     # Render at 3x so launcher scaling keeps text and corners crisp.
     $bitmap = [Drawing.Bitmap]::new($widget.Width * 3, $widget.Height * 3)
     $graphics = [Drawing.Graphics]::FromImage($bitmap)
@@ -128,10 +125,9 @@ $bodyMarkup
     $line = [Drawing.Pen]::new([Drawing.ColorTranslator]::FromHtml('#DFD1C7'), 1)
     $icon = [Drawing.Pen]::new($accent.Color, 1.4)
     $graphics.FillPath($surface, $path)
-    $graphics.FillEllipse($badge, 16, 14, 26, 26)
+    if (!$compact) { $graphics.FillEllipse($badge, 16, 14, 26, 26) }
     switch ($widget.Name) {
         'today' { $graphics.DrawRectangle($icon, 22, 23, 14, 9); $graphics.DrawLine($icon, 31, 27, 36, 27) }
-        'budget' { $graphics.DrawArc($icon, 22, 20, 14, 14, 142, 256); $graphics.DrawLine($icon, 29, 28, 33, 24) }
         'month' { $graphics.DrawLine($icon, 24, 30, 24, 26); $graphics.DrawLine($icon, 29, 30, 29, 22); $graphics.DrawLine($icon, 34, 30, 34, 25) }
         'upcoming' { $graphics.DrawEllipse($icon, 22, 20, 14, 14); $graphics.DrawLine($icon, 29, 23, 29, 27); $graphics.DrawLine($icon, 29, 27, 32, 29) }
         'recent' { $graphics.DrawRectangle($icon, 23, 20, 12, 14); $graphics.DrawLine($icon, 26, 25, 32, 25); $graphics.DrawLine($icon, 26, 29, 32, 29) }
@@ -142,9 +138,26 @@ $bodyMarkup
         $graphics.DrawString($label, $font, $brush, $x, $y)
         $font.Dispose()
     }
-    Draw-Label $widget.Title 13 48 18 $true
+    if (!$compact) { Draw-Label $widget.Title 13 48 18 $true }
     $bodyY = 48 + ($widget.Height - 62 - 56) / 2
-    if ($widget.Name -in @('recent', 'upcoming')) {
+    if ($compact) {
+        Draw-Label $widget.Title 13 16 17 $false $muted
+        Draw-Label '¥ —' 24 16 35 $true
+        if ($widget.Name -eq 'weekly') {
+            $pen = [Drawing.Pen]::new($accent.Color, 11)
+            $pen.StartCap = $pen.EndCap = [Drawing.Drawing2D.LineCap]::Round
+            $tops = @(29, 14, 34, 20, 7, 27, 16)
+            for ($i = 0; $i -lt $tops.Length; $i++) {
+                $x = 177 + $i * 21
+                $graphics.DrawLine($pen, $x, (14 + $tops[$i]), $x, 58)
+            }
+        } else {
+            $pen = [Drawing.Pen]::new($line.Color, 6)
+            $graphics.DrawLine($pen, 172, 34, ($widget.Width - 16), 34)
+            Draw-Label $widget.Detail 12 172 43 $false $muted
+        }
+        $pen.Dispose()
+    } elseif ($widget.Name -in @('recent', 'upcoming')) {
         $footerHeight = if ($widget.Name -eq 'upcoming') { 20 } else { 0 }
         $rowsY = 48 + ($widget.Height - 62 - 52 * $rowCount - $footerHeight) / 2
         for ($row = 0; $row -lt $rowCount; $row++) {
@@ -168,14 +181,7 @@ $bodyMarkup
         Draw-Label '¥ —' 15 ($widget.Width - 54) 114 $true $accent
     } else {
         Draw-Label $widget.Main $mainSize 16 $bodyY $true
-        if ($widget.Name -eq 'budget') {
-            $pen = [Drawing.Pen]::new($line.Color, 6)
-            $graphics.DrawLine($pen, 16, $bodyY + 40, $widget.Width - 16, $bodyY + 40)
-            $pen.Dispose()
-            Draw-Label $widget.Detail 12 16 ($bodyY + 49) $false $muted
-        } else {
-            Draw-Label $widget.Detail 12 16 ($bodyY + 38) $false $muted
-        }
+        Draw-Label $widget.Detail 12 16 ($bodyY + 38) $false $muted
     }
     $bitmap.Save((Join-Path $resources "drawable-nodpi/widget_preview_$($widget.Name).png"), [Drawing.Imaging.ImageFormat]::Png)
     $path.Dispose()

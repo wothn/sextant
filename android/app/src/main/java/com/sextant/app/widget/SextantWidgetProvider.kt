@@ -19,6 +19,7 @@ import kotlinx.coroutines.sync.withLock
 
 enum class WidgetKind(val title: String, val provider: Class<out SextantWidgetProvider>, val icon: Int) {
   Today("今日支出", TodayWidget::class.java, R.drawable.widget_icon_today),
+  Weekly("本周支出趋势", WeeklyWidget::class.java, R.drawable.widget_icon_month),
   Budget("本月预算", BudgetWidget::class.java, R.drawable.widget_icon_budget),
   Month("月度收支", MonthWidget::class.java, R.drawable.widget_icon_month),
   Upcoming("近期扣费", UpcomingWidget::class.java, R.drawable.widget_icon_upcoming),
@@ -49,6 +50,7 @@ open class SextantWidgetProvider : AppWidgetProvider() {
 }
 
 class TodayWidget : SextantWidgetProvider()
+class WeeklyWidget : SextantWidgetProvider()
 class BudgetWidget : SextantWidgetProvider()
 class MonthWidget : SextantWidgetProvider()
 class UpcomingWidget : SextantWidgetProvider()
@@ -72,7 +74,9 @@ object WidgetUpdates {
     val widgets = installed(context)
     if (widgets.isEmpty()) return@withLock true
     try {
-      val snapshot = (context.applicationContext as SextantApplication).repository.loadWidgetSnapshot()
+      val snapshot = (context.applicationContext as SextantApplication).repository.loadWidgetSnapshot(
+        includeWeeklyTrend = widgets.any { (kind, _) -> kind == WidgetKind.Weekly },
+      )
       widgets.forEach { (kind, id) ->
         // 尺寸和旧版保留的隐私设置在快照读取后获取。
         WidgetRenderer.update(context, kind, id, snapshot)

@@ -3,11 +3,13 @@
   <dimen name="widget_corner">20dp</dimen>
   <string name="widget_loading">正在读取</string>
   <string name="widget_today">今日支出</string>
+  <string name="widget_weekly">本周支出趋势</string>
   <string name="widget_budget">本月预算</string>
   <string name="widget_month">月度收支</string>
   <string name="widget_upcoming">近期扣费</string>
   <string name="widget_recent">最近消费</string>
   <string name="widget_today_description">今日消费金额，点击打开应用</string>
+  <string name="widget_weekly_description">显示周一至周日的每日支出与本周合计</string>
   <string name="widget_budget_description">本月预算剩余或超出金额与进度</string>
   <string name="widget_month_description">本月收入、支出与结余</string>
   <string name="widget_upcoming_description">未来七天的预计扣费，不代表已实际支出</string>

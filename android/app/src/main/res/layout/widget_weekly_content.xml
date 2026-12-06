@@ -1,0 +1,22 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:id="@+id/widget_weekly_content"
+  android:layout_width="match_parent" android:layout_height="match_parent"
+  android:gravity="center_vertical" android:baselineAligned="false">
+  <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
+    android:layout_weight="1" android:orientation="vertical">
+    <TextView android:id="@+id/widget_weekly_title"
+      android:layout_width="match_parent" android:layout_height="wrap_content"
+      android:includeFontPadding="false" android:text="@string/widget_weekly"
+      android:textColor="#595959" android:textSize="13sp" />
+    <TextView android:id="@+id/widget_weekly_amount"
+      android:layout_width="match_parent" android:layout_height="wrap_content"
+      android:layout_marginTop="3dp" android:includeFontPadding="false" android:text="¥ —"
+      android:textColor="#262626" android:textSize="24sp" android:textStyle="bold"
+      android:fontFeatureSettings="tnum" />
+  </LinearLayout>
+  <ImageView android:id="@+id/widget_weekly_chart"
+    android:layout_width="0dp" android:layout_height="match_parent"
+    android:layout_marginStart="12dp" android:layout_weight="1"
+    android:paddingVertical="2dp" android:scaleType="fitCenter"
+    android:src="@drawable/widget_weekly_sample_bars" />
+</LinearLayout>
