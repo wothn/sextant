@@ -26,6 +26,7 @@ fun LedgerCalendarScreen(
   filter: LedgerFilter,
   onBack: () -> Unit,
   onTransactionClick: (TransactionListItem) -> Unit,
+  calendarIconModifier: Modifier = Modifier,
 ) {
   var level by rememberSaveable { mutableStateOf(CalendarLevel.Day) }
   var selectedDay by rememberSaveable(filter.rangeStart, filter.rangeEnd) {
@@ -49,6 +50,13 @@ fun LedgerCalendarScreen(
       SextantIconButton(onClick = onBack) {
         SymbolIcon(R.drawable.symbol_arrow_back, contentDescription = "返回概览")
       }
+      SymbolIcon(
+        R.drawable.symbol_calendar_month,
+        contentDescription = null,
+        modifier = calendarIconModifier.size(24.dp),
+        tint = SextantColors.AccentStrong,
+      )
+      Spacer(Modifier.width(8.dp))
       Text("收支日历", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, color = SextantColors.Text)
     }
     SextantSegmentedButtonGroup(

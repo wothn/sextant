@@ -1,5 +1,6 @@
 package com.sextant.app.ui.screens
 
+import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.foundation.background
@@ -102,18 +103,30 @@ fun AnalyticsScreen(
   var detailMembers by rememberSaveable(window, metric) { mutableStateOf<ArrayList<String>?>(null) }
   val pages = rememberSaveableStateHolder()
   val detail = detailMembers?.let { members -> breakdown.firstOrNull { it.memberCategoryIds == members.toSet() } }
-  SextantPageContent(targetState = detail?.memberCategoryIds?.sorted(),
-    depth = { if (it == null) 0 else 1 }, modifier = Modifier.fillMaxSize(),
-    backTarget = null, onBack = { detailMembers = null }) { target ->
-    pages.SaveableStateProvider(target?.joinToString("|") ?: "overview") {
-      val visibleDetail = breakdown.firstOrNull { it.memberCategoryIds == target?.toSet() }
-      if (visibleDetail != null) {
-        CategoryDetailScreen(visibleDetail, analysisWindowLabel(window), state.analysisTransactions,
-          state.categories, state.analysisReport?.summary?.let(metric::amount) ?: 0L,
-          metric = metric,
-          onBack = { detailMembers = null }, onTransactionClick = onTransactionClick)
-      } else {
-        AnalyticsOverview(state, window, metric, listState, onWindowChanged, onMetricChanged = onMetricChanged) { detailMembers = ArrayList(it.memberCategoryIds) }
+  SharedTransitionLayout(Modifier.fillMaxSize()) {
+    SextantPageContent(targetState = detail?.memberCategoryIds?.sorted(),
+      depth = { if (it == null) 0 else 1 }, modifier = Modifier.fillMaxSize(),
+      backTarget = null, onBack = { detailMembers = null }) { target ->
+      val pageScope = this
+      val amountModifier: @Composable (CategoryBreakdown) -> Modifier = { category ->
+        Modifier.sharedBounds(
+          sharedContentState = rememberSharedContentState(metric to category.memberCategoryIds),
+          animatedVisibilityScope = pageScope,
+        )
+      }
+      pages.SaveableStateProvider(target?.joinToString("|") ?: "overview") {
+        val visibleDetail = breakdown.firstOrNull { it.memberCategoryIds == target?.toSet() }
+        if (visibleDetail != null) {
+          CategoryDetailScreen(visibleDetail, analysisWindowLabel(window), state.analysisTransactions,
+            state.categories, state.analysisReport?.summary?.let(metric::amount) ?: 0L,
+            metric = metric, amountModifier = amountModifier(visibleDetail),
+            onBack = { detailMembers = null }, onTransactionClick = onTransactionClick)
+        } else {
+          AnalyticsOverview(state, window, metric, listState, onWindowChanged,
+            onMetricChanged = onMetricChanged, amountModifier = amountModifier) {
+            detailMembers = ArrayList(it.memberCategoryIds)
+          }
+        }
       }
     }
   }
@@ -127,6 +140,7 @@ private fun AnalyticsOverview(
   listState: LazyListState,
   onWindowChanged: (AnalysisWindow) -> Unit,
   onMetricChanged: (AnalysisMetric) -> Unit,
+  amountModifier: @Composable (CategoryBreakdown) -> Modifier,
   onCategoryClick: (CategoryBreakdown) -> Unit,
 ) {
   val report = state.analysisReport
@@ -191,7 +205,7 @@ private fun AnalyticsOverview(
             }
           }
           items(breakdown, key = { "category:" + it.memberCategoryIds.sorted() }) { category ->
-            CategorySpendingRow(category, total, previousLabel, metric, onCategoryClick)
+            CategorySpendingRow(category, total, previousLabel, metric, amountModifier(category), onCategoryClick)
           }
         }
       }
@@ -262,6 +276,7 @@ internal fun CategoryDetailScreen(
   categories: List<Category>,
   periodTotalCents: Long,
   metric: AnalysisMetric = AnalysisMetric.Expense,
+  amountModifier: Modifier = Modifier,
   onBack: () -> Unit,
   onTransactionClick: (TransactionListItem) -> Unit,
 ) {
@@ -271,7 +286,7 @@ internal fun CategoryDetailScreen(
     }
   }
   AnalyticsTransactionDetail(category.categoryName, rows, categories, onBack, onTransactionClick) {
-    CategoryDetailSummary(category, scopeLabel, rows.size, periodTotalCents, metric)
+    CategoryDetailSummary(category, scopeLabel, rows.size, periodTotalCents, metric, amountModifier)
   }
 }
 
@@ -343,13 +358,15 @@ private fun CategoryDetailSummary(
   count: Int,
   periodTotalCents: Long,
   metric: AnalysisMetric,
+  amountModifier: Modifier,
 ) {
   val label = analysisMetricLabel(metric)
   val share = if (periodTotalCents <= 0) null else spendingShareLabel(category.amountCents, periodTotalCents)
   SextantSurface(modifier = Modifier.fillMaxWidth(), color = SextantColors.SurfaceContainer) {
     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
       Text(scope + label, color = SextantColors.TextMuted, style = MaterialTheme.typography.labelLarge)
-      Text(formatCurrency(category.amountCents), style = MaterialTheme.typography.headlineLarge.sextantEmphasized())
+      Text(formatCurrency(category.amountCents), modifier = amountModifier,
+        style = MaterialTheme.typography.headlineLarge.sextantEmphasized())
       Text(
         buildString {
           append("共 ").append(count).append(" 笔")
@@ -455,6 +472,7 @@ private fun CategorySpendingRow(
   total: Long,
   previousLabel: String?,
   metric: AnalysisMetric,
+  amountModifier: Modifier,
   onCategoryClick: (CategoryBreakdown) -> Unit,
 ) {
   val ratio = if (total <= 0) 0f else item.amountCents.toFloat() / total
@@ -466,7 +484,7 @@ private fun CategorySpendingRow(
       .padding(vertical = 8.dp),
     verticalArrangement = Arrangement.spacedBy(8.dp),
   ) {
-    CategoryAmountHeading(item.categoryName, formatCurrency(item.amountCents), color)
+    CategoryAmountHeading(item.categoryName, formatCurrency(item.amountCents), color, amountModifier)
     Row(
       Modifier.fillMaxWidth(),
       horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -501,7 +519,7 @@ private fun CategorySpendingRow(
 
 /** 常规宽度下名称与金额分列；长金额单独占一行，避免把名称挤没。 */
 @Composable
-private fun CategoryAmountHeading(name: String, amount: String, color: Color) {
+private fun CategoryAmountHeading(name: String, amount: String, color: Color, amountModifier: Modifier) {
   val amountStyle = MaterialTheme.typography.titleMedium
   val nameStyle = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium)
   val textMeasurer = rememberTextMeasurer()
@@ -526,12 +544,14 @@ private fun CategoryAmountHeading(name: String, amount: String, color: Color) {
           overflow = TextOverflow.Ellipsis,
         )
         if (!stacked) {
-          Text(amount, style = amountStyle, textAlign = TextAlign.End)
+          Text(amount, modifier = amountModifier, style = amountStyle, textAlign = TextAlign.End)
         }
         SymbolIcon(R.drawable.symbol_chevron_right, contentDescription = null, tint = SextantColors.TextSubtle, modifier = Modifier.size(16.dp))
       }
       if (stacked) {
-        Text(amount, modifier = Modifier.fillMaxWidth(), style = amountStyle, textAlign = TextAlign.End)
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+          Text(amount, modifier = amountModifier, style = amountStyle, textAlign = TextAlign.End)
+        }
       }
     }
   }

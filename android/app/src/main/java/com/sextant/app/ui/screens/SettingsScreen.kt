@@ -60,7 +60,7 @@ import com.sextant.app.ui.components.SettingsHeader
 import com.sextant.app.ui.components.SettingsRowCopy
 import com.sextant.app.ui.components.SextantAlertDialog
 import com.sextant.app.ui.components.SextantFlexibleHeader
-import com.sextant.app.ui.components.SextantPageContent
+import com.sextant.app.ui.components.SextantSharedPageContent
 import com.sextant.app.ui.components.SextantSurface
 import com.sextant.app.ui.components.SextantTextButton
 import com.sextant.app.ui.components.SextantWavyProgressIndicator
@@ -97,8 +97,9 @@ internal fun SettingsScreen(
   }
   val chooseFile = { open.launch(arrayOf("application/json", "text/plain")) }
   val onBack = { onNavigate(SettingsDestination.Overview) }
-  SextantPageContent(
+  SextantSharedPageContent(
     targetState = destination,
+    sharedKeys = setOf("自动记账", "分类管理", "来源管理", "显示主题", "备份与恢复"),
     depth = { if (it == SettingsDestination.Overview) 0 else 1 },
     backTarget = SettingsDestination.Overview,
     onBack = onBack,

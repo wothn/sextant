@@ -48,7 +48,7 @@ internal fun AgentSettingsScreen(
 ) {
   var section by rememberSaveable { mutableStateOf(AgentSection.Home) }
   val parent = if (section == AgentSection.ModelList) AgentSection.Model else AgentSection.Home
-  SextantPageContent(section, depth = { when (it) {
+  SextantSharedPageContent(section, sharedKeys = AgentSection.entries.drop(1).map { it.title }.toSet(), depth = { when (it) {
     AgentSection.Home -> 0
     AgentSection.ModelList -> 2
     else -> 1

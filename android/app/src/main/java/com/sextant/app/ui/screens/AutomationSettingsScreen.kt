@@ -66,7 +66,7 @@ import com.sextant.app.ui.components.SettingsGroup
 import com.sextant.app.ui.components.SettingsGroupSurface
 import com.sextant.app.ui.components.SettingsHeader
 import com.sextant.app.ui.components.SettingsRowCopy
-import com.sextant.app.ui.components.SextantPageContent
+import com.sextant.app.ui.components.SextantSharedPageContent
 import com.sextant.app.ui.components.SextantSwitch
 import com.sextant.app.ui.components.SextantTextButton
 import com.sextant.app.ui.components.SymbolIcon
@@ -172,8 +172,9 @@ internal fun AutomationSettingsScreen(
     save = { repository.updateAutomationSettings(it as AutomationSettings) },
   )
   val onBack = { destination = AutomationPage.Overview }
-  SextantPageContent(
+  SextantSharedPageContent(
     targetState = destination,
+    sharedKeys = setOf("最近处理", "商户分类", "识别诊断"),
     depth = { if (it == AutomationPage.Overview) 0 else 1 },
     backTarget = AutomationPage.Overview,
     onBack = onBack,

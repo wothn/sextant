@@ -526,7 +526,7 @@ fun SextantDetailTile(
     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
       Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         SymbolIcon(icon, contentDescription = null, tint = SextantColors.TextSubtle, modifier = Modifier.size(18.dp))
-        Text(label, style = MaterialTheme.typography.labelMedium, color = SextantColors.TextSubtle)
+        Text(label, sharedPageBounds(label), style = MaterialTheme.typography.labelMedium, color = SextantColors.TextSubtle)
       }
       Row(verticalAlignment = Alignment.CenterVertically) {
         Text(value, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,

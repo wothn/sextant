@@ -4,7 +4,17 @@
     edge-to-edge 之后系统栏颜色由 SextantTheme 里的 enableEdgeToEdge 管理，这里不再写死。
   -->
   <style name="Theme.Sextant" parent="android:style/Theme.Material.Light.NoActionBar">
-    <item name="android:windowBackground">#FFFBF9</item>
+    <item name="android:windowBackground">@color/sextant_window_background</item>
     <item name="android:windowLightStatusBar">true</item>
   </style>
+  <style name="Theme.Sextant.Starting" parent="Theme.SplashScreen">
+    <item name="windowSplashScreenBackground">@color/sextant_window_background</item>
+    <item name="windowSplashScreenAnimatedIcon">@drawable/sextant_splash_mark</item>
+    <item name="postSplashScreenTheme">@style/Theme.Sextant</item>
+    <item name="android:windowLightStatusBar">@bool/sextant_light_system_bars</item>
+    <item name="android:windowLightNavigationBar">@bool/sextant_light_system_bars</item>
+  </style>
+  <color name="sextant_window_background">#FFFBF9</color>
+  <color name="sextant_splash_mark">#A6532D</color>
+  <bool name="sextant_light_system_bars">true</bool>
 </resources>

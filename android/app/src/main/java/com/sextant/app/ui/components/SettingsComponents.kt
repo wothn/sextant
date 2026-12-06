@@ -54,6 +54,7 @@ internal fun SettingsHeader(
   title: String,
   onBack: () -> Unit,
   backDescription: String = "返回",
+  sharedTitleKey: Any = title,
   actions: @Composable () -> Unit = {},
 ) {
   Row(
@@ -64,8 +65,10 @@ internal fun SettingsHeader(
     SextantIconButton(onClick = onBack) {
       SymbolIcon(R.drawable.symbol_arrow_back, contentDescription = backDescription)
     }
-    Text(title, Modifier.weight(1f).semantics { heading() },
-      style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+    Box(Modifier.weight(1f)) {
+      Text(title, sharedPageBounds(sharedTitleKey).semantics { heading() },
+        style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+    }
     actions()
   }
   SettingsDivider()
@@ -131,7 +134,7 @@ internal fun SettingsEntry(
       SymbolIcon(icon, contentDescription = null, modifier = Modifier.size(20.dp),
         tint = if (enabled) SextantColors.AccentStrong else muted)
     }
-    SettingsRowCopy(title, description, Modifier.weight(1f), enabled = enabled)
+    SettingsRowCopy(title, description, Modifier.weight(1f), enabled = enabled, sharedTitleKey = title)
     if (status != null) {
       Text(status, Modifier.widthIn(max = 85.dp)
         .background(SextantColors.AccentSoft, SextantFullShape).padding(horizontal = 7.dp, vertical = 4.dp),
@@ -156,9 +159,11 @@ internal fun SettingsRowCopy(
   description: String?,
   modifier: Modifier = Modifier,
   enabled: Boolean = true,
+  sharedTitleKey: Any? = null,
 ) {
   Column(modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-    Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
+    Text(title, modifier = sharedTitleKey?.let { sharedPageBounds(it) } ?: Modifier,
+      style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
       color = if (enabled) SextantColors.Text else SextantColors.TextSubtle)
     if (description != null) {
       Text(description, style = MaterialTheme.typography.bodySmall, color = SextantColors.TextMuted)

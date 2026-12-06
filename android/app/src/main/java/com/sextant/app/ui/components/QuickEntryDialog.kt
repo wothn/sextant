@@ -147,8 +147,9 @@ fun QuickEntryDialog(
       }
     }
     BackHandler(enabled = saving) { /* Keep the editor open until the save completes. */ }
-    SextantPageContent(
+    SextantSharedPageContent(
       targetState = panel,
+      sharedKeys = setOf("分类", "支付来源"),
       depth = { if (it == EntryPanel.Form) 0 else 1 },
       modifier = Modifier.fillMaxWidth(),
       backTarget = EntryPanel.Form,
@@ -167,14 +168,21 @@ fun QuickEntryDialog(
                 contentDescription = if (inCategoryChildren) "返回全部分类" else "返回记账")
             }
           }
-          SextantHeading(
-            when (visiblePanel) {
-              EntryPanel.Form -> if (editing == null) "记一笔" else "编辑记录"
-              EntryPanel.Category -> "选择分类"
-              EntryPanel.Source -> "选择来源"
-            },
-            modifier = Modifier.weight(1f),
-          )
+          val headingKey = when (visiblePanel) {
+            EntryPanel.Form -> null
+            EntryPanel.Category -> "分类"
+            EntryPanel.Source -> "支付来源"
+          }
+          Box(Modifier.weight(1f)) {
+            SextantHeading(
+              when (visiblePanel) {
+                EntryPanel.Form -> if (editing == null) "记一笔" else "编辑记录"
+                EntryPanel.Category -> "选择分类"
+                EntryPanel.Source -> "选择来源"
+              },
+              modifier = headingKey?.let { sharedPageBounds(it) } ?: Modifier,
+            )
+          }
           if (visiblePanel == EntryPanel.Form && onDelete != null) {
             SextantTextButton(onClick = onDelete, enabled = !saving) { Text("删除", color = SextantColors.Danger) }
           }

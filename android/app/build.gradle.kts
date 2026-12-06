@@ -146,6 +146,7 @@ dependencies {
   implementation("androidx.compose.material3:material3:1.5.0-alpha18")
 
   implementation("androidx.activity:activity-compose:1.13.0")
+  implementation("androidx.core:core-splashscreen:1.2.0")
   implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.9.4")
   implementation("io.coil-kt:coil-compose:2.7.0")
   implementation("androidx.compose.ui:ui")

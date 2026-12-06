@@ -62,8 +62,11 @@ fun AnalysisPeriodPicker(
 
   SextantBottomSheet(onDismissRequest = onDismiss,
     sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-    SextantPageContent(
+    val monthKeys = (1..12).map { YearMonth.of(browsing.year, it) }
+    val yearKeys = firstYear..minOf(firstYear + 11, 9999)
+    SextantSharedPageContent(
       targetState = level,
+      sharedKeys = monthKeys.toSet() + yearKeys,
       depth = { it.ordinal - initialLevel.ordinal },
       backTarget = previousLevel(level),
       onBack = { level = previousLevel(level) },
@@ -112,6 +115,10 @@ fun AnalysisPeriodPicker(
               AnalysisPeriod.Week -> "${browsing.year}年${browsing.monthValue}月"
               AnalysisPeriod.Month -> "${browsing.year}年"
               AnalysisPeriod.Year -> "$firstYear–${minOf(firstYear + 11, 9999)}年"
+            }, modifier = when (page) {
+              AnalysisPeriod.Week -> sharedPageBounds(YearMonth.from(browsing))
+              AnalysisPeriod.Month -> sharedPageBounds(browsing.year)
+              AnalysisPeriod.Year -> Modifier
             }, style = MaterialTheme.typography.titleMedium)
             if (page != AnalysisPeriod.Year) SymbolIcon(R.drawable.symbol_expand_more, contentDescription = null)
           }
@@ -160,6 +167,7 @@ fun AnalysisPeriodPicker(
                       Box(Modifier.heightIn(min = 64.dp).padding(horizontal = 4.dp, vertical = 8.dp),
                         contentAlignment = Alignment.Center) {
                         Text(if (page == AnalysisPeriod.Month) "${date.monthValue}月" else "${date.year}",
+                          modifier = sharedPageBounds(if (page == AnalysisPeriod.Month) YearMonth.from(date) else date.year),
                           style = if (checked) MaterialTheme.typography.titleMedium.sextantEmphasized()
                             else MaterialTheme.typography.titleMedium)
                       }

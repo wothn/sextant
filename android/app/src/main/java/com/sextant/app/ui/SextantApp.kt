@@ -4,11 +4,13 @@ package com.sextant.app.ui
 
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
+import androidx.compose.animation.SharedTransitionLayout
 import com.sextant.app.R
 import com.sextant.app.ui.components.SextantAlertDialog
 import com.sextant.app.ui.components.SextantCollapsibleFab
 import com.sextant.app.ui.components.SextantTabContent
 import com.sextant.app.ui.components.SextantPageContent
+import com.sextant.app.ui.components.SextantSharedPageContent
 import com.sextant.app.ui.components.SextantPagePlaceholder
 import com.sextant.app.ui.components.SextantReadError
 import com.sextant.app.ui.components.SextantTextButton
@@ -251,8 +253,9 @@ fun SextantApp(
       onAgentRequestConsumed()
     }
   }
-  SextantPageContent(
+  SextantSharedPageContent(
     targetState = showAgent,
+    sharedKeys = setOf("账本助手"),
     depth = { if (it) 1 else 0 },
     modifier = Modifier.fillMaxSize(),
     backTarget = false,
@@ -340,28 +343,36 @@ fun SextantApp(
                 if (pageError != null) SextantReadError("刷新失败，当前显示上次读取的内容。", viewModel::refresh)
                 pageStates.SaveableStateProvider(index) {
                   when (pageTab) {
-                    Tab.Home -> SextantPageContent(
-                      targetState = showCalendar,
-                      depth = { if (it) 1 else 0 },
-                      modifier = Modifier.fillMaxSize(),
-                      backTarget = false,
-                      onBack = { showCalendar = false },
-                    ) { calendar ->
-                      ledgerPages.SaveableStateProvider(calendar) {
-                        if (calendar) LedgerCalendarScreen(
-                          state = pageData,
-                          filter = filter,
-                          onBack = { showCalendar = false },
-                          onTransactionClick = { saveAction.dismissError(); editingId = it.transaction.id },
-                        ) else HomeScreen(
-                          state = pageData,
-                          filter = filter,
-                          onFilterChanged = { filter = it },
-                          onTransactionClick = { saveAction.dismissError(); editingId = it.transaction.id },
-                          onOpenAgent = { showAgent = true },
-                          onOpenCalendar = { showCalendar = true },
-                          onCreateEntry = { saveAction.dismissError(); showQuickEntry = true },
+                    Tab.Home -> SharedTransitionLayout(Modifier.fillMaxSize()) {
+                      SextantPageContent(
+                        targetState = showCalendar,
+                        depth = { if (it) 1 else 0 },
+                        modifier = Modifier.fillMaxSize(),
+                        backTarget = false,
+                        onBack = { showCalendar = false },
+                      ) { calendar ->
+                        val calendarIcon = Modifier.sharedElement(
+                          sharedContentState = rememberSharedContentState("ledger-calendar-icon"),
+                          animatedVisibilityScope = this,
                         )
+                        ledgerPages.SaveableStateProvider(calendar) {
+                          if (calendar) LedgerCalendarScreen(
+                            state = pageData,
+                            filter = filter,
+                            onBack = { showCalendar = false },
+                            onTransactionClick = { saveAction.dismissError(); editingId = it.transaction.id },
+                            calendarIconModifier = calendarIcon,
+                          ) else HomeScreen(
+                            state = pageData,
+                            filter = filter,
+                            onFilterChanged = { filter = it },
+                            onTransactionClick = { saveAction.dismissError(); editingId = it.transaction.id },
+                            onOpenAgent = { showAgent = true },
+                            onOpenCalendar = { showCalendar = true },
+                            onCreateEntry = { saveAction.dismissError(); showQuickEntry = true },
+                            calendarIconModifier = calendarIcon,
+                          )
+                        }
                       }
                     }
                     Tab.Analytics -> androidx.compose.runtime.key(analysisNavigationVersion) { AnalyticsScreen(
