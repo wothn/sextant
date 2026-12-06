@@ -259,6 +259,7 @@ fun SextantApp(
     onBack = { showAgent = false },
   ) { agent ->
     Scaffold(
+      modifier = if (agent) Modifier.imePadding() else Modifier,
       snackbarHost = { if (agent == showAgent) SnackbarHost(snackbarHostState) },
       bottomBar = {
         if (!calendarOpen && !settingsSubpage && !useRail && !agent) LedgerBottomBar(
@@ -279,7 +280,7 @@ fun SextantApp(
         LocalSnackbarHostState provides snackbarHostState,
       ) {
         if (agent) {
-          Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
+          Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
             pageStates.SaveableStateProvider("agent") {
               AgentChatScreen(
                 (androidx.compose.ui.platform.LocalContext.current.applicationContext as com.sextant.app.SextantApplication).agentCoordinator,

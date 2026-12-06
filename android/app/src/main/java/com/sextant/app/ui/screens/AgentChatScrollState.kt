@@ -41,9 +41,13 @@ internal fun rememberAgentChatScrollState(conversationId: String?): AgentChatScr
     rememberSaveable(saver = AgentChatScrollState.Saver) { AgentChatScrollState() }
   }
   LaunchedEffect(state) {
-    snapshotFlow { state.list.layoutInfo to state.following }.collect { (layout, _) ->
-      if (state.following && state.list.canScrollForward && layout.totalItemsCount > 0) {
-        state.list.scrollToItem(layout.totalItemsCount - 1)
+    val list = state.list
+    snapshotFlow { Triple(list.layoutInfo, list.isScrollInProgress, state.following) }.collect { (layout, _, _) ->
+      if (layout.totalItemsCount == 0) return@collect
+      if (state.following && list.canScrollForward) {
+        list.scrollToItem(layout.totalItemsCount - 1)
+      } else if (!state.following && !list.isScrollInProgress && !list.canScrollForward) {
+        state.requestBottom()
       }
     }
   }
