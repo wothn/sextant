@@ -58,6 +58,12 @@ class AgentCoordinator(
 
   fun dismissError() { mutableError.value = null }
 
+  fun dismissSkillProposal(proposal: AgentSkillProposal) = command {
+    store.update { state ->
+      if (state.skillProposal == proposal) state.copy(skillProposal = null) else state
+    }
+  }
+
   fun discardPendingImage(id: String) = command {
     if (!store.containsImage(id)) images.removePending(id)
   }
@@ -68,10 +74,10 @@ class AgentCoordinator(
   }
 
   fun send(text: String, imageIds: List<String> = emptyList(), attachments: List<AgentDocument> = emptyList(),
-    skill: AgentSkill = AgentSkill.NONE,
-    useMcp: Boolean = false,
+    skillIds: List<String> = emptyList(),
+    mcpServerIds: List<String> = emptyList(),
     onAccepted: () -> Unit = {}) = command {
-    submit(text, imageIds, attachments, skill = skill, useMcp = useMcp, onAccepted = onAccepted)
+    submit(text, imageIds, attachments, skillIds = skillIds, mcpServerIds = mcpServerIds, onAccepted = onAccepted)
   }
 
   fun editLastMessage(conversationId: String?, messageId: String, text: String, onAccepted: () -> Unit = {}) = command {
@@ -79,11 +85,12 @@ class AgentCoordinator(
     require(store.activeId.value == conversationId && !saved.running) { "对话已切换或正在回复" }
     val last = saved.messages.lastOrNull { it.role == "user" }
     require(last != null && last.id == messageId) { "只能编辑最近一条消息" }
-    submit(text, last.images, last.documents, skill = last.skill, useMcp = last.useMcp, replaced = last, onAccepted = onAccepted)
+    submit(text, last.images, last.documents, skillIds = emptyList(),
+      mcpServerIds = last.selectedMcpServers().keys.toList(), replaced = last, onAccepted = onAccepted)
   }
 
   private suspend fun submit(text: String, imageIds: List<String>, attachments: List<AgentDocument>,
-    skill: AgentSkill, useMcp: Boolean, replaced: AgentMessage? = null, onAccepted: () -> Unit) {
+    skillIds: List<String>, mcpServerIds: List<String>, replaced: AgentMessage? = null, onAccepted: () -> Unit) {
     require(mutableReady.value) { "对话正在加载" }
     require((text.isNotBlank() || imageIds.isNotEmpty() || attachments.isNotEmpty()) && text.length <= 6000) {
       "请填写消息或选择附件，文字最多6000字"
@@ -92,7 +99,19 @@ class AgentCoordinator(
     require(attachments.size <= AgentDocumentStore.MAX_FILES && attachments.distinctBy { it.id }.size == attachments.size) { "每条消息最多4个文件" }
     val config = settings.read()
     require(config.apiKey.isNotBlank()) { "请先在右上角配置 DeepSeek API Key" }
-    val mcpEndpoint = if (useMcp) parseMcpEndpoint(config.mcpEndpoint).toString() else null
+    val enabledSkills = config.enabledSkills.associateBy { it.id }
+    val referencedSkills = replaced?.referencedSkills ?: skillIds.distinct().map { id ->
+      requireNotNull(enabledSkills[id]) { "所选技能已停用或移除，请重新选择" }.content
+    }
+    require(config.scriptEnabled || attachments.none { it.localAnalysis }) { "设备端附件需要启用 JavaScript 执行环境" }
+    val enabledServers = config.remoteServers.filter { it.enabled }.associateBy { it.id }
+    val mcpServerEndpoints = mcpServerIds.associateWith { id ->
+      val server = requireNotNull(enabledServers[id]) { "所选 MCP 服务已停用或移除，请重新选择" }
+      parseMcpEndpoint(server.endpoint).toString()
+    }
+    require(replaced == null || replaced.selectedMcpServers() == mcpServerEndpoints) {
+      "远程 MCP 连接已变更，请重新发送请求"
+    }
     require(attachments.all { it.localAnalysis } || AgentModelAccess.supportsExtendedChat(config.model)) { "云端解析附件需要使用 deepseek-flash，请在设置中切换模型" }
     require(AgentModelAccess.supportsImages(config.model) ||
       (imageIds.isEmpty() && store.load().messages.none { it.images.isNotEmpty() })) {
@@ -105,7 +124,8 @@ class AgentCoordinator(
       require(!it.running) { "请等待当前任务结束，或先停止任务" }
       val message = AgentMessage(replaced?.id ?: UUID.randomUUID().toString(), "user", text.trim(), id,
         images = imageIds.toList(), documents = if (replaced == null) attachments.map { document -> document.copy(upload = null) } else attachments,
-        skill = skill, useMcp = useMcp, mcpEndpoint = mcpEndpoint)
+        skill = replaced?.skill ?: AgentSkill.NONE, mcpServerEndpoints = mcpServerEndpoints,
+        referencedSkills = referencedSkills)
       val previousRun = replaced?.runId
       val messages = if (replaced == null) it.messages + message else it.messages.mapNotNull { existing ->
         when {
@@ -119,7 +139,9 @@ class AgentCoordinator(
         trace = if (previousRun == null) it.trace else it.trace.filterNot { entry -> entry.runId == previousRun },
         drafts = it.drafts.map { draft -> if (draft.awaitingInput) draft.copy(status = "superseded") else draft },
         runId = id, attemptId = attempt, status = "running", activity = "准备连接 DeepSeek…", error = null,
-        remoteCalls = emptySet())
+        remoteCalls = emptySet(),
+        skillProposal = it.skillProposal?.takeUnless { proposal -> proposal.runId == previousRun },
+        skillResults = it.skillResults?.takeUnless { results -> results.runId == previousRun })
     }
     withContext(Dispatchers.Main) { onAccepted() }
     start(id, attempt)

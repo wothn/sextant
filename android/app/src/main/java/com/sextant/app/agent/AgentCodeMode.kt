@@ -56,7 +56,7 @@ internal class AgentCodeMode(
     this(AgentTurnTools(attachments, readAttachment, query), evaluate)
 
   fun instructions(): String = buildString {
-    append("需要对查询结果或本地分析附件做计算、转换或生成 CSV 时可用 $RUN_LOCAL_ANALYSIS。")
+    append("需要在设备上执行计算、数据清洗、转换或多步分析时可用 $RUN_LOCAL_ANALYSIS。")
     append("用 sql 指定只读查询（先查看账本结构），或用 attachmentId 选择本轮附件。")
     append("code 是 JavaScript 函数体。input.ledger 包含 columns、rows、truncated；input.attachment 包含 name、text。未提供的数据为 null。")
     append("多步分析可启用 useTools，此时函数体支持 await tools.queryLedger(sql)、await tools.listFiles() 和 await tools.readFile(id)。最多连续调用六次。")
@@ -67,7 +67,7 @@ internal class AgentCodeMode(
 
   fun tool(trace: AgentTraceRecorder, stageReport: (AgentReport) -> Unit) = object : SimpleTool<LocalAnalysisArgs>(
     typeToken<LocalAnalysisArgs>(), RUN_LOCAL_ANALYSIS,
-    "在隔离的 JavaScript 环境运行分析。可传只读 SQL 或本轮本地附件 ID，返回摘要和可选 CSV。",
+    "在隔离的 JavaScript 环境执行计算、转换或多步分析。输入可包含只读账本查询和本轮设备端附件，返回摘要和可选报告。",
   ) {
     override suspend fun execute(args: LocalAnalysisArgs): String =
       trace.tool(RUN_LOCAL_ANALYSIS, Json.encodeToString(args), "正在本机分析…") {

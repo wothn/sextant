@@ -1,8 +1,10 @@
 package com.sextant.app
 
 import com.sextant.app.agent.AgentMcp
+import com.sextant.app.agent.AgentMcpClients
 import com.sextant.app.agent.McpCallArgs
 import com.sextant.app.agent.parseMcpEndpoint
+import com.sextant.app.data.AgentMcpServer
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.*
 import okhttp3.MediaType.Companion.toMediaType
@@ -63,6 +65,48 @@ class AgentMcpTest {
       assertEquals("tools/call", methods.last())
       assertEquals(4, methods.size)
     }
+  }
+
+  @Test
+  fun routesSameNamedToolsToTheirSelectedServices() = runBlocking {
+    val calls = mutableListOf<String>()
+    val approvals = mutableListOf<String>()
+    val servers = listOf("first", "second").map { id ->
+      AgentMcpServer(id, id, "https://$id.example.test/mcp", "$id-token", enabled = true)
+    }
+    AgentMcpClients(servers.associateWith { server ->
+      val endpoint = parseMcpEndpoint(server.endpoint)
+      val client = OkHttpClient.Builder().addInterceptor { chain ->
+        val request = chain.request()
+        assertEquals(endpoint, request.url)
+        assertEquals("Bearer ${server.token}", request.header("Authorization"))
+        val payload = Json.parseToJsonElement(Buffer().also { request.body!!.writeTo(it) }.readUtf8()).jsonObject
+        val result = when (val method = payload.getValue("method").jsonPrimitive.content) {
+          "initialize" -> """{"protocolVersion":"2025-11-25"}"""
+          "notifications/initialized" -> ""
+          "tools/list" -> """{"tools":[{"name":"find","inputSchema":{"type":"object"}}]}"""
+          "tools/call" -> {
+            calls += server.id
+            """{"content":[{"type":"text","text":"${server.id}"}]}"""
+          }
+          else -> error(method)
+        }
+        val envelope = if (result.isEmpty()) "" else """{"jsonrpc":"2.0","id":${payload["id"]},"result":$result}"""
+        Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
+          .code(if (result.isEmpty()) 202 else 200).message("OK")
+          .body(envelope.toResponseBody("application/json".toMediaType())).build()
+      }.build()
+      AgentMcp(endpoint, server.token, confirm = { destination, _, _ -> approvals += destination; true },
+        reserveCall = {}, client = client)
+    }).use { clients ->
+      val args = McpCallArgs("find", buildJsonObject {})
+      assertTrue(runCatching { clients.call(args) }.isFailure)
+      assertTrue(runCatching { clients.call(args.copy(serverId = "unselected")) }.isFailure)
+      assertTrue(clients.call(args.copy(serverId = "second")).contains("second"))
+      assertTrue(clients.call(args.copy(serverId = "first")).contains("first"))
+    }
+    assertEquals(listOf("second", "first"), calls)
+    assertEquals(servers.reversed().map { it.endpoint }, approvals)
   }
 
   @Test

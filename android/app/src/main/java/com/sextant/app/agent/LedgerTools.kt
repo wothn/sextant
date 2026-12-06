@@ -101,7 +101,7 @@ private suspend fun buildDraft(repository: SextantRepository, ledger: AgentLedge
     args.description ?: before?.description.orEmpty(), date, before?.updatedAt, before)
 }
 
-internal fun ledgerTools(context: android.content.Context, repository: SextantRepository, store: AgentConversationStore, runId: String, attemptId: String?, ledger: AgentLedgerQuery, trace: AgentTraceRecorder, web: DeepSeekStandaloneWeb?, turnTools: AgentTurnTools, analysisTool: SimpleTool<LocalAnalysisArgs>, extraTools: List<SimpleTool<*>> = emptyList()): ToolRegistry {
+internal fun ledgerTools(context: android.content.Context, repository: SextantRepository, store: AgentConversationStore, runId: String, attemptId: String?, ledger: AgentLedgerQuery, trace: AgentTraceRecorder, web: DeepSeekStandaloneWeb?, turnTools: AgentTurnTools, analysisTool: SimpleTool<LocalAnalysisArgs>?, extraTools: List<SimpleTool<*>> = emptyList()): ToolRegistry {
   val schemaTool = object : SimpleTool<SchemaArgs>(typeToken<SchemaArgs>(), "inspect_ledger_schema", "查看可查询的账本表结构、字段、时间和消费统计口径。查询前先查看结构。") {
     override suspend fun execute(args: SchemaArgs): String = trace.tool("inspect_ledger_schema", Json.encodeToString(SchemaArgs.serializer(), args), "正在查看账本结构…") {
       toolResult({ "账本结构与统计口径已读取" }) { ledger.schema() }
@@ -149,7 +149,7 @@ internal fun ledgerTools(context: android.content.Context, repository: SextantRe
   }
   return ToolRegistry {
     tool(calendarTool); tool(alarmTool); tool(schemaTool); tool(queryTool); tool(changeTool); tool(detailTool)
-    tool(analysisTool)
+    if (analysisTool != null) tool(analysisTool)
     tool(object : SimpleTool<SchemaArgs>(typeToken<SchemaArgs>(), "list_workspace", "列出本轮获授权的工作区文件和标识。") {
       override suspend fun execute(args: SchemaArgs) = turnTools.listFiles().toString()
     })

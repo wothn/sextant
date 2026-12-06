@@ -22,7 +22,14 @@ data class AgentMessage(val id: String, val role: String, val text: String, val 
   val sources: List<AgentWebSource> = emptyList(), val details: List<AgentLedgerDetail> = emptyList(),
   val reports: List<AgentReport> = emptyList(),
   val skill: AgentSkill = AgentSkill.NONE, val useMcp: Boolean = false,
-  val mcpEndpoint: String? = null)
+  val mcpEndpoint: String? = null,
+  val mcpServerEndpoints: Map<String, String> = emptyMap(),
+  val referencedSkills: List<AgentSkillContent> = emptyList(),
+) {
+  internal fun selectedMcpServers() = if (useMcp && mcpServerEndpoints.isEmpty()) {
+    mapOf(LEGACY_MCP_SERVER_ID to requireNotNull(mcpEndpoint))
+  } else mcpServerEndpoints
+}
 
 @Serializable
 enum class AgentSkill(val label: String) {
@@ -120,6 +127,8 @@ data class AgentConversation(
   val transcript: List<AgentTurnTranscript> = emptyList(),
   val attemptId: String? = null,
   val remoteCalls: Set<String> = emptySet(),
+  val skillProposal: AgentSkillProposal? = null,
+  val skillResults: AgentSkillResults? = null,
 ) {
   val running: Boolean get() = status == "running"
   fun ownsRun(run: String, attempt: String?): Boolean = runId == run && attemptId == attempt && running

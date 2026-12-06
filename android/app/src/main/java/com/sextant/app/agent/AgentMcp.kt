@@ -2,6 +2,7 @@ package com.sextant.app.agent
 
 import ai.koog.agents.core.tools.SimpleTool
 import ai.koog.serialization.typeToken
+import com.sextant.app.data.AgentMcpServer
 import java.io.Closeable
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -21,7 +22,51 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 
 @Serializable
-internal data class McpCallArgs(val name: String, val arguments: JsonObject)
+internal data class McpCallArgs(val name: String, val arguments: JsonObject, val serverId: String? = null)
+
+@Serializable
+internal data class McpListArgs(val serverId: String? = null, val includeSchema: Boolean = true)
+
+internal class AgentMcpClients(private val clients: Map<AgentMcpServer, AgentMcp>) : Closeable {
+  val enabled get() = clients.isNotEmpty()
+
+  private fun client(id: String?): AgentMcp {
+    if (id == null && clients.size == 1) return clients.values.single()
+    return clients.entries.firstOrNull { it.key.id == id }?.value
+      ?: error("请指定本轮已选的 MCP 服务")
+  }
+
+  suspend fun call(args: McpCallArgs): String = client(args.serverId).call(args)
+
+  fun tools(trace: AgentTraceRecorder): List<SimpleTool<*>> = if (!enabled) emptyList() else listOf(
+    object : SimpleTool<McpListArgs>(typeToken<McpListArgs>(), "list_mcp_tools",
+      "查看本轮可用的远程 MCP 服务。服务有多个时，不传 serverId 返回服务列表，传入 serverId 读取对应工具和输入 schema。") {
+      override suspend fun execute(args: McpListArgs) = trace.tool("list_mcp_tools", "", "正在读取远程工具列表…") {
+        toolResult({ "已读取远程工具列表" }) {
+          if (args.serverId == null && clients.size > 1) buildJsonObject {
+            putJsonArray("servers") {
+              clients.keys.forEach { server ->
+                add(buildJsonObject {
+                  put("serverId", server.id)
+                  put("name", server.name)
+                })
+              }
+            }
+          }.toString() else client(args.serverId).toolCatalog()
+        }
+      }
+    },
+    object : SimpleTool<McpCallArgs>(typeToken<McpCallArgs>(), "call_mcp_tool",
+      "调用本轮目录中的远程工具。服务有多个时必须提供 serverId。用户将逐次确认服务、工具名和发送参数。") {
+      override suspend fun execute(args: McpCallArgs) =
+        trace.tool("call_mcp_tool", args.name.take(128), "远程工具需要确认…") {
+          toolResult({ "远程工具已返回结果" }) { call(args) }
+        }
+    },
+  )
+
+  override fun close() = clients.values.forEach(AgentMcp::close)
+}
 
 internal fun parseMcpEndpoint(value: String): HttpUrl {
   val url = value.toHttpUrlOrNull()
@@ -46,23 +91,7 @@ internal class AgentMcp(
   private var catalog: Map<String, JsonObject>? = null
   private var sequence = 0
 
-  val enabled get() = endpoint != null
-
-  fun tools(trace: AgentTraceRecorder): List<SimpleTool<*>> = if (!enabled) emptyList() else listOf(
-    object : SimpleTool<SchemaArgs>(typeToken<SchemaArgs>(), "list_mcp_tools",
-      "读取用户配置的远程服务的本轮工具列表和输入 schema。只有用户要求使用远程服务时才调用。") {
-      override suspend fun execute(args: SchemaArgs) = trace.tool("list_mcp_tools", "", "正在读取远程工具列表…") {
-        toolResult({ "已读取远程工具列表" }) { redacted(JsonArray(discover().values.toList()).toString()) }
-      }
-    },
-    object : SimpleTool<McpCallArgs>(typeToken<McpCallArgs>(), "call_mcp_tool",
-      "调用本轮目录中的远程工具。用户会看到服务地址、工具名和将发送的全部参数，并逐次确认。") {
-      override suspend fun execute(args: McpCallArgs) =
-        trace.tool("call_mcp_tool", args.name.take(128), "远程工具需要确认…") {
-          toolResult({ "远程工具已返回结果" }) { call(args) }
-        }
-    },
-  )
+  suspend fun toolCatalog(): String = redacted(JsonArray(discover().values.toList()).toString())
 
   internal suspend fun call(args: McpCallArgs): String {
     val definition = discover()[args.name] ?: error("远程工具不在本轮目录中")

@@ -2,9 +2,14 @@ package com.sextant.app.ui.screens
 
 import android.Manifest
 import android.content.ClipData
+import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.content.ReceiveContentListener
+import androidx.compose.foundation.content.contentReceiver
+import androidx.compose.foundation.content.consume
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.compose.foundation.layout.*
@@ -13,6 +18,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.maxLength
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -45,7 +56,6 @@ import com.sextant.app.ui.components.SextantPageContent
 import com.sextant.app.agent.AgentCoordinator
 import com.sextant.app.agent.AgentSpeech
 import com.sextant.app.agent.AgentSpeechException
-import com.sextant.app.agent.parseMcpEndpoint
 import com.sextant.app.data.*
 import com.sextant.app.ui.components.LocalSnackbarHostState
 import com.sextant.app.ui.components.SextantAlertDialog
@@ -62,7 +72,14 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+private fun ClipData.imageUris(): List<Uri> {
+  if (!description.hasMimeType("image/*")) return emptyList()
+  return (0 until itemCount).mapNotNull { index ->
+    getItemAt(index).uri?.takeIf { it.scheme == "content" }
+  }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository, sharedItem: android.content.Intent?, consumeShare: (android.content.Intent) -> Unit, onBack: () -> Unit) {
   val calendarRequest by com.sextant.app.agent.CalendarAccess.request.collectAsState()
@@ -77,7 +94,7 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
   val ready by coordinator.ready.collectAsState()
   val conversationId by coordinator.conversationId.collectAsState()
   val history by coordinator.history.collectAsState()
-  var input by rememberSaveable(conversationId) { mutableStateOf("") }
+  val input = rememberSaveable(conversationId, saver = TextFieldState.Saver) { TextFieldState() }
   var pendingImages by rememberSaveable(conversationId) { mutableStateOf(emptyList<String>()) }
   var pendingDocuments by rememberSaveable(conversationId, stateSaver = documentListSaver) { mutableStateOf(emptyList()) }
   var attachmentError by remember(conversationId) { mutableStateOf<String?>(null) }
@@ -85,8 +102,10 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
   var showAttachments by remember { mutableStateOf(false) }
   var showWorkspace by rememberSaveable(conversationId) { mutableStateOf(false) }
   var showSkills by rememberSaveable(conversationId) { mutableStateOf(false) }
-  var skill by rememberSaveable(conversationId) { mutableStateOf(AgentSkill.NONE) }
-  var useMcp by rememberSaveable(conversationId) { mutableStateOf(false) }
+  var skillIds by rememberSaveable(conversationId) { mutableStateOf(emptyList<String>()) }
+  var reviewingSkill by rememberSaveable(conversationId) { mutableStateOf<String?>(null) }
+  var importingSkillLink by rememberSaveable(conversationId) { mutableStateOf<String?>(null) }
+  var mcpServerIds by rememberSaveable(conversationId) { mutableStateOf(emptyList<String>()) }
   val mcpRequest by coordinator.mcpApproval.request.collectAsState()
   val workspaceFiles = remember(conversation.messages) {
     conversation.messages.flatMap { it.documents }.filter { it.localAnalysis }.distinctBy { it.id }
@@ -94,29 +113,38 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
   val scope = rememberCoroutineScope()
   val snackbarHost = LocalSnackbarHostState.current
   val speech = rememberAgentSpeech(coordinator.settings, conversationId)
-  val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(AgentImageStore.MAX_IMAGES)) { uris ->
-    if (uris.isNotEmpty()) {
-      if (pendingImages.size + uris.size > AgentImageStore.MAX_IMAGES) attachmentError = "每条消息最多4张图片"
-      else scope.launch {
-        val targetId = conversationId
-        val imported = mutableListOf<String>()
-        var retained = false
-        preparingAttachment = "正在准备图片…"
-        attachmentError = null
-        try {
-          uris.forEach { imported += coordinator.images.import(it) }
-          if (targetId == coordinator.conversationId.value) {
-            pendingImages = pendingImages + imported
-            retained = true
-          }
-        } catch (cancelled: CancellationException) { throw cancelled }
-        catch (error: Exception) { attachmentError = error.message ?: "图片读取失败，请重新选择" }
-        finally {
-          if (!retained) withContext(NonCancellable) { imported.forEach { coordinator.images.removePending(it) } }
-          preparingAttachment = null
+  fun importImages(uris: List<Uri>, failureMessage: String) {
+    if (uris.isEmpty() || preparingAttachment != null || sharedItem != null ||
+      conversationId != coordinator.conversationId.value || coordinator.state.value.running) return
+    if (pendingImages.size + uris.size > AgentImageStore.MAX_IMAGES) {
+      attachmentError = "每条消息最多4张图片"
+      return
+    }
+    preparingAttachment = "正在准备图片…"
+    attachmentError = null
+    scope.launch {
+      val imported = mutableListOf<String>()
+      var retained = false
+      try {
+        uris.forEach { imported += coordinator.images.import(it) }
+        if (conversationId == coordinator.conversationId.value) {
+          pendingImages += imported
+          retained = true
         }
+      } catch (cancelled: CancellationException) {
+        throw cancelled
+      } catch (error: Exception) {
+        if (conversationId == coordinator.conversationId.value) {
+          attachmentError = (error as? IllegalArgumentException)?.message ?: failureMessage
+        }
+      } finally {
+        if (!retained) withContext(NonCancellable) { imported.forEach { coordinator.images.removePending(it) } }
+        preparingAttachment = null
       }
     }
+  }
+  val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(AgentImageStore.MAX_IMAGES)) { uris ->
+    importImages(uris, "图片读取失败，请重新选择")
   }
   val documentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
     if (uris.isEmpty()) return@rememberLauncherForActivityResult
@@ -160,7 +188,7 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
           pendingDocuments += document
           if (selected.isNotEmpty()) {
             val prompt = "请读取这份对账表。只为我选中的数据行 ${selected.joinToString { (it - 1).toString() }} 生成待确认的新增记账草稿（表头不计）。"
-            input = if (input.isBlank()) prompt else "$input\n$prompt"
+            input.setTextAndPlaceCursorAtEnd(if (input.text.isBlank()) prompt else "${input.text}\n$prompt")
           }
           retained = true
         }
@@ -191,11 +219,16 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
     settingsLoaded = true
   }
   fun saveSettings(updated: AgentSettings, onSaved: () -> Unit = {}) {
+    if (savingSettings) return
     savingSettings = true
     settingsError = null
     scope.launch {
       try {
         coordinator.settings.save(updated)
+        skillIds = updated.enabledSkills.map { it.id }.filter { it in skillIds }
+        val oldServers = settings.remoteServers.associateBy { it.id }
+        mcpServerIds = updated.remoteServers.filter { it.enabled && it.id in mcpServerIds &&
+          it.endpoint == oldServers[it.id]?.endpoint }.map { it.id }
         settings = updated
         onSaved()
       } catch (cancelled: CancellationException) {
@@ -216,7 +249,7 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
   val draftsByMessage = remember(messages, conversation.drafts) { agentDraftsByMessage(messages, conversation.drafts) }
   val lastUserMessage = messages.lastOrNull { it.role == "user" }
   var editingMessageId by rememberSaveable(conversationId) { mutableStateOf<String?>(null) }
-  var revisedText by rememberSaveable(conversationId) { mutableStateOf("") }
+  val revisedText = rememberSaveable(conversationId, saver = TextFieldState.Saver) { TextFieldState() }
   val editingMessage = lastUserMessage?.takeIf { it.id == editingMessageId && !conversation.running }
   LaunchedEffect(sharedItem, ready, conversationId, preparingAttachment) {
     val item = sharedItem ?: return@LaunchedEffect
@@ -235,7 +268,9 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
         pendingImages += id
       }
       val sharedText = item.getStringExtra(android.content.Intent.EXTRA_TEXT).orEmpty()
-      if (sharedText.isNotBlank()) input = listOf(input, sharedText).filter { it.isNotBlank() }.joinToString("\n")
+      if (sharedText.isNotBlank()) input.setTextAndPlaceCursorAtEnd(
+        listOf(input.text, sharedText).filter { it.isNotBlank() }.joinToString("\n"),
+      )
     } catch (cancelled: CancellationException) {
       throw cancelled
     } catch (error: Exception) {
@@ -252,11 +287,32 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
   val streamedPrefix = remember(conversationId, conversation.runId) { mutableStateOf<String?>(null) }
   val chatScroll = rememberAgentChatScrollState(conversationId)
   val list = chatScroll.list
+  val skillProposal = conversation.skillProposal?.takeUnless { proposal ->
+    settings.customSkills.any { it.id == proposal.runId }
+  }
   var ledger by remember { mutableStateOf(AppState()) }
   LaunchedEffect(conversation.drafts, ready) {
     if (ready && conversation.drafts.any { it.status != "superseded" }) ledger = repository.loadState(projection = StateProjection.Settings)
   }
   val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+  SextantPageContent(
+    targetState = showSettings,
+    depth = { if (it) 1 else 0 },
+    modifier = Modifier.fillMaxSize(),
+    backTarget = false,
+    onBack = { showSettings = false },
+  ) { settingsPage ->
+    if (settingsPage) {
+      AgentSettingsScreen(settings, savingSettings, settingsError,
+        onBack = { showSettings = false },
+        onSave = ::saveSettings,
+        onSkillTaskInChat = { prompt ->
+          val request = if (input.text.isBlank()) prompt else "$prompt\n${input.text}"
+          if (request.length <= 6000) input.setTextAndPlaceCursorAtEnd(request)
+          showSettings = false
+        })
+      return@SextantPageContent
+    }
   Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
     Row(Modifier.widthIn(max = 760.dp).fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
       IconButton(onClick = onBack) { SymbolIcon(R.drawable.symbol_arrow_back, "返回") }
@@ -265,7 +321,7 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
       IconButton(onClick = { coordinator.newConversation(discardDocuments = pendingDocuments.map { it.id }) }, enabled = ready && !conversation.running && !importing) {
         SymbolIcon(R.drawable.symbol_add_comment, "新对话")
       }
-      IconButton(onClick = { showSettings = true }, enabled = settingsLoaded && !savingSettings) { SymbolIcon(R.drawable.symbol_settings, "连接 DeepSeek") }
+      IconButton(onClick = { showSettings = true }, enabled = settingsLoaded && !savingSettings && !conversation.running) { SymbolIcon(R.drawable.symbol_settings, "助手设置") }
     }
     HorizontalDivider()
     Box(Modifier.weight(1f).widthIn(max = 760.dp).fillMaxWidth()) {
@@ -284,7 +340,7 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
               AgentUserMessage(
                 message, coordinator.images,
                 onEdit = if (canEdit) ({
-                  revisedText = message.text
+                  revisedText.setTextAndPlaceCursorAtEnd(message.text)
                   editingMessageId = message.id
                 }) else null,
               )
@@ -354,17 +410,57 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
       if (conversation.status == "failed") item(key = "chat-status") {
         Text(conversation.error ?: conversation.activity, color = MaterialTheme.colorScheme.error)
       }
+      skillProposal?.let { proposal ->
+        item(key = "skill-proposal-${proposal.runId}") {
+          OutlinedCard(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+              Text(proposal.content.name, style = MaterialTheme.typography.titleSmall)
+              Text(proposal.content.description, style = MaterialTheme.typography.bodyMedium)
+              Row {
+                TextButton(enabled = settingsLoaded && !savingSettings, onClick = {
+                  settingsError = null
+                  reviewingSkill = proposal.runId
+                }) { Text("审阅技能草稿") }
+                TextButton(onClick = { coordinator.dismissSkillProposal(proposal) }) { Text("舍弃") }
+              }
+            }
+          }
+        }
+      }
+      conversation.skillResults?.let { results ->
+        item(key = "skill-results-${results.runId}") {
+          OutlinedCard(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+              Text("可安装的技能", style = MaterialTheme.typography.titleSmall)
+              results.candidates.forEach { candidate ->
+                val installed = settings.customSkills.any { it.sourceUrl == candidate.url }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                  Column(Modifier.weight(1f)) {
+                    Text(candidate.name, style = MaterialTheme.typography.bodyMedium)
+                    Text(candidate.url.removePrefix("https://"), style = MaterialTheme.typography.bodySmall,
+                      maxLines = 2, overflow = TextOverflow.Ellipsis)
+                  }
+                  TextButton(enabled = settingsLoaded && !savingSettings && !installed, onClick = {
+                    settingsError = null
+                    importingSkillLink = candidate.url
+                  }) { Text(if (installed) "已安装" else "预览安装") }
+                }
+              }
+            }
+          }
+        }
+      }
       commandError?.let { error -> item(key = "chat-command-error") {
         Text(error, color = MaterialTheme.colorScheme.error)
         TextButton(onClick = coordinator::dismissError) { Text("知道了") }
       } }
       item(key = "chat-bottom-anchor") { Spacer(Modifier.height(1.dp)) }
     }
-    if (ready && input.isBlank() && pendingImages.isEmpty() && pendingDocuments.isEmpty() && messages.isEmpty() && !conversation.running && commandError == null && conversation.error == null && conversation.drafts.isEmpty()) {
+    if (ready && input.text.isBlank() && pendingImages.isEmpty() && pendingDocuments.isEmpty() && messages.isEmpty() && !conversation.running && commandError == null && conversation.error == null && conversation.drafts.isEmpty()) {
       Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
         SymbolIcon(R.drawable.symbol_chat_bubble, null, tint = MaterialTheme.colorScheme.primary)
         Text("想从哪笔账聊起？", Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.titleLarge)
-        AssistChip(onClick = { input = "这个月的钱主要花在哪些地方？" }, label = { Text("看看本月开支") })
+        AssistChip(onClick = { input.setTextAndPlaceCursorAtEnd("这个月的钱主要花在哪些地方？") }, label = { Text("看看本月开支") })
       }
     }
     if (!chatScroll.following) {
@@ -391,8 +487,8 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
       val composerFocus = remember { FocusRequester() }
       if (visibleEditing && editing) LaunchedEffect(Unit) { composerFocus.requestFocus() }
       val hasInput = if (visibleEditing && editingMessage != null) {
-        revisedText.isNotBlank() || editingMessage.images.isNotEmpty() || editingMessage.documents.isNotEmpty()
-      } else input.isNotBlank() || pendingImages.isNotEmpty() || pendingDocuments.isNotEmpty()
+        revisedText.text.isNotBlank() || editingMessage.images.isNotEmpty() || editingMessage.documents.isNotEmpty()
+      } else input.text.isNotBlank() || pendingImages.isNotEmpty() || pendingDocuments.isNotEmpty()
       Column(horizontalAlignment = Alignment.CenterHorizontally) {
         if (!visibleEditing && pendingImages.isNotEmpty()) Box(Modifier.padding(horizontal = 20.dp)) {
           AgentMessageImages(pendingImages, coordinator.images, onRemove = if (conversation.running || importing) null else { id ->
@@ -402,7 +498,7 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
         }
         if (!visibleEditing && pendingDocuments.isNotEmpty()) Column(Modifier.padding(horizontal = 20.dp)) {
           pendingDocuments.forEach { document ->
-            AgentDocumentRow(document, onModeChange = if (conversation.running || importing || !document.supportsLocalAnalysis) null else { local ->
+            AgentDocumentRow(document, scriptEnabled = settings.scriptEnabled, onModeChange = if (conversation.running || importing || !document.supportsLocalAnalysis) null else { local ->
               pendingDocuments = pendingDocuments.map {
                 if (it.id == document.id) it.copy(localAnalysis = local) else it
               }
@@ -414,13 +510,16 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
             })
           }
         }
-        if (!visibleEditing && skill != AgentSkill.NONE) {
+        if (!visibleEditing && skillIds.isNotEmpty()) {
           TextButton(onClick = { showSkills = true }, enabled = !conversation.running) {
-            Text(skill.label)
+            Text(settings.enabledSkills.filter { it.id in skillIds }.joinToString("、") { it.content.name },
+              maxLines = 1, overflow = TextOverflow.Ellipsis)
           }
         }
-        if (!visibleEditing && useMcp) {
-          TextButton(onClick = { useMcp = false }, enabled = !conversation.running) { Text("本轮远程 MCP 已启用 · 移除") }
+        if (!visibleEditing && mcpServerIds.isNotEmpty()) {
+          TextButton(onClick = { showSkills = true }, enabled = !conversation.running) {
+            Text("本轮已选 ${mcpServerIds.size} 个 MCP 服务")
+          }
         }
         if (!visibleEditing && (importing || attachmentError != null)) Text(attachmentError ?: preparingAttachment ?: "正在接收分享…",
           modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall,
@@ -438,19 +537,26 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
               }
               commandError?.let { Text(it, Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.error) }
             }
-            TextField(value = if (visibleEditing) revisedText else input, onValueChange = {
-              if (it.length <= 6000) {
-                if (visibleEditing) revisedText = it else input = it
-              }
-            },
-              modifier = Modifier.fillMaxWidth().focusRequester(composerFocus), placeholder = { Text(if (visibleEditing || (pendingImages.isEmpty() && pendingDocuments.isEmpty()))
+            val receiveImages = if (visibleEditing || editing) Modifier else Modifier.contentReceiver(
+              ReceiveContentListener { content ->
+                val images = content.clipEntry.clipData.imageUris()
+                if (images.isEmpty()) content else {
+                  importImages(images, "图片读取失败，请重新复制后再粘贴")
+                  content.consume { it.uri in images }
+                }
+              },
+            )
+            TextField(state = if (visibleEditing) revisedText else input,
+              inputTransformation = InputTransformation.maxLength(6000),
+              modifier = Modifier.fillMaxWidth().focusRequester(composerFocus).then(receiveImages),
+              placeholder = { Text(if (visibleEditing || (pendingImages.isEmpty() && pendingDocuments.isEmpty()))
                 "说说想记或想了解的…" else "补充说明，或直接发送附件") },
               colors = TextFieldDefaults.colors(
                 focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
                 disabledContainerColor = Color.Transparent, focusedIndicatorColor = Color.Transparent,
                 unfocusedIndicatorColor = Color.Transparent, disabledIndicatorColor = Color.Transparent,
               ),
-              maxLines = 5, enabled = ready && !conversation.running)
+              lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 5), enabled = ready && !conversation.running)
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
               Box {
                 IconButton(modifier = Modifier.size(48.dp),
@@ -470,14 +576,12 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
                     })
                   DropdownMenuItem(text = { Text("从对话工作区选择") }, enabled = workspaceFiles.isNotEmpty(),
                     onClick = { showAttachments = false; showWorkspace = true })
-                  DropdownMenuItem(text = { Text("选择 Skill") },
-                    onClick = { showAttachments = false; showSkills = true })
-                  if (settings.mcpEndpoint.isNotBlank()) {
-                    DropdownMenuItem(text = { Text("启用本轮远程 MCP") }, enabled = !useMcp,
-                      onClick = { showAttachments = false; useMcp = true })
-                  }
                 }
               }
+              IconButton(
+                enabled = settingsLoaded && !savingSettings && !conversation.running && !visibleEditing,
+                onClick = { showSkills = true },
+              ) { SymbolIcon(R.drawable.symbol_tune, "本轮工具") }
               Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                 TextButton(
                   onClick = { showModelMenu = true },
@@ -538,13 +642,13 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
                       chatScroll.requestBottom()
                       if (Build.VERSION.SDK_INT >= 33) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
                       if (visibleEditing && editingMessage != null) {
-                        coordinator.editLastMessage(conversationId, editingMessage.id, revisedText) { editingMessageId = null }
-                      } else coordinator.send(input, pendingImages, pendingDocuments, skill = skill, useMcp = useMcp) {
-                        input = ""
+                        coordinator.editLastMessage(conversationId, editingMessage.id, revisedText.text.toString()) { editingMessageId = null }
+                      } else coordinator.send(input.text.toString(), pendingImages, pendingDocuments, skillIds = skillIds, mcpServerIds = mcpServerIds) {
+                        input.clearText()
                         pendingImages = emptyList()
                         pendingDocuments = emptyList()
-                        skill = AgentSkill.NONE
-                        useMcp = false
+                        skillIds = emptyList()
+                        mcpServerIds = emptyList()
                         attachmentError = null
                       }
                     }
@@ -565,15 +669,13 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
       }
     }
   }
+  }
   if (!showSettings) settingsError?.let { message ->
     LaunchedEffect(message) {
       snackbarHost.showSnackbar(message)
       if (settingsError == message) settingsError = null
     }
   }
-  if (showSettings) AgentConnectionDialog(settings, savingSettings, settingsError,
-    onDismiss = { showSettings = false },
-    onSave = { updated -> saveSettings(updated) { showSettings = false } })
   if (showWorkspace) {
     SextantAlertDialog(onDismissRequest = { showWorkspace = false }, title = { Text("对话工作区") },
       text = {
@@ -589,22 +691,38 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
       }, confirmButton = { TextButton(onClick = { showWorkspace = false }) { Text("完成") } })
   }
   if (showSkills) {
-    SextantAlertDialog(onDismissRequest = { showSkills = false }, title = { Text("选择 Skill") },
-      text = {
-        Column {
-          AgentSkill.entries.forEach { option ->
-            TextButton(onClick = { skill = option; showSkills = false }) {
-              Text(if (option == skill) "已选 · ${option.label}" else option.label)
-            }
-          }
+    AgentTurnOptions(settings, skillIds, mcpServerIds, onSkill = { id, selected ->
+      skillIds = if (selected) (skillIds + id).distinct() else skillIds - id
+    }, onMcp = { id, selected ->
+      mcpServerIds = if (selected) (mcpServerIds + id).distinct() else mcpServerIds - id
+    },
+      onDismiss = { showSkills = false },
+      onManage = { showSkills = false; showSettings = true })
+  }
+  skillProposal?.takeIf { it.runId == reviewingSkill }?.let { proposal ->
+    AgentSkillEditor("审阅技能草稿", proposal.content, initiallyEnabled = true, saving = savingSettings,
+      error = settingsError, onDismiss = { if (!savingSettings) reviewingSkill = null },
+      onSave = { content, enabled ->
+        val updated = settings.customSkills + AgentCustomSkill(proposal.runId, content, enabled)
+        saveSettings(settings.copy(customSkills = updated)) {
+          reviewingSkill = null
+          coordinator.dismissSkillProposal(proposal)
         }
-      }, confirmButton = { TextButton(onClick = { showSkills = false }) { Text("关闭") } })
+      })
+  }
+  importingSkillLink?.let { link ->
+    AgentSkillImportSheet(link, settings.customSkills, savingSettings, settingsError,
+      onDismiss = { importingSkillLink = null },
+      onInstall = { skill ->
+        saveSettings(settings.copy(customSkills = settings.customSkills + skill)) { importingSkillLink = null }
+      })
   }
   mcpRequest?.let { request ->
     SextantAlertDialog(onDismissRequest = { request.decide(false) }, title = { Text("执行远程工具？") },
       text = {
         Column(Modifier.heightIn(max = 340.dp).verticalScroll(rememberScrollState()),
           verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          Text(request.serverName, style = MaterialTheme.typography.titleSmall)
           Text(request.destination)
           Text(request.tool, style = MaterialTheme.typography.titleSmall)
           SelectionContainer { Text(request.arguments, style = MaterialTheme.typography.bodySmall) }
@@ -623,7 +741,7 @@ private val documentListSaver = Saver<List<AgentDocument>, String>(
 )
 
 @Composable
-private fun AgentDocumentRow(document: AgentDocument, onModeChange: ((Boolean) -> Unit)? = null, onRemove: (() -> Unit)? = null) {
+private fun AgentDocumentRow(document: AgentDocument, scriptEnabled: Boolean = true, onModeChange: ((Boolean) -> Unit)? = null, onRemove: (() -> Unit)? = null) {
   var showMode by remember(document.id) { mutableStateOf(false) }
   Row(Modifier.fillMaxWidth().heightIn(min = 32.dp), verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -638,7 +756,7 @@ private fun AgentDocumentRow(document: AgentDocument, onModeChange: ((Boolean) -
             SymbolIcon(R.drawable.symbol_expand_more, "更改处理方式", Modifier.size(16.dp))
           }
           DropdownMenu(expanded = showMode, onDismissRequest = { showMode = false }) {
-            DropdownMenuItem(text = { Text("设备端分析") },
+            DropdownMenuItem(text = { Text(if (scriptEnabled) "设备端分析" else "设备端分析（JavaScript 已关闭）") }, enabled = scriptEnabled,
               onClick = { showMode = false; onModeChange(true) })
             DropdownMenuItem(text = { Text("发送时上传至 DeepSeek") },
               onClick = { showMode = false; onModeChange(false) })
@@ -733,7 +851,13 @@ private fun AgentUserMessage(
     Box(Modifier.widthIn(max = bubbleWidth)) {
       Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.secondaryContainer,
         modifier = interaction) {
-        AgentMessageContent(message, images, Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+          if (message.referencedSkills.isNotEmpty()) {
+            Text("技能 · " + message.referencedSkills.joinToString("、") { it.name },
+              style = MaterialTheme.typography.labelSmall)
+          }
+          AgentMessageContent(message, images, Modifier)
+        }
       }
       DropdownMenu(expanded = showMenu && hasActions, onDismissRequest = { showMenu = false }) {
         if (message.text.isNotBlank()) DropdownMenuItem(text = { Text("复制") }, onClick = {
@@ -833,53 +957,35 @@ private fun AgentModelOption(label: String, selected: Boolean, enabled: Boolean,
   }
 }
 
-private val agentModelPresets = listOf("deepseek-flash", "deepseek-v4-pro")
+internal val agentModelPresets = listOf("deepseek-flash", "deepseek-v4-pro")
 
-private fun AgentSettings.savedCustomModel(): String? =
+internal fun AgentSettings.savedCustomModel(): String? =
   (customModel ?: model).takeUnless { it in agentModelPresets }
 
 @Composable
-private fun AgentConnectionDialog(settings: AgentSettings, saving: Boolean, error: String?, onDismiss: () -> Unit, onSave: (AgentSettings) -> Unit) {
+internal fun AgentConnectionDialog(settings: AgentSettings, saving: Boolean, error: String?, onDismiss: () -> Unit, onSave: (AgentSettings) -> Unit) {
   var key by remember { mutableStateOf(settings.apiKey) }
   var customModel by remember { mutableStateOf(settings.savedCustomModel().orEmpty()) }
-  var mcpEndpoint by remember { mutableStateOf(settings.mcpEndpoint) }
-  var mcpToken by remember { mutableStateOf(settings.mcpToken) }
-  var mcpError by remember { mutableStateOf<String?>(null) }
-  SextantAlertDialog(onDismissRequest = { if (!saving) onDismiss() }, title = { Text("Agent 连接") },
+  SextantAlertDialog(onDismissRequest = { if (!saving) onDismiss() }, title = { Text("DeepSeek 连接") },
     text = { Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
       Text("使用你自己的 API Key，费用由 DeepSeek 账户承担。Key 加密保存在本机，不进入账本备份。")
       OutlinedTextField(key, { key = it }, label = { Text("API Key") }, singleLine = true,
         visualTransformation = PasswordVisualTransformation(), enabled = !saving)
       OutlinedTextField(customModel, { if (it.length <= 100) customModel = it }, label = { Text("自定义模型（可选）") },
         singleLine = true, enabled = !saving)
-    OutlinedTextField(mcpEndpoint, { if (it.length <= 1024) mcpEndpoint = it }, label = { Text("远程 MCP HTTPS 地址（可选）") },
-      singleLine = true, enabled = !saving)
-    if (mcpEndpoint.isNotBlank()) {
-      OutlinedTextField(mcpToken, { if (it.length <= 2048) mcpToken = it }, label = { Text("Bearer 令牌（可选）") },
-        singleLine = true, visualTransformation = PasswordVisualTransformation(), enabled = !saving)
-    }
-    mcpError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
       error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     } },
     confirmButton = { TextButton(enabled = !saving, onClick = {
       val custom = customModel.trim().takeUnless { it.isEmpty() || it in agentModelPresets }
       val model = if (settings.model in agentModelPresets) settings.model else custom ?: agentModelPresets.first()
-    val endpoint = mcpEndpoint.trim()
-    val token = if (endpoint.isBlank()) "" else mcpToken.trim()
-    val validation = runCatching {
-      if (endpoint.isNotBlank()) parseMcpEndpoint(endpoint)
-      require(token.all { it.code in 33..126 }) { "Bearer 令牌格式无效" }
-    }
-    mcpError = validation.exceptionOrNull()?.message
-    if (validation.isSuccess) onSave(settings.copy(apiKey = key.trim(), model = model, customModel = custom,
-      mcpEndpoint = endpoint, mcpToken = token))
+      onSave(settings.copy(apiKey = key.trim(), model = model, customModel = custom))
     }) {
       Text(if (saving) "保存中…" else "保存")
     } },
     dismissButton = { TextButton(onClick = onDismiss, enabled = !saving) { Text("取消") } })
 }
 
-private fun AgentReasoning.displayName(): String = when (this) {
+internal fun AgentReasoning.displayName(): String = when (this) {
   AgentReasoning.DEFAULT -> "模型默认"
   AgentReasoning.DISABLED -> "关闭思考"
   AgentReasoning.LOW -> "低"
