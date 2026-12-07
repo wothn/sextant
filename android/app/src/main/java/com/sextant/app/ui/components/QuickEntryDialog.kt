@@ -40,6 +40,8 @@ import com.sextant.app.data.AppState
 import com.sextant.app.data.Category
 import com.sextant.app.data.TransactionListItem
 import com.sextant.app.data.TransactionType
+import com.sextant.app.data.localMillisToUtcPickerMillis
+import com.sextant.app.data.withUtcPickerDate
 import com.sextant.app.ui.theme.SextantColors
 import com.sextant.app.ui.theme.argbColor
 import com.sextant.app.ui.util.displayName
@@ -407,18 +409,13 @@ fun QuickEntryDialog(
     )
   }
   if (showDatePicker) {
-    val pickerState = androidx.compose.material3.rememberDatePickerState(initialSelectedDateMillis = transactionDate)
+    val pickerState = rememberDatePickerState(initialSelectedDateMillis = localMillisToUtcPickerMillis(transactionDate))
     SextantDatePickerDialog(
       onDismissRequest = { showDatePicker = false },
       confirmButton = {
         SextantTextButton(onClick = {
           pickerState.selectedDateMillis?.let { selected ->
-            val old = Calendar.getInstance().apply { timeInMillis = transactionDate }
-            transactionDate = Calendar.getInstance().apply {
-              timeInMillis = selected
-              set(Calendar.HOUR_OF_DAY, old.get(Calendar.HOUR_OF_DAY))
-              set(Calendar.MINUTE, old.get(Calendar.MINUTE))
-            }.timeInMillis
+            transactionDate = transactionDate.withUtcPickerDate(selected)
           }
           showDatePicker = false
         }) { Text("确定") }

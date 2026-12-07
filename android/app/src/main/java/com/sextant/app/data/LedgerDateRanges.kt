@@ -40,8 +40,15 @@ internal fun dayRangeOf(millis: Long): Pair<Long, Long> {
 
 /** Material3 日期选择器返回的是 UTC 当天零点，换算成本地时区的当天零点。 */
 internal fun utcPickerMillisToLocalStartOfDay(utcMillis: Long): Long =
-  Instant.ofEpochMilli(utcMillis).atZone(ZoneOffset.UTC).toLocalDate().toStartOfDayMillis()
+  utcPickerDate(utcMillis).toStartOfDayMillis()
 
 /** 本地时间戳换算成日期选择器需要的 UTC 当天零点。 */
 internal fun localMillisToUtcPickerMillis(millis: Long): Long =
   millis.toLocalDate().atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+
+/** 应用日期选择结果，保留交易原有的本地时间。 */
+internal fun Long.withUtcPickerDate(utcMillis: Long): Long =
+  Instant.ofEpochMilli(this).atZone(zone()).with(utcPickerDate(utcMillis)).toInstant().toEpochMilli()
+
+private fun utcPickerDate(utcMillis: Long): LocalDate =
+  Instant.ofEpochMilli(utcMillis).atZone(ZoneOffset.UTC).toLocalDate()
