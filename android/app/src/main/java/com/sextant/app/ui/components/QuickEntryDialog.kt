@@ -26,7 +26,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -48,7 +47,6 @@ import com.sextant.app.ui.util.displayName
 import com.sextant.app.ui.util.formatAmountPlain
 import com.sextant.app.ui.util.label
 import com.sextant.app.ui.util.parseAmountCents
-import kotlinx.coroutines.flow.first
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
@@ -56,7 +54,7 @@ import java.util.Locale
 private enum class EntryPanel { Form, Category, Source }
 
 @Composable
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 fun QuickEntryDialog(
   state: AppState,
   editing: TransactionListItem? = null,
@@ -139,6 +137,8 @@ fun QuickEntryDialog(
     // Keep boundary flings inside selection lists instead of moving the sheet.
     sheetGesturesEnabled = panel == EntryPanel.Form && !saving,
   ) {
+    val keyboard = LocalSoftwareKeyboardController.current
+    val imeVisible = WindowInsets.isImeVisible
     val focus = LocalFocusManager.current
     val submit = {
       val cents = parseAmountCents(amountText)
@@ -148,6 +148,7 @@ fun QuickEntryDialog(
         onSubmit(type, cents, categoryId, paymentMethodId, description.trim(), transactionDate, rememberMerchant && canRememberMerchant)
       }
     }
+    BackHandler(enabled = imeVisible && !saving) { keyboard?.hide() }
     BackHandler(enabled = saving) { /* Keep the editor open until the save completes. */ }
     SextantSharedPageContent(
       targetState = panel,
@@ -197,12 +198,9 @@ fun QuickEntryDialog(
           when (visiblePanel) {
             EntryPanel.Form -> {
               val amountFocus = remember { FocusRequester() }
-              val windowInfo = LocalWindowInfo.current
-              val keyboard = LocalSoftwareKeyboardController.current
               LaunchedEffect(focusNewAmount, panel) {
                 if (focusNewAmount && panel == EntryPanel.Form) {
-                  // Start the IME as soon as the dialog can receive input, while the sheet is opening.
-                  snapshotFlow { windowInfo.isWindowFocused }.first { it }
+                  // Establish the text input session as the sheet enters composition.
                   if (amountFocus.requestFocus()) {
                     keyboard?.show()
                     focusNewAmount = false
