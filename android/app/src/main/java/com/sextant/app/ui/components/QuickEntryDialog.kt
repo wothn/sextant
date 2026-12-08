@@ -201,9 +201,8 @@ fun QuickEntryDialog(
               val keyboard = LocalSoftwareKeyboardController.current
               LaunchedEffect(focusNewAmount, panel) {
                 if (focusNewAmount && panel == EntryPanel.Form) {
-                  snapshotFlow { sheetState.currentValue == SheetValue.Expanded && windowInfo.isWindowFocused }
-                    .first { it }
-                  withFrameNanos { }
+                  // Start the IME as soon as the dialog can receive input, while the sheet is opening.
+                  snapshotFlow { windowInfo.isWindowFocused }.first { it }
                   if (amountFocus.requestFocus()) {
                     keyboard?.show()
                     focusNewAmount = false
