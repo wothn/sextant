@@ -54,8 +54,7 @@ import com.mikepenz.markdown.m3.markdownTypography
 import com.mikepenz.markdown.model.rememberMarkdownState
 import com.sextant.app.R
 import com.sextant.app.ui.components.SymbolIcon
-import com.sextant.app.ui.components.SextantSharedPageContent
-import com.sextant.app.ui.components.sharedPageBounds
+import com.sextant.app.ui.components.SextantPageContent
 import com.sextant.app.agent.AgentCoordinator
 import com.sextant.app.agent.AgentSpeech
 import com.sextant.app.agent.AgentSpeechException
@@ -388,9 +387,8 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
     if (ready && conversation.drafts.any { it.status != "superseded" }) ledger = repository.loadState(projection = StateProjection.Settings)
   }
   val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
-  SextantSharedPageContent(
+  SextantPageContent(
     targetState = showSettings,
-    sharedKeys = setOf("助手设置"),
     depth = { if (it) 1 else 0 },
     modifier = Modifier.fillMaxSize(),
     backTarget = false,
@@ -407,22 +405,17 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
           if (request.length <= 6000) input.setTextAndPlaceCursorAtEnd(request)
           showSettings = false
         })
-      return@SextantSharedPageContent
+      return@SextantPageContent
     }
   Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
     Row(Modifier.widthIn(max = 760.dp).fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
       IconButton(onClick = onBack) { SymbolIcon(R.drawable.symbol_arrow_back, "返回") }
-      Box(Modifier.weight(1f)) {
-        Text("账本助手", sharedPageBounds("账本助手"), style = MaterialTheme.typography.titleMedium,
-          maxLines = 1, overflow = TextOverflow.Ellipsis)
-      }
+      Text("账本助手", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
       IconButton(onClick = { showHistory = true }, enabled = ready && !importing) { SymbolIcon(R.drawable.symbol_history, "对话历史") }
       IconButton(onClick = { coordinator.newConversation(discardDocuments = pendingDocuments.map { it.id }) }, enabled = ready && !conversation.running && !importing) {
         SymbolIcon(R.drawable.symbol_add_comment, "新对话")
       }
-      IconButton(onClick = { showSettings = true }, enabled = settingsLoaded && !savingSettings && !conversation.running) {
-        SymbolIcon(R.drawable.symbol_settings, "助手设置", modifier = sharedPageBounds("助手设置"))
-      }
+      IconButton(onClick = { showSettings = true }, enabled = settingsLoaded && !savingSettings && !conversation.running) { SymbolIcon(R.drawable.symbol_settings, "助手设置") }
     }
     HorizontalDivider()
     Box(Modifier.weight(1f).widthIn(max = 760.dp).fillMaxWidth()) {
@@ -579,9 +572,8 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
         .pointerInput(Unit) { detectTapGestures(onTap = {}) })
     }
     }
-    SextantSharedPageContent(
+    SextantPageContent(
       targetState = editing,
-      sharedKeys = setOf("agent-composer"),
       depth = { if (it) 1 else 0 },
       backTarget = false,
       onBack = closeEditing,
@@ -627,8 +619,7 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
           modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall,
           color = if (attachmentError != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
         Surface(
-          modifier = Modifier.widthIn(max = 760.dp).fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)
-            .then(sharedPageBounds("agent-composer")),
+          modifier = Modifier.widthIn(max = 760.dp).fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
           shape = MaterialTheme.shapes.extraLarge,
           color = MaterialTheme.colorScheme.surfaceContainer,
         ) {

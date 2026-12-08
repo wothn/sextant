@@ -7,7 +7,6 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.lifecycleScope
 import com.sextant.app.automation.AutomationNotifier
@@ -52,7 +51,6 @@ class MainActivity : ComponentActivity() {
 
   @Suppress("DEPRECATION")
   override fun onCreate(savedInstanceState: Bundle?) {
-    installSplashScreen()
     super.onCreate(savedInstanceState)
     if (savedInstanceState == null) receiveShare(intent)
     else sharedItems = savedInstanceState.getParcelableArrayList<Intent>("agentShares").orEmpty()

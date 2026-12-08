@@ -2,8 +2,6 @@ package com.sextant.app.ui.components
 
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedContentScope
-import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.CubicBezierEasing
@@ -40,44 +38,6 @@ private val LocalBackActive = staticCompositionLocalOf { true }
 private const val BackSlideDurationMillis = 240
 private const val BackPreviewFraction = 0.85f
 private val BackPreviewEasing = CubicBezierEasing(0f, 0f, 0f, 1f)
-
-private val LocalSharedPageBounds =
-  staticCompositionLocalOf<(@Composable (Any) -> Modifier)?> { null }
-
-@Composable
-internal fun sharedPageBounds(key: Any): Modifier =
-  LocalSharedPageBounds.current?.invoke(key) ?: Modifier
-
-/** Each nested navigation level owns its keys and lets ancestor keys pass through. */
-@Composable
-internal fun <T> SextantSharedPageContent(
-  targetState: T,
-  depth: (T) -> Int,
-  sharedKeys: Set<Any>,
-  modifier: Modifier = Modifier,
-  backTarget: T = targetState,
-  backEnabled: Boolean = true,
-  onBack: (() -> Unit)? = null,
-  content: @Composable (T) -> Unit,
-) {
-  val parent = LocalSharedPageBounds.current
-  SharedTransitionLayout(modifier) {
-    SextantPageContent(targetState, depth, backTarget = backTarget, backEnabled = backEnabled, onBack = onBack) { page ->
-      val pageScope = this
-      val bounds: @Composable (Any) -> Modifier = { key ->
-        if (key in sharedKeys) {
-          Modifier.sharedBounds(
-            sharedContentState = rememberSharedContentState(key),
-            animatedVisibilityScope = pageScope,
-          )
-        } else {
-          parent?.invoke(key) ?: Modifier
-        }
-      }
-      CompositionLocalProvider(LocalSharedPageBounds provides bounds) { content(page) }
-    }
-  }
-}
 
 /**
  * 动效包装层。
@@ -131,7 +91,7 @@ fun <T> SextantPageContent(
   backTarget: T = targetState,
   backEnabled: Boolean = true,
   onBack: (() -> Unit)? = null,
-  content: @Composable AnimatedContentScope.(T) -> Unit,
+  content: @Composable (T) -> Unit,
 ) {
   val spatial = SextantMotion.defaultSpatial<IntOffset>()
   val size = SextantMotion.defaultSpatial<IntSize>()

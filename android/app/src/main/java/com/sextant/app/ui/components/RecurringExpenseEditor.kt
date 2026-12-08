@@ -3,7 +3,6 @@ package com.sextant.app.ui.components
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -110,9 +109,8 @@ fun RecurringExpenseEditor(
     sheetGesturesEnabled = panel == RecurringPanel.Form,
   ) {
     val focus = LocalFocusManager.current
-    SextantSharedPageContent(
+    SextantPageContent(
       targetState = panel,
-      sharedKeys = setOf("分类", "来源"),
       depth = { if (it == RecurringPanel.Form) 0 else 1 },
       modifier = Modifier.fillMaxWidth(),
       backTarget = RecurringPanel.Form,
@@ -133,21 +131,14 @@ fun RecurringExpenseEditor(
                 contentDescription = if (inCategoryChildren) "返回全部分类" else "返回周期支出")
             }
           }
-          val headingKey = when (visiblePanel) {
-            RecurringPanel.Form -> null
-            RecurringPanel.Category -> "分类"
-            RecurringPanel.Source -> "来源"
-          }
-          Box(Modifier.weight(1f)) {
-            SextantHeading(
-              when (visiblePanel) {
-                RecurringPanel.Form -> if (editing == null) "添加周期支出" else "编辑周期支出"
-                RecurringPanel.Category -> "选择分类"
-                RecurringPanel.Source -> "选择来源"
-              },
-              modifier = headingKey?.let { sharedPageBounds(it) } ?: Modifier,
-            )
-          }
+          SextantHeading(
+            when (visiblePanel) {
+              RecurringPanel.Form -> if (editing == null) "添加周期支出" else "编辑周期支出"
+              RecurringPanel.Category -> "选择分类"
+              RecurringPanel.Source -> "选择来源"
+            },
+            modifier = Modifier.weight(1f),
+          )
           if (visiblePanel == RecurringPanel.Form && onDelete != null) {
             SextantTextButton(onClick = onDelete) { Text("删除", color = SextantColors.Danger) }
           }

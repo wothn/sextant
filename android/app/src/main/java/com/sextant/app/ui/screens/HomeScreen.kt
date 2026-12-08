@@ -21,7 +21,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import com.sextant.app.R
-import com.sextant.app.ui.components.sharedPageBounds
 import com.sextant.app.ui.components.CategoryIcon
 import com.sextant.app.ui.components.SymbolIcon
 import com.sextant.app.ui.components.categoryIcon
@@ -84,7 +83,6 @@ fun HomeScreen(
   onOpenCalendar: () -> Unit,
   onOpenAgent: () -> Unit = {},
   onCreateEntry: () -> Unit = {},
-  calendarIconModifier: Modifier = Modifier,
 ) {
   var showFilters by rememberSaveable { mutableStateOf(false) }
   val categoriesById = remember(state.categories) { state.categories.associateBy { it.id } }
@@ -108,17 +106,12 @@ fun HomeScreen(
       modifier = Modifier.padding(horizontal = 20.dp),
       actions = {
         SextantTonalIconButton(onClick = onOpenCalendar) {
-          SymbolIcon(
-            R.drawable.symbol_calendar_month,
-            contentDescription = "收支日历",
-            modifier = calendarIconModifier.size(24.dp),
-            tint = SextantColors.AccentStrong,
-          )
+          SymbolIcon(R.drawable.symbol_calendar_month, contentDescription = "收支日历", modifier = Modifier.size(24.dp))
         }
         Spacer(Modifier.width(8.dp))
         FilterTrigger(filter) { showFilters = true }
         Spacer(Modifier.width(8.dp))
-        SextantTextButton(onClick = onOpenAgent) { Text("助手", sharedPageBounds("账本助手"), maxLines = 1) }
+        SextantTextButton(onClick = onOpenAgent) { Text("助手", maxLines = 1) }
       },
     )
     LazyColumn(

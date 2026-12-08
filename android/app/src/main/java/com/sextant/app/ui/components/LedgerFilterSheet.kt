@@ -9,7 +9,6 @@ import com.sextant.app.ui.util.displayName
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
@@ -142,9 +141,8 @@ fun LedgerFilterSheet(
     sheetState = sheetState,
   ) {
     val focus = LocalFocusManager.current
-    SextantSharedPageContent(
+    SextantPageContent(
       targetState = choosingCategory,
-      sharedKeys = setOf("筛选分类"),
       depth = { if (it) 1 else 0 },
       backTarget = false,
       onBack = { choosingCategory = false },
@@ -304,9 +302,7 @@ fun LedgerFilterSheet(
               verticalAlignment = Alignment.CenterVertically,
               horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-              Box(Modifier.weight(1f)) {
-                Text("分类", sharedPageBounds("筛选分类"), style = MaterialTheme.typography.labelLarge, color = SextantColors.TextMuted)
-              }
+              Text("分类", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = SextantColors.TextMuted)
               Text(
                 selectedCategory?.displayName(state.categories) ?: "全部分类",
                 modifier = Modifier.weight(2f), textAlign = TextAlign.End,
@@ -541,9 +537,7 @@ private fun FilterCategoryPage(
       SextantIconButton(onClick = { if (inSubcategory) browsingParentId = null else onBack() }) {
         SymbolIcon(R.drawable.symbol_arrow_back, if (inSubcategory) "返回全部分类" else "返回筛选")
       }
-      Box(Modifier.weight(1f)) {
-        SextantHeading("选择分类", sharedPageBounds("筛选分类"))
-      }
+      SextantHeading("选择分类", modifier = Modifier.weight(1f))
       SextantTextButton(onClick = onBack) { Text("取消") }
     }
     Text("选择后返回筛选，点击查看结果生效", Modifier.padding(horizontal = 20.dp, vertical = 8.dp),

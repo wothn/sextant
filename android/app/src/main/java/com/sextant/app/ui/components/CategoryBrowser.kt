@@ -1,7 +1,5 @@
 package com.sextant.app.ui.components
 
-import androidx.compose.runtime.remember
-
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.draw.clip
@@ -52,10 +50,8 @@ fun CategoryBrowser(
   backEnabled: Boolean = true,
 ) {
   val currentParentId = categories.firstOrNull { it.id == parentId }?.id
-  val parentIds = remember(categories) { categories.mapNotNull { it.parentCategoryId }.toSet() }
-  SextantSharedPageContent(
+  SextantPageContent(
     targetState = currentParentId,
-    sharedKeys = parentIds.map { "category-picker" to it }.toSet(),
     depth = { if (it == null) 0 else 1 },
     backTarget = null,
     backEnabled = backEnabled,
@@ -71,7 +67,6 @@ fun CategoryBrowser(
       if (showsLevelRow) {
         CategoryListRow(
           name = parent?.name ?: "全部分类",
-          sharedTitleKey = parent?.let { "category-picker" to it.id },
           color = parent?.let { argbColor(it.color) } ?: SextantColors.TextMuted,
           detail = parent?.type?.label,
           selected = parent != null && selectedId == parent.id,
@@ -89,7 +84,6 @@ fun CategoryBrowser(
           CategoryListRow(
             managing = managing,
             name = category.name,
-            sharedTitleKey = "category-picker" to category.id,
             color = argbColor(category.color),
             detail = listOfNotNull(
               category.type.label.takeUnless { managing },
@@ -166,7 +160,6 @@ private fun CategoryListRow(
   onClick: (() -> Unit)? = null,
   onClickLabel: String? = null,
   trailing: (@Composable () -> Unit)? = null,
-  sharedTitleKey: Any? = null,
 ) {
   val content: @Composable () -> Unit = {
     Row(Modifier.heightIn(min = 64.dp).padding(horizontal = if (managing) 16.dp else 12.dp, vertical = if (managing) 12.dp else 10.dp),
@@ -174,8 +167,7 @@ private fun CategoryListRow(
       leading?.invoke()
       CategoryIcon(categoryIcon(name), color)
       Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(if (managing) 4.dp else 2.dp)) {
-        Text(name, modifier = sharedTitleKey?.let { sharedPageBounds(it) } ?: Modifier,
-          style = if (managing) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(name, style = if (managing) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (detail != null) Text(detail, style = if (managing) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodySmall, color = SextantColors.TextSubtle)
       }
       if (selected) SymbolIcon(R.drawable.symbol_check, "已选", tint = SextantColors.AccentStrong, modifier = Modifier.size(20.dp))

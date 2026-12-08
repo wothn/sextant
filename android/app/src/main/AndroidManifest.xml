@@ -49,7 +49,6 @@
     <activity
       android:name=".MainActivity"
       android:launchMode="singleTop"
-      android:theme="@style/Theme.Sextant.Starting"
       android:windowSoftInputMode="adjustResize"
       android:exported="true">
       <intent-filter>

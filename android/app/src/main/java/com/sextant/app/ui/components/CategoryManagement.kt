@@ -65,9 +65,8 @@ fun CategoryManagement(
     pendingArchiveId = null
   }
   val childrenByParent = categories.groupBy { it.parentCategoryId }
-  SextantSharedPageContent(
+  SextantPageContent(
     targetState = parent?.id,
-    sharedKeys = childrenByParent[null].orEmpty().map { "category-management" to it.id }.toSet(),
     depth = { if (it == null) 0 else 1 },
     backTarget = null,
     onBack = { browsingParentId = null },
@@ -79,7 +78,6 @@ fun CategoryManagement(
       SettingsHeader(
         title = parent?.name ?: "分类管理",
         onBack = { if (parent == null) onNavigateBack() else browsingParentId = null },
-        sharedTitleKey = parent?.let { "category-management" to it.id } ?: "分类管理",
         backDescription = if (parent == null) "返回设置" else "返回全部分类",
       ) {
         SextantTextButton(onClick = {
@@ -136,7 +134,6 @@ fun CategoryManagement(
                         category.name,
                         if (parent == null) "$childCount 个子分类" else null,
                         Modifier.weight(1f),
-                        sharedTitleKey = "category-management" to category.id,
                       )
                       if (parent == null) {
                         SymbolIcon(R.drawable.symbol_keyboard_arrow_right, null,
