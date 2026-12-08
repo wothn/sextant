@@ -2,7 +2,13 @@ package com.sextant.app.ui.components
 
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedContentScope
 import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.BoundsTransform
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.animation.SharedTransitionScope.ResizeMode.Companion.RemeasureToBounds
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
@@ -27,6 +33,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import com.sextant.app.ui.theme.SextantMotion
@@ -91,7 +99,7 @@ fun <T> SextantPageContent(
   backTarget: T = targetState,
   backEnabled: Boolean = true,
   onBack: (() -> Unit)? = null,
-  content: @Composable (T) -> Unit,
+  content: @Composable AnimatedContentScope.(T) -> Unit,
 ) {
   val spatial = SextantMotion.defaultSpatial<IntOffset>()
   val size = SextantMotion.defaultSpatial<IntSize>()
@@ -167,6 +175,81 @@ fun <T> SextantPageContent(
   ) { page ->
     CompositionLocalProvider(LocalBackActive provides (backActive && page == targetState)) {
       content(page)
+    }
+  }
+}
+
+/**
+ * 容器变换（container transform）的作用域。
+ *
+ * 只在「一个容器变成另一个容器」的地方用：源和目标都是带背景、带形状的容器，
+ * 过渡时形状、尺寸、位置一起插值。挂在裸文字上只会得到生硬的平移，所以这里不提供
+ * 文字专用的入口——要共享内容就必须在两端都是同一个视觉元素。
+ */
+class SextantSharedScope internal constructor(
+  internal val sharedScope: SharedTransitionScope,
+  internal val visibilityScope: AnimatedVisibilityScope,
+) {
+  /**
+   * 容器变换：两端内容不同，但外框是同一个容器。
+   *
+   * [shape] 会在动画的每一帧按当前 bounds 重新生成，所以圆角和尺寸是一起变的；
+   * 内容本身只做淡入淡出，不参与位移。
+   */
+  @Composable
+  fun container(key: Any, shape: Shape): Modifier = with(sharedScope) {
+    Modifier.sharedBounds(
+      sharedContentState = rememberSharedContentState(key),
+      animatedVisibilityScope = visibilityScope,
+      enter = fadeIn(SextantMotion.fastEffects()),
+      exit = fadeOut(SextantMotion.fastEffects()),
+      // 容器要跟着 bounds 重新排版，而不是把整块内容缩放过去。
+      resizeMode = RemeasureToBounds,
+      clipInOverlayDuringTransition = OverlayClip(shape),
+    )
+  }
+
+  /**
+   * 内容共享：两端必须是同一个视觉元素（同样的图标、同样的文字）。
+   *
+   * 内容不同的时候用它，会看到两个不同的东西在半空中交叉淡化，比不做还糟。
+   */
+  @Composable
+  fun content(key: Any): Modifier = with(sharedScope) {
+    Modifier.sharedElement(
+      sharedContentState = rememberSharedContentState(key),
+      animatedVisibilityScope = visibilityScope,
+    )
+  }
+}
+
+/**
+ * 带容器变换的层级切换。
+ *
+ * 与 [SextantPageContent] 的区别只在作用域：这里把 [SharedTransitionLayout] 一起建好，
+ * 并把每一页的 [AnimatedContentScope] 交给 [SextantSharedScope]，调用方才能给容器挂上
+ * 共享 key。页面本身的进出过渡保持不变。
+ */
+@Composable
+fun <T> SextantSharedPageContent(
+  targetState: T,
+  depth: (T) -> Int,
+  modifier: Modifier = Modifier,
+  backTarget: T = targetState,
+  backEnabled: Boolean = true,
+  onBack: (() -> Unit)? = null,
+  content: @Composable SextantSharedScope.(T) -> Unit,
+) {
+  SharedTransitionLayout(modifier) {
+    val sharedScope = this
+    SextantPageContent(
+      targetState = targetState,
+      depth = depth,
+      backTarget = backTarget,
+      backEnabled = backEnabled,
+      onBack = onBack,
+    ) { page ->
+      SextantSharedScope(sharedScope, this).content(page)
     }
   }
 }

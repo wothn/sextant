@@ -83,6 +83,7 @@ fun HomeScreen(
   onOpenCalendar: () -> Unit,
   onOpenAgent: () -> Unit = {},
   onCreateEntry: () -> Unit = {},
+  calendarTriggerModifier: Modifier = Modifier,
 ) {
   var showFilters by rememberSaveable { mutableStateOf(false) }
   val categoriesById = remember(state.categories) { state.categories.associateBy { it.id } }
@@ -105,7 +106,13 @@ fun HomeScreen(
       scrollState = listState,
       modifier = Modifier.padding(horizontal = 20.dp),
       actions = {
-        SextantTonalIconButton(onClick = onOpenCalendar) {
+        // 这颗按钮是容器变换的起点：点开后它的外框会连续展开成日历页，所以必须自带可见的
+        // 底色——原来 tonal 按钮未高亮时是透明的，没有可以变形的形状。
+        SextantTonalIconButton(
+          onClick = onOpenCalendar,
+          modifier = calendarTriggerModifier,
+          highlighted = true,
+        ) {
           SymbolIcon(R.drawable.symbol_calendar_month, contentDescription = "收支日历", modifier = Modifier.size(24.dp))
         }
         Spacer(Modifier.width(8.dp))

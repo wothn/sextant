@@ -32,7 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import com.sextant.app.R
-import com.sextant.app.ui.components.SextantPageContent
+import com.sextant.app.ui.components.SextantSharedPageContent
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -102,18 +102,30 @@ fun AnalyticsScreen(
   var detailMembers by rememberSaveable(window, metric) { mutableStateOf<ArrayList<String>?>(null) }
   val pages = rememberSaveableStateHolder()
   val detail = detailMembers?.let { members -> breakdown.firstOrNull { it.memberCategoryIds == members.toSet() } }
-  SextantPageContent(targetState = detail?.memberCategoryIds?.sorted(),
-    depth = { if (it == null) 0 else 1 }, modifier = Modifier.fillMaxSize(),
-    backTarget = null, onBack = { detailMembers = null }) { target ->
+  SextantSharedPageContent(
+    targetState = detail?.memberCategoryIds?.sorted(),
+    depth = { if (it == null) 0 else 1 },
+    modifier = Modifier.fillMaxSize(),
+    backTarget = null,
+    onBack = { detailMembers = null },
+  ) { target ->
+    // 占比行本身是一块可点的容器，详情页是同一块内容展开后的样子：外框连续，内容交叉淡化。
+    val rowContainer: @Composable (CategoryBreakdown) -> Modifier = { category ->
+      container("category:${category.memberCategoryIds.sorted().joinToString("|")}", MaterialTheme.shapes.large)
+    }
     pages.SaveableStateProvider(target?.joinToString("|") ?: "overview") {
       val visibleDetail = breakdown.firstOrNull { it.memberCategoryIds == target?.toSet() }
       if (visibleDetail != null) {
         CategoryDetailScreen(visibleDetail, analysisWindowLabel(window), state.analysisTransactions,
           state.categories, state.analysisReport?.summary?.let(metric::amount) ?: 0L,
           metric = metric,
+          summaryModifier = rowContainer(visibleDetail),
           onBack = { detailMembers = null }, onTransactionClick = onTransactionClick)
       } else {
-        AnalyticsOverview(state, window, metric, listState, onWindowChanged, onMetricChanged = onMetricChanged) { detailMembers = ArrayList(it.memberCategoryIds) }
+        AnalyticsOverview(state, window, metric, listState, onWindowChanged,
+          onMetricChanged = onMetricChanged, rowModifier = rowContainer) {
+          detailMembers = ArrayList(it.memberCategoryIds)
+        }
       }
     }
   }
@@ -127,6 +139,7 @@ private fun AnalyticsOverview(
   listState: LazyListState,
   onWindowChanged: (AnalysisWindow) -> Unit,
   onMetricChanged: (AnalysisMetric) -> Unit,
+  rowModifier: @Composable (CategoryBreakdown) -> Modifier,
   onCategoryClick: (CategoryBreakdown) -> Unit,
 ) {
   val report = state.analysisReport
@@ -191,7 +204,7 @@ private fun AnalyticsOverview(
             }
           }
           items(breakdown, key = { "category:" + it.memberCategoryIds.sorted() }) { category ->
-            CategorySpendingRow(category, total, previousLabel, metric, onCategoryClick)
+            CategorySpendingRow(category, total, previousLabel, metric, rowModifier(category), onCategoryClick)
           }
         }
       }
@@ -262,6 +275,7 @@ internal fun CategoryDetailScreen(
   categories: List<Category>,
   periodTotalCents: Long,
   metric: AnalysisMetric = AnalysisMetric.Expense,
+  summaryModifier: Modifier = Modifier,
   onBack: () -> Unit,
   onTransactionClick: (TransactionListItem) -> Unit,
 ) {
@@ -271,7 +285,7 @@ internal fun CategoryDetailScreen(
     }
   }
   AnalyticsTransactionDetail(category.categoryName, rows, categories, onBack, onTransactionClick) {
-    CategoryDetailSummary(category, scopeLabel, rows.size, periodTotalCents, metric)
+    CategoryDetailSummary(category, scopeLabel, rows.size, periodTotalCents, metric, summaryModifier)
   }
 }
 
@@ -343,10 +357,15 @@ private fun CategoryDetailSummary(
   count: Int,
   periodTotalCents: Long,
   metric: AnalysisMetric,
+  summaryModifier: Modifier = Modifier,
 ) {
   val label = analysisMetricLabel(metric)
   val share = if (periodTotalCents <= 0) null else spendingShareLabel(category.amountCents, periodTotalCents)
-  SextantSurface(modifier = Modifier.fillMaxWidth(), color = SextantColors.SurfaceContainer) {
+  SextantSurface(
+    modifier = summaryModifier.fillMaxWidth(),
+    color = SextantColors.SurfaceContainer,
+    shape = MaterialTheme.shapes.large,
+  ) {
     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
       Text(scope + label, color = SextantColors.TextMuted, style = MaterialTheme.typography.labelLarge)
       Text(formatCurrency(category.amountCents), style = MaterialTheme.typography.headlineLarge.sextantEmphasized())
@@ -455,47 +474,56 @@ private fun CategorySpendingRow(
   total: Long,
   previousLabel: String?,
   metric: AnalysisMetric,
+  rowModifier: Modifier,
   onCategoryClick: (CategoryBreakdown) -> Unit,
 ) {
   val ratio = if (total <= 0) 0f else item.amountCents.toFloat() / total
   val color = argbColor(item.color)
-  Column(
-    modifier = Modifier
+  // 这一行是容器变换的起点：点击后它会展开成详情页的汇总卡，所以必须自带背景和形状，
+  // 否则展开时没有可以连续变形的边框。
+  SextantSurface(
+    modifier = rowModifier
       .fillMaxWidth()
-      .clickable(onClickLabel = "查看${item.categoryName}的区间明细") { onCategoryClick(item) }
-      .padding(vertical = 8.dp),
-    verticalArrangement = Arrangement.spacedBy(8.dp),
+      .clip(MaterialTheme.shapes.large)
+      .clickable(onClickLabel = "查看${item.categoryName}的区间明细") { onCategoryClick(item) },
+    color = SextantColors.SurfaceContainerLow,
+    shape = MaterialTheme.shapes.large,
   ) {
-    CategoryAmountHeading(item.categoryName, formatCurrency(item.amountCents), color)
-    Row(
-      Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.spacedBy(12.dp),
-      verticalAlignment = Alignment.Top,
+    Column(
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+      verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-      if (previousLabel != null) {
+      CategoryAmountHeading(item.categoryName, formatCurrency(item.amountCents), color)
+      Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.Top,
+      ) {
+        if (previousLabel != null) {
+          Text(
+            spendingChangeLabel(item.comparisonAmountCents, item.previousAmountCents, previousLabel, analysisMetricLabel(metric)),
+            modifier = Modifier.weight(1f),
+            color = SextantColors.TextMuted,
+            style = MaterialTheme.typography.bodySmall,
+          )
+        }
         Text(
-          spendingChangeLabel(item.comparisonAmountCents, item.previousAmountCents, previousLabel, analysisMetricLabel(metric)),
-          modifier = Modifier.weight(1f),
-          color = SextantColors.TextMuted,
-          style = MaterialTheme.typography.bodySmall,
+          "占比 ${spendingShareLabel(item.amountCents, total)}",
+          color = SextantColors.TextSubtle,
+          style = MaterialTheme.typography.labelMedium,
+          textAlign = TextAlign.End,
         )
       }
-      Text(
-        "占比 ${spendingShareLabel(item.amountCents, total)}",
-        color = SextantColors.TextSubtle,
-        style = MaterialTheme.typography.labelMedium,
-        textAlign = TextAlign.End,
+      // 占比条是静态读数，不用波浪进度：波浪会持续重绘，屏幕上有五六个时滚动会掉帧，
+      // 而且波形会让「占比」本身更难读。
+      LinearProgressIndicator(
+        progress = { ratio.coerceIn(0f, 1f) },
+        modifier = Modifier.fillMaxWidth(),
+        color = color,
+        trackColor = SextantColors.SurfaceContainerHighest,
+        strokeCap = StrokeCap.Round,
       )
     }
-    // 占比条是静态读数，不用波浪进度：波浪会持续重绘，屏幕上有五六个时滚动会掉帧，
-    // 而且波形会让「占比」本身更难读。
-    LinearProgressIndicator(
-      progress = { ratio.coerceIn(0f, 1f) },
-      modifier = Modifier.fillMaxWidth(),
-      color = color,
-      trackColor = SextantColors.SurfaceContainerHighest,
-      strokeCap = StrokeCap.Round,
-    )
   }
 }
 

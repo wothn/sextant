@@ -9,6 +9,7 @@ import com.sextant.app.ui.components.SextantAlertDialog
 import com.sextant.app.ui.components.SextantCollapsibleFab
 import com.sextant.app.ui.components.SextantTabContent
 import com.sextant.app.ui.components.SextantPageContent
+import com.sextant.app.ui.components.SextantSharedPageContent
 import com.sextant.app.ui.components.SextantPagePlaceholder
 import com.sextant.app.ui.components.SextantReadError
 import com.sextant.app.ui.components.SextantTextButton
@@ -28,6 +29,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -340,19 +342,23 @@ fun SextantApp(
                 if (pageError != null) SextantReadError("刷新失败，当前显示上次读取的内容。", viewModel::refresh)
                 pageStates.SaveableStateProvider(index) {
                   when (pageTab) {
-                    Tab.Home -> SextantPageContent(
+                    Tab.Home -> SextantSharedPageContent(
                       targetState = showCalendar,
                       depth = { if (it) 1 else 0 },
                       modifier = Modifier.fillMaxSize(),
                       backTarget = false,
                       onBack = { showCalendar = false },
                     ) { calendar ->
+                      // 日历入口是一颗 48dp 的圆形按钮，日历页是它展开后的整页容器：
+                      // 外框从圆连续长到整页，图标留在原地淡出。
+                      val calendarTrigger = container("ledger-calendar", MaterialTheme.shapes.large)
                       ledgerPages.SaveableStateProvider(calendar) {
                         if (calendar) LedgerCalendarScreen(
                           state = pageData,
                           filter = filter,
                           onBack = { showCalendar = false },
                           onTransactionClick = { saveAction.dismissError(); editingId = it.transaction.id },
+                          containerModifier = container("ledger-calendar", MaterialTheme.shapes.large),
                         ) else HomeScreen(
                           state = pageData,
                           filter = filter,
@@ -361,6 +367,7 @@ fun SextantApp(
                           onOpenAgent = { showAgent = true },
                           onOpenCalendar = { showCalendar = true },
                           onCreateEntry = { saveAction.dismissError(); showQuickEntry = true },
+                          calendarTriggerModifier = calendarTrigger,
                         )
                       }
                     }

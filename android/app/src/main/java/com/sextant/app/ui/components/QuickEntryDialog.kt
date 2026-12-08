@@ -149,7 +149,7 @@ fun QuickEntryDialog(
       }
     }
     BackHandler(enabled = saving) { /* Keep the editor open until the save completes. */ }
-    SextantPageContent(
+    SextantSharedPageContent(
       targetState = panel,
       depth = { if (it == EntryPanel.Form) 0 else 1 },
       modifier = Modifier.fillMaxWidth(),
@@ -265,14 +265,18 @@ fun QuickEntryDialog(
                   style = MaterialTheme.typography.bodySmall)
               }
               Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                // 这两块磁贴是容器变换的起点：点开后外框连续展开成对应的选择面板。
                 SextantDetailTile("分类", selectedCategory?.displayName(state.categories) ?: "选择分类",
-                  categoryIcon(selectedCategory?.name.orEmpty()), Modifier.weight(1f), enabled = !saving) {
+                  categoryIcon(selectedCategory?.name.orEmpty()),
+                  Modifier.weight(1f).then(container("entry-category", MaterialTheme.shapes.medium)),
+                  enabled = !saving) {
                   focus.clearFocus()
                   browsingParentId = null
                   panel = EntryPanel.Category
                 }
                 SextantDetailTile("支付来源", selectedMethod?.name ?: "选择支付来源", R.drawable.symbol_account_balance_wallet,
-                  Modifier.weight(1f), enabled = !saving) {
+                  Modifier.weight(1f).then(container("entry-source", MaterialTheme.shapes.medium)),
+                  enabled = !saving) {
                   focus.clearFocus()
                   panel = EntryPanel.Source
                 }
@@ -325,35 +329,54 @@ fun QuickEntryDialog(
               }
             }
             EntryPanel.Category -> {
-              Text("${type.label}分类", color = SextantColors.TextSubtle, style = MaterialTheme.typography.labelMedium)
-              CategoryBrowser(categories = typeCategories, parentId = browsingParentId,
-                onParentChange = { browsingParentId = it },
-                showLevelBackButton = false, backEnabled = !saving,
-                selectedId = categoryId, onSelect = { category ->
-                categoryId = category?.id
-                panel = EntryPanel.Form
-              })
-            }
-            EntryPanel.Source -> {
-              Text("选择这笔记录的支付来源", color = SextantColors.TextSubtle, style = MaterialTheme.typography.bodyMedium)
-              paymentMethodOptions.forEach { method ->
-                val selected = method.id == paymentMethodId
-                SextantSelectableSurface(
-                  selected = selected,
-                  onClick = { paymentMethodId = method.id; panel = EntryPanel.Form },
-                  role = Role.RadioButton,
-                  modifier = Modifier.fillMaxWidth(),
-                ) {
-                  Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    CategoryIcon(R.drawable.symbol_account_balance_wallet, argbColor(method.color))
-                    Text(method.name, modifier = Modifier.weight(1f), fontWeight = FontWeight.Medium)
-                    if (selected) SymbolIcon(R.drawable.symbol_check, contentDescription = "已选择", tint = SextantColors.AccentStrong,
-                      modifier = Modifier.size(20.dp))
-                  }
+              // 选择面板是磁贴展开后的容器：同一块底色、同一档圆角，外框连续变形。
+              SextantSurface(
+                modifier = Modifier.fillMaxWidth()
+                  .then(container("entry-category", MaterialTheme.shapes.medium)),
+                color = SextantColors.SurfaceContainer,
+                shape = MaterialTheme.shapes.medium,
+              ) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                  Text("${type.label}分类", color = SextantColors.TextSubtle, style = MaterialTheme.typography.labelMedium)
+                  CategoryBrowser(categories = typeCategories, parentId = browsingParentId,
+                    onParentChange = { browsingParentId = it },
+                    showLevelBackButton = false, backEnabled = !saving,
+                    selectedId = categoryId, onSelect = { category ->
+                    categoryId = category?.id
+                    panel = EntryPanel.Form
+                  })
                 }
               }
-              if (paymentMethodOptions.isEmpty()) Text("暂无可选来源", color = SextantColors.TextMuted)
+            }
+            EntryPanel.Source -> {
+              SextantSurface(
+                modifier = Modifier.fillMaxWidth()
+                  .then(container("entry-source", MaterialTheme.shapes.medium)),
+                color = SextantColors.SurfaceContainer,
+                shape = MaterialTheme.shapes.medium,
+              ) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                  Text("选择这笔记录的支付来源", color = SextantColors.TextSubtle, style = MaterialTheme.typography.bodyMedium)
+                  paymentMethodOptions.forEach { method ->
+                    val selected = method.id == paymentMethodId
+                    SextantSelectableSurface(
+                      selected = selected,
+                      onClick = { paymentMethodId = method.id; panel = EntryPanel.Form },
+                      role = Role.RadioButton,
+                      modifier = Modifier.fillMaxWidth(),
+                    ) {
+                      Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        CategoryIcon(R.drawable.symbol_account_balance_wallet, argbColor(method.color))
+                        Text(method.name, modifier = Modifier.weight(1f), fontWeight = FontWeight.Medium)
+                        if (selected) SymbolIcon(R.drawable.symbol_check, contentDescription = "已选择", tint = SextantColors.AccentStrong,
+                          modifier = Modifier.size(20.dp))
+                      }
+                    }
+                  }
+                  if (paymentMethodOptions.isEmpty()) Text("暂无可选来源", color = SextantColors.TextMuted)
+                }
+              }
             }
           }
           Spacer(Modifier.height(4.dp))
