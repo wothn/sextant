@@ -6,6 +6,7 @@ import android.content.ClipData
 import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.content.ReceiveContentListener
@@ -49,8 +50,14 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.core.content.FileProvider
+import com.mikepenz.markdown.compose.components.markdownComponents
+import com.mikepenz.markdown.compose.elements.MarkdownCodeBackground
+import com.mikepenz.markdown.compose.elements.MarkdownCodeFence
+import com.mikepenz.markdown.m3.elements.MarkdownCheckBox
+import org.intellij.markdown.MarkdownTokenTypes
 import com.mikepenz.markdown.m3.Markdown
 import com.mikepenz.markdown.m3.markdownTypography
+import com.mikepenz.markdown.model.rememberStreamingMarkdownState
 import com.mikepenz.markdown.model.rememberMarkdownState
 import com.sextant.app.R
 import com.sextant.app.ui.components.SymbolIcon
@@ -376,7 +383,6 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
     editingMessageId = null
   }
   val runInterrupted = conversation.status in setOf("interrupted", "cancelled", "failed")
-  val streamedPrefix = remember(conversationId, conversation.runId) { mutableStateOf<String?>(null) }
   val chatScroll = rememberAgentChatScrollState(conversationId)
   val list = chatScroll.list
   val skillProposal = conversation.skillProposal?.takeUnless { proposal ->
@@ -439,11 +445,7 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
                 }) else null,
               )
             } else {
-              val prefix = if (message.runId == conversation.runId && answersByRun[message.runId]?.lastOrNull()?.id == message.id)
-                streamedPrefix.value else null
-              if (prefix != null && prefix != message.text && message.text.startsWith(prefix)) {
-                AgentStreamingText(message.text, streamedPrefix, finishing = true)
-              } else AgentMessageItem(message, coordinator.images)
+              AgentMessageItem(message, coordinator.images)
             }
             if (message.details.isNotEmpty()) AgentDetailLinks(message.details, repository)
             message.reports.forEachIndexed { index, report ->
@@ -487,8 +489,10 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
               (conversation.runId != message.runId || runInterrupted)
             val output = if (running || interrupted) agentStreamPreview(entries, running) else ""
             if (output.isNotBlank() && message.runId !in answersByRun) item(key = "answer-${message.runId}") {
-              if (running) AgentStreamingText(output, streamedPrefix, finishing = false)
-              else AgentPreviewText(output)
+              SelectionContainer {
+                val modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+                if (running) AgentStreamingMarkdown(output, modifier) else AgentMarkdown(output, modifier)
+              }
             }
           }
           entries.filter { it.title in setOf("create_calendar_event", "set_clock_alarm") && it.status == "completed" }
@@ -978,37 +982,62 @@ private fun AgentMessageItem(message: AgentMessage, images: AgentImageStore) {
 }
 
 @Composable
-private fun AgentStreamingText(text: String, prefix: MutableState<String?>, finishing: Boolean) {
-  val target by rememberUpdatedState(text)
-  val visible = prefix.value.orEmpty().takeIf { text.startsWith(it) }.orEmpty()
-  LaunchedEffect(prefix, visible != text, finishing) {
-    if (visible == text) return@LaunchedEffect
-    if (prefix.value == null) prefix.value = ""
-    var lastFrame = withFrameNanos { it }
-    var credit = 1.0
-    while (prefix.value != target) {
-      withFrameNanos { now ->
-        val current = target
-        val start = prefix.value.orEmpty().takeIf { current.startsWith(it) }?.length ?: 0
-        val remaining = current.length - start
-        val rate = if (finishing) maxOf(100.0, remaining * 5.0) else maxOf(30.0, remaining * 2.0)
-        credit += rate * (now - lastFrame).coerceAtMost(32_000_000L) / 1e9
-        lastFrame = now
-        var end = start + credit.toInt().coerceAtMost(remaining)
-        credit -= credit.toInt()
-        if (end > start && end < current.length && current[end - 1].isHighSurrogate() && current[end].isLowSurrogate()) end++
-        if (end != start || prefix.value == null || !current.startsWith(prefix.value.orEmpty())) {
-          prefix.value = current.substring(0, end)
-        }
-      }
+private fun AgentStreamingMarkdown(text: String, modifier: Modifier) {
+  var revision by remember { mutableIntStateOf(0) }
+  key(revision) {
+    val state = rememberStreamingMarkdownState()
+    LaunchedEffect(state, text) {
+      // A retry may replace the preview. Only append snapshots that extend this parser's input.
+      if (!text.startsWith(state.content)) revision++
+      else if (text.length > state.content.length) state.append(text.substring(state.content.length))
     }
+    Markdown(streamingMarkdownState = state, modifier = modifier, typography = agentMarkdownTypography(),
+      components = agentMarkdownComponents())
   }
-  AgentPreviewText(visible)
 }
 
 @Composable
-private fun AgentPreviewText(text: String) {
-  Text(text, Modifier.fillMaxWidth().padding(vertical = 4.dp), style = MaterialTheme.typography.bodyLarge)
+private fun agentMarkdownComponents() = markdownComponents(
+  checkbox = { MarkdownCheckBox(it.content, it.node, it.typography.text) },
+  codeFence = { model ->
+    val node = model.node
+    if (node.children.any { it.type == MarkdownTokenTypes.CODE_FENCE_END }) {
+      MarkdownCodeFence(model.content, node, model.typography.code)
+    } else {
+      // The default fence renderer excludes the final child as a closing delimiter.
+      // An unfinished fence ends in actual code, including when the user stops generation.
+      val firstLine = node.children.firstOrNull { it.type == MarkdownTokenTypes.CODE_FENCE_CONTENT }
+      if (firstLine != null) {
+        val code = model.content.substring(firstLine.startOffset, node.endOffset).trimEnd('\n', '\r')
+        MarkdownCodeBackground(color = MaterialTheme.colorScheme.surfaceContainer,
+          shape = MaterialTheme.shapes.small, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+          Text(code, Modifier.horizontalScroll(rememberScrollState()).padding(12.dp), style = model.typography.code)
+        }
+      }
+    }
+  },
+)
+
+@Composable
+private fun agentMarkdownTypography() = markdownTypography(
+  h1 = MaterialTheme.typography.headlineSmall,
+  h2 = MaterialTheme.typography.titleLarge,
+  h3 = MaterialTheme.typography.titleMedium,
+  h4 = MaterialTheme.typography.titleSmall,
+  h5 = MaterialTheme.typography.titleSmall,
+  h6 = MaterialTheme.typography.titleSmall,
+)
+
+@Composable
+private fun AgentMarkdown(text: String, modifier: Modifier) {
+  // Parse the terminal snapshot immediately so the list never measures an empty answer at handoff.
+  Markdown(
+    markdownState = rememberMarkdownState(text, retainState = true, immediate = true),
+    modifier = modifier,
+    typography = agentMarkdownTypography(),
+    components = agentMarkdownComponents(),
+    error = { Text(text, style = MaterialTheme.typography.bodyLarge) },
+  )
 }
 
 @Composable
@@ -1019,21 +1048,7 @@ private fun AgentMessageContent(message: AgentMessage, images: AgentImageStore, 
     if (message.text.isNotBlank() && message.role == "user") {
       Text(message.text, style = MaterialTheme.typography.bodyLarge)
     } else if (message.text.isNotBlank()) SelectionContainer {
-      Markdown(
-        // Restoring a list offset against an empty, asynchronously parsed answer makes
-        // LazyColumn clamp that offset to a different message before the text appears.
-        markdownState = rememberMarkdownState(message.text, retainState = true, immediate = true),
-        modifier = Modifier.fillMaxWidth(),
-        typography = markdownTypography(
-          h1 = MaterialTheme.typography.headlineSmall,
-          h2 = MaterialTheme.typography.titleLarge,
-          h3 = MaterialTheme.typography.titleMedium,
-          h4 = MaterialTheme.typography.titleSmall,
-          h5 = MaterialTheme.typography.titleSmall,
-          h6 = MaterialTheme.typography.titleSmall,
-        ),
-        error = { Text(message.text, style = MaterialTheme.typography.bodyLarge) },
-      )
+      AgentMarkdown(message.text, Modifier.fillMaxWidth())
     }
   }
 }

@@ -33,7 +33,7 @@ Sextant 是一款原生 Android 记账应用，使用 Kotlin、Jetpack Compose �
 
 ## 开发
 
-需要 JDK 21 和 Android SDK 36，可用 Android Studio 打开仓库。
+需要 JDK 21 和 Android SDK Platform 37.0，可用 Android Studio 打开仓库。
 
 ```powershell
 .\gradlew.bat :android:app:assembleDebug

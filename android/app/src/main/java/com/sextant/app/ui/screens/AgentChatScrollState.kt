@@ -21,6 +21,11 @@ internal class AgentChatScrollState(
       if (source == NestedScrollSource.UserInput && available.y != 0f) following = false
       return Offset.Zero
     }
+
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+      if (source == NestedScrollSource.UserInput && consumed.y < 0f && !list.canScrollForward) following = true
+      return Offset.Zero
+    }
   }
 
   fun requestBottom() {
@@ -46,8 +51,6 @@ internal fun rememberAgentChatScrollState(conversationId: String?): AgentChatScr
       if (layout.totalItemsCount == 0) return@collect
       if (state.following && list.canScrollForward) {
         list.scrollToItem(layout.totalItemsCount - 1)
-      } else if (!state.following && !list.isScrollInProgress && !list.canScrollForward) {
-        state.requestBottom()
       }
     }
   }

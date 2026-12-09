@@ -44,7 +44,7 @@ val resolvedVersionCode = providers.environmentVariable("VERSION_CODE").orNull?.
 
 android {
   namespace = "com.sextant.app"
-  compileSdk = 36
+  compileSdk = 37
 
   defaultConfig {
     applicationId = "com.sextant.app"
@@ -127,18 +127,7 @@ android {
 }
 
 dependencies {
-  // Compose 主体继续用 compose-bom（本项目的 compileSdk 是 36，够用），
-  // 只有 material3 单独往上提。
-  //
-  // 为什么必须显式提 material3：M3 Expressive 的公开 API（MaterialExpressiveTheme /
-  // MotionScheme / MaterialShapes / LoadingIndicator / ButtonGroup / ToggleButton /
-  // ShortNavigationBar …）在 1.4.0 stable 里被标成了 internal，只有 1.5.0-alpha 才有；
-  // 而 compose-bom 目前最高的 2026.09.00 仍然只 pin 到 material3 1.4.0，覆盖不到。
-  //
-  // 为什么停在 alpha18：从 1.5.0-alpha19 起 material3 依赖 compose 1.12+，而 compose 1.12
-  // 要求 compileSdk 37（本机只装到 36.1）。alpha18 依赖 compose 1.11.0-beta02，
-  // 与 BOM 给的 1.11.2 同一条线，Expressive 的公开 API 一应俱全。
-  // 等 compileSdk 升到 37 时再一起往上走。
+  // Keep the Expressive Material 3 APIs used by the app alongside the Compose BOM.
   val composeBom = platform("androidx.compose:compose-bom:2026.05.01")
   implementation(composeBom)
   androidTestImplementation(composeBom)
@@ -150,7 +139,7 @@ dependencies {
   implementation("io.coil-kt:coil-compose:2.7.0")
   implementation("androidx.compose.ui:ui")
   implementation("androidx.compose.ui:ui-tooling-preview")
-  implementation("com.mikepenz:multiplatform-markdown-renderer-m3:0.40.2")
+  implementation("com.mikepenz:multiplatform-markdown-renderer-m3:0.42.0")
   implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
   implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
   implementation("androidx.work:work-runtime:2.11.2")
