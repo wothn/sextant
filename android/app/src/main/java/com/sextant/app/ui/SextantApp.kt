@@ -351,14 +351,14 @@ fun SextantApp(
                     ) { calendar ->
                       // 日历入口是一颗 48dp 的圆形按钮，日历页是它展开后的整页容器：
                       // 外框从圆连续长到整页，图标留在原地淡出。
-                      val calendarTrigger = container("ledger-calendar", MaterialTheme.shapes.large)
+                      val calendarContainer = container("ledger-calendar", MaterialTheme.shapes.large)
                       ledgerPages.SaveableStateProvider(calendar) {
                         if (calendar) LedgerCalendarScreen(
                           state = pageData,
                           filter = filter,
                           onBack = { showCalendar = false },
                           onTransactionClick = { saveAction.dismissError(); editingId = it.transaction.id },
-                          containerModifier = container("ledger-calendar", MaterialTheme.shapes.large),
+                          containerModifier = calendarContainer,
                         ) else HomeScreen(
                           state = pageData,
                           filter = filter,
@@ -367,7 +367,7 @@ fun SextantApp(
                           onOpenAgent = { showAgent = true },
                           onOpenCalendar = { showCalendar = true },
                           onCreateEntry = { saveAction.dismissError(); showQuickEntry = true },
-                          calendarTriggerModifier = calendarTrigger,
+                          calendarTriggerModifier = calendarContainer,
                         )
                       }
                     }

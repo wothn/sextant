@@ -11,6 +11,7 @@ import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.SharedTransitionScope.ResizeMode.Companion.RemeasureToBounds
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.SeekableTransitionState
 import androidx.compose.animation.core.animate
@@ -44,8 +45,12 @@ import kotlinx.coroutines.launch
 // A page kept on screen for a transition must not take Back from the committed page.
 private val LocalBackActive = staticCompositionLocalOf { true }
 private const val BackSlideDurationMillis = 240
+private const val ContainerTransformDurationMillis = 320
 private const val BackPreviewFraction = 0.85f
 private val BackPreviewEasing = CubicBezierEasing(0f, 0f, 0f, 1f)
+
+private fun <T> containerTransformSpec() =
+  tween<T>(ContainerTransformDurationMillis, easing = FastOutSlowInEasing)
 
 /**
  * 动效包装层。
@@ -99,6 +104,7 @@ fun <T> SextantPageContent(
   backTarget: T = targetState,
   backEnabled: Boolean = true,
   onBack: (() -> Unit)? = null,
+  sharedContainers: Boolean = false,
   content: @Composable AnimatedContentScope.(T) -> Unit,
 ) {
   val spatial = SextantMotion.defaultSpatial<IntOffset>()
@@ -155,6 +161,13 @@ fun <T> SextantPageContent(
   transition.AnimatedContent(
     modifier = modifier.clipToBounds(),
     transitionSpec = {
+      if (sharedContainers) {
+        // The shared bounds supply the movement. Sliding their parent also moves the target
+        // they are expanding toward. Keep the panel height on the same timeline as the bounds.
+        return@AnimatedContent (fadeIn(containerTransformSpec()) togetherWith
+          fadeOut(containerTransformSpec()))
+          .using(SizeTransform(clip = false) { _, _ -> containerTransformSpec() })
+      }
       val goingBack = depth(this.targetState) < depth(initialState)
       if (onBack != null && goingBack) {
         // Equal-duration tracks use the eased preview fraction directly.
@@ -198,15 +211,19 @@ class SextantSharedScope internal constructor(
    */
   @Composable
   fun container(key: Any, shape: Shape): Modifier = with(sharedScope) {
+    val sharedContentState = rememberSharedContentState(key)
     Modifier.sharedBounds(
-      sharedContentState = rememberSharedContentState(key),
+      sharedContentState = sharedContentState,
       animatedVisibilityScope = visibilityScope,
-      enter = fadeIn(SextantMotion.fastEffects()),
-      exit = fadeOut(SextantMotion.fastEffects()),
-      // 容器要跟着 bounds 重新排版，而不是把整块内容缩放过去。
+      enter = fadeIn(containerTransformSpec()),
+      exit = fadeOut(containerTransformSpec()),
+      boundsTransform = BoundsTransform { _, _ -> containerTransformSpec<Rect>() },
       resizeMode = RemeasureToBounds,
       clipInOverlayDuringTransition = OverlayClip(shape),
     )
+      // Reveal the stable layout through the growing outline without reflowing its contents.
+      .clipToBounds()
+      .skipToLookaheadSize { isTransitionActive && sharedContentState.isMatchFound }
   }
 
   /**
@@ -226,9 +243,7 @@ class SextantSharedScope internal constructor(
 /**
  * 带容器变换的层级切换。
  *
- * 与 [SextantPageContent] 的区别只在作用域：这里把 [SharedTransitionLayout] 一起建好，
- * 并把每一页的 [AnimatedContentScope] 交给 [SextantSharedScope]，调用方才能给容器挂上
- * 共享 key。页面本身的进出过渡保持不变。
+ * 页面内容交叉淡化，共享容器负责位置和尺寸的连续变化。返回手势沿用同一个页面过渡。
  */
 @Composable
 fun <T> SextantSharedPageContent(
@@ -248,6 +263,7 @@ fun <T> SextantSharedPageContent(
       backTarget = backTarget,
       backEnabled = backEnabled,
       onBack = onBack,
+      sharedContainers = true,
     ) { page ->
       SextantSharedScope(sharedScope, this).content(page)
     }

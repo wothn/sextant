@@ -328,8 +328,7 @@ fun QuickEntryDialog(
             EntryPanel.Category -> {
               // 选择面板是磁贴展开后的容器：同一块底色、同一档圆角，外框连续变形。
               SextantSurface(
-                modifier = Modifier.fillMaxWidth()
-                  .then(container("entry-category", MaterialTheme.shapes.medium)),
+                modifier = container("entry-category", MaterialTheme.shapes.medium).fillMaxWidth(),
                 color = SextantColors.SurfaceContainer,
                 shape = MaterialTheme.shapes.medium,
               ) {
@@ -347,8 +346,7 @@ fun QuickEntryDialog(
             }
             EntryPanel.Source -> {
               SextantSurface(
-                modifier = Modifier.fillMaxWidth()
-                  .then(container("entry-source", MaterialTheme.shapes.medium)),
+                modifier = container("entry-source", MaterialTheme.shapes.medium).fillMaxWidth(),
                 color = SextantColors.SurfaceContainer,
                 shape = MaterialTheme.shapes.medium,
               ) {
