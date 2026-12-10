@@ -986,10 +986,19 @@ private fun AgentStreamingMarkdown(text: String, modifier: Modifier) {
   var revision by remember { mutableIntStateOf(0) }
   key(revision) {
     val state = rememberStreamingMarkdownState()
+    val reveal = remember(state) { AgentTextReveal() }
     LaunchedEffect(state, text) {
       // A retry may replace the preview. Only append snapshots that extend this parser's input.
       if (!text.startsWith(state.content)) revision++
-      else if (text.length > state.content.length) state.append(text.substring(state.content.length))
+      else {
+        val start = state.content.length
+        reveal.update(text, start, withFrameNanos { it })
+        while (reveal.hasPending) {
+          val from = state.content.length
+          val end = withFrameNanos { reveal.advance(it) }
+          if (end > from) state.append(text.substring(from, end))
+        }
+      }
     }
     Markdown(streamingMarkdownState = state, modifier = modifier, typography = agentMarkdownTypography(),
       components = agentMarkdownComponents())
