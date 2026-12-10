@@ -36,6 +36,7 @@ class AgentCoordinator(
   init {
     scope.launch {
       try {
+        draftActions.recoverManagementReceipts()
         val saved = store.load()
         if (saved.running) store.update { it.copy(status = "interrupted", activity = "上次任务中断；待确认草稿尚未入账。",
           trace = it.trace.map { entry -> if (entry.status == "running") entry.copy(status = "interrupted") else entry }) }

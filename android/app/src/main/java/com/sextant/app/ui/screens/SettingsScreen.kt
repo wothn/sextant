@@ -47,6 +47,7 @@ import com.sextant.app.data.BackupOperationState
 import com.sextant.app.data.BackupOutcome
 import com.sextant.app.data.BackupSummary
 import com.sextant.app.data.SextantRepository
+import com.sextant.app.data.label
 import com.sextant.app.data.ThemePreference
 import com.sextant.app.ui.components.CategoryManagement
 import com.sextant.app.ui.components.LocalBottomBarInset
@@ -351,13 +352,6 @@ private fun BackupSummaryRow(label: String, value: String) {
     Text(label, Modifier.weight(1f), color = SextantColors.TextMuted, style = MaterialTheme.typography.bodySmall)
     Text(value, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
   }
-}
-
-private fun ThemePreference.label() = when (this) {
-  ThemePreference.System -> "跟随系统"
-  ThemePreference.Light -> "浅色"
-  ThemePreference.Dark -> "深色"
-  ThemePreference.Dynamic -> "壁纸配色"
 }
 
 private fun ThemePreference.detail() = when (this) {

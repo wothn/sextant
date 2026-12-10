@@ -220,6 +220,8 @@ class SextantRepository(context: Context) {
     notifyChanged()
   }
 
+  internal fun observeThemeValue() = database.appSettingDao().observeValue(SextantDatabase.THEME_PREFERENCE_KEY)
+
   suspend fun loadThemePreference(): ThemePreference =
     ThemePreference.fromStorage(database.appSettingDao().findValue(SextantDatabase.THEME_PREFERENCE_KEY))
 
@@ -775,5 +777,5 @@ private fun List<TransactionListItem>.groupByDay(): List<DailyTransactionGroup> 
   groupBy { it.transaction.transactionDate.toLocalDate().toStartOfDayMillis() }
     .map { (dayStartMillis, items) -> DailyTransactionGroup(dayStartMillis, items) }
 
-private const val MAX_PAYMENT_METHOD_NAME_LENGTH = 40
-private const val MAX_RECURRING_NAME_LENGTH = 20
+internal const val MAX_PAYMENT_METHOD_NAME_LENGTH = 40
+internal const val MAX_RECURRING_NAME_LENGTH = 20

@@ -143,6 +143,9 @@ private fun AgentToolEntry(entry: AgentTraceEntry) {
     "run_local_analysis" -> "本机分析"
     PUBLIC_WEB_SEARCH -> "联网搜索"
     PUBLIC_WEB_FETCH -> "抓取公开网页"
+    "list_management" -> "查看管理项目"
+    "prepare_management_change" -> "准备管理草稿"
+    "set_preference" -> "更新显示偏好"
     "prepare_transaction_change" -> "准备记账变更"
     "show_ledger_details" -> "整理账本明细"
     else -> entry.title

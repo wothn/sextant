@@ -100,6 +100,10 @@ data class AgentDraft(
   val restoreOriginal: Boolean = false,
   val appliedUpdatedAt: Long? = null,
   val choiceGroup: String? = null,
+  val management: ManagementChange? = null,
+  val managementSnapshot: String? = null,
+  val themeValue: String? = null,
+  val previousTheme: String? = null,
 ) {
   val awaitingInput get() = status == "pending" || status == "candidate"
 }
@@ -186,7 +190,7 @@ class AgentConversationStore(context: Context, fileName: String = "agent-convers
     }
   }
 
-  suspend fun update(persist: Boolean = true, change: (AgentConversation) -> AgentConversation): AgentConversation {
+  suspend fun update(persist: Boolean = true, change: suspend (AgentConversation) -> AgentConversation): AgentConversation {
     load()
     return mutex.withLock {
       withContext(Dispatchers.IO) {

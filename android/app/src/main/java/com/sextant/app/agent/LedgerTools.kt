@@ -148,6 +148,7 @@ internal fun ledgerTools(context: android.content.Context, repository: SextantRe
     override suspend fun execute(args: AlarmArgs) = deviceAction("set_clock_alarm", Json.encodeToString(args)) { setClockAlarm(context, args) }
   }
   return ToolRegistry {
+    managementTools(repository, store, runId, attemptId, trace).forEach { tool(it) }
     tool(calendarTool); tool(alarmTool); tool(schemaTool); tool(queryTool); tool(changeTool); tool(detailTool)
     if (analysisTool != null) tool(analysisTool)
     tool(object : SimpleTool<SchemaArgs>(typeToken<SchemaArgs>(), "list_workspace", "列出本轮获授权的工作区文件和标识。") {

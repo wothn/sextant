@@ -31,6 +31,25 @@ internal fun LazyListScope.draftItems(drafts: List<AgentDraft>, ledger: AppState
 
 @Composable
 private fun DraftCard(draft: AgentDraft, ledger: AppState, canDecide: Boolean, coordinator: AgentCoordinator) {
+  if (draft.management != null || draft.themeValue != null) {
+    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+      Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(draft.description)
+        if (draft.status == "pending") {
+          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton({ coordinator.decide(draft.id, false) }, enabled = canDecide) { Text("拒绝") }
+            Button({ coordinator.decide(draft.id, true) }, enabled = canDecide) { Text("确认保存") }
+          }
+        } else {
+          Text(draft.result ?: "草稿已替换")
+          if (draft.themeValue != null && draft.status == "applied") {
+            TextButton({ coordinator.undo(draft.id) }, enabled = canDecide) { Text("撤销") }
+          }
+        }
+      }
+    }
+    return
+  }
   var editing by rememberSaveable(draft.id) { mutableStateOf(false) }
   if (editing && draft.status == "pending") DraftEditor(draft, ledger, coordinator) { editing = false }
   val colors = MaterialTheme.colorScheme

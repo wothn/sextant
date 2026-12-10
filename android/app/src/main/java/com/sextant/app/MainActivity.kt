@@ -67,9 +67,11 @@ class MainActivity : ComponentActivity() {
       ThemePreference.fromStorage(uiPrefs.getString(THEME_PREFERENCE_KEY, null)),
     )
     lifecycleScope.launch {
-      val stored = repository.loadThemePreference()
-      uiPrefs.edit().putString(THEME_PREFERENCE_KEY, stored.storageValue).apply()
-      if (stored != themePreference) themePreference = stored
+      repository.observeThemeValue().collect { value ->
+        val stored = ThemePreference.fromStorage(value)
+        uiPrefs.edit().putString(THEME_PREFERENCE_KEY, stored.storageValue).apply()
+        if (stored != themePreference) themePreference = stored
+      }
     }
     val ledgerViewModel = ViewModelProvider(this, object : ViewModelProvider.Factory {
       override fun <T : ViewModel> create(modelClass: Class<T>): T {

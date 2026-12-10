@@ -9,6 +9,9 @@ internal interface AppSettingDao {
   @Query("SELECT value FROM app_settings WHERE key = :key")
   suspend fun findValue(key: String): String?
 
+  @Query("SELECT value FROM app_settings WHERE key = :key")
+  fun observeValue(key: String): kotlinx.coroutines.flow.Flow<String?>
+
   @Query("SELECT * FROM app_settings WHERE key LIKE 'automation_%'")
   suspend fun listAutomationSettings(): List<AppSettingEntity>
 

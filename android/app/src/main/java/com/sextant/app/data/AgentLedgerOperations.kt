@@ -8,6 +8,19 @@ suspend fun SextantRepository.applyAgentDraft(draft: AgentDraft): String {
   val result = database.withTransaction {
     val receiptKey = "agent_operation_${draft.id}"
     database.appSettingDao().findValue(receiptKey)?.let { return@withTransaction it.substringAfter('|') }
+    if (draft.management != null || draft.themeValue != null) {
+      if (draft.management != null) {
+        val plan = managementPlan(draft.management)
+        require(plan.snapshot == draft.managementSnapshot && plan.preview == draft.description) { "草稿涉及的数据已变化，请重新生成" }
+        plan.apply()
+      } else {
+        require(loadThemePreference().storageValue == draft.previousTheme) { "主题已变化，请重新生成" }
+        setThemePreference(agentTheme(requireNotNull(draft.themeValue)))
+      }
+      val receipt = "已完成：" + draft.description
+      database.appSettingDao().upsert(AppSettingEntity(receiptKey, "${System.currentTimeMillis()}|$receipt"))
+      return@withTransaction receipt
+    }
     val dao = database.transactionDao()
     val current = dao.findById(draft.transactionId)
     if (draft.action != "create") {
