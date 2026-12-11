@@ -5,6 +5,7 @@ import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.net.Uri
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.background
@@ -34,6 +35,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
@@ -583,6 +589,49 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
       onBack = closeEditing,
     ) { visibleEditing ->
       val composerFocus = remember { FocusRequester() }
+      val focusManager = LocalFocusManager.current
+      val keyboard = LocalSoftwareKeyboardController.current
+      val imeVisible = WindowInsets.isImeVisible
+      val ime = WindowInsets.ime
+      val imeSource = WindowInsets.imeAnimationSource
+      val imeTarget = WindowInsets.imeAnimationTarget
+      val density = LocalDensity.current
+      var composerFocused by remember { mutableStateOf(false) }
+      // Keep the completed IME-driven collapse latched until the next focus acquisition,
+      // so the local expansion animation cannot start a second, delayed collapse.
+      var imeSession by remember { mutableStateOf(false) }
+      var imeDismissed by remember { mutableStateOf(false) }
+      val imeBottom = ime.getBottom(density)
+      val targetBottom = imeTarget.getBottom(density)
+      val collapseProgress: () -> Float? = {
+        val current = ime.getBottom(density)
+        val source = imeSource.getBottom(density)
+        val target = imeTarget.getBottom(density)
+        when {
+          visibleEditing -> null
+          imeDismissed -> 0f
+          source > 0 && target == 0 && (composerFocused || imeSession) ->
+            (current.toFloat() / source).coerceIn(0f, 1f)
+          imeSession && current == 0 && target == 0 -> 0f
+          else -> null
+        }
+      }
+      val imeProgress = collapseProgress()
+      // Focus still starts the original expansion immediately. During dismissal,
+      // leave it in place until the IME reaches zero; the layout follows its
+      // live inset rather than starting a separate animation on visibility change.
+      LaunchedEffect(imeBottom, targetBottom, composerFocused) {
+        if (composerFocused && imeBottom > 0) imeSession = true
+        if (imeSession && imeBottom == 0 && targetBottom == 0 && !visibleEditing) {
+          imeDismissed = true
+          imeSession = false
+          if (composerFocused) focusManager.clearFocus()
+        }
+      }
+      val composerExpanded = visibleEditing || ((composerFocused || (imeSession && imeBottom > 0)) && imeProgress != 0f)
+      BackHandler(enabled = !showSettings && !editing && !visibleEditing && composerFocused && (imeVisible || imeBottom > 0)) {
+        keyboard?.hide()
+      }
       if (visibleEditing && editing) LaunchedEffect(Unit) { composerFocus.requestFocus() }
       val hasInput = if (visibleEditing && editingMessage != null) {
         revisedText.text.isNotBlank() || editingMessage.images.isNotEmpty() || editingMessage.documents.isNotEmpty()
@@ -644,127 +693,154 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
                 }
               },
             )
-            TextField(state = if (visibleEditing) revisedText else input,
-              inputTransformation = InputTransformation.maxLength(6000),
-              modifier = Modifier.fillMaxWidth().focusRequester(composerFocus).then(receiveImages),
-              placeholder = { Text(if (visibleEditing || (pendingImages.isEmpty() && pendingDocuments.isEmpty()))
-                "说说想记或想了解的…" else "补充说明，或直接发送附件") },
-              colors = TextFieldDefaults.colors(
-                focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
-                disabledContainerColor = Color.Transparent, focusedIndicatorColor = Color.Transparent,
-                unfocusedIndicatorColor = Color.Transparent, disabledIndicatorColor = Color.Transparent,
-              ),
-              lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 5), enabled = ready && !conversation.running)
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-              Box {
-                IconButton(modifier = Modifier.size(48.dp),
-                  enabled = ready && !conversation.running && !importing && !visibleEditing, onClick = { showAttachments = true }) {
-                  SymbolIcon(R.drawable.symbol_attach_file, "添加附件")
-                }
-                DropdownMenu(expanded = showAttachments && visibleEditing == editing, onDismissRequest = { showAttachments = false }) {
-                  DropdownMenuItem(text = { Text("拍照") }, leadingIcon = { SymbolIcon(R.drawable.symbol_photo_camera, null) },
-                    enabled = cameraPhotoPath == null && pendingImages.size < AgentImageStore.MAX_IMAGES, onClick = {
-                      showAttachments = false
-                      takePhoto()
-                    })
-                  DropdownMenuItem(text = { Text("添加图片") }, leadingIcon = { SymbolIcon(R.drawable.symbol_add_photo_alternate, null) },
-                    enabled = pendingImages.size < AgentImageStore.MAX_IMAGES, onClick = {
-                      showAttachments = false
-                      picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                    })
-                  DropdownMenuItem(text = { Text("添加文件") }, leadingIcon = { SymbolIcon(R.drawable.symbol_attach_file, null) },
-                    enabled = pendingDocuments.size < AgentDocumentStore.MAX_FILES, onClick = {
-                      showAttachments = false
-                      documentPicker.launch(arrayOf("*/*"))
-                    })
-                  DropdownMenuItem(text = { Text("从对话工作区选择") }, enabled = workspaceFiles.isNotEmpty(),
-                    onClick = { showAttachments = false; showWorkspace = true })
-                }
-              }
-              IconButton(
-                enabled = settingsLoaded && !savingSettings && !conversation.running && !visibleEditing,
-                onClick = { showSkills = true },
-              ) { SymbolIcon(R.drawable.symbol_tune, "本轮工具") }
-              Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                TextButton(
-                  onClick = { showModelMenu = true },
-                  enabled = settingsLoaded && !savingSettings && !conversation.running,
-                  contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
-                ) {
-                  Text(settings.model, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-              }
-              if (showModelMenu && visibleEditing == editing) {
-                ModalBottomSheet(onDismissRequest = { showModelMenu = false },
-                  modifier = Modifier.limitBottomSheetHeight(),
-                  sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-                  Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
-                    .padding(start = 24.dp, end = 24.dp, bottom = 24.dp)) {
-                    Text("选择模型", style = MaterialTheme.typography.titleLarge)
-                    Spacer(Modifier.height(8.dp))
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                      settings.selectableModels().forEach { model ->
-                        AgentModelOption(settings.modelLabel(model), model == settings.model, !savingSettings, Modifier.fillMaxWidth()) {
-                          if (model != settings.model) {
-                            saveSettings(settings.copy(model = model, customModels = settings.manualModelIds()))
-                          }
-                        }
+            AgentComposerLayout(
+              expanded = composerExpanded,
+              imeCollapseProgress = collapseProgress,
+              field = {
+                TextField(state = if (visibleEditing) revisedText else input,
+                  inputTransformation = InputTransformation.maxLength(6000),
+                  modifier = Modifier.fillMaxWidth().focusRequester(composerFocus)
+                    .onFocusChanged {
+                      if (it.isFocused && !composerFocused) {
+                        imeSession = false
+                        imeDismissed = false
                       }
-                    }
-                    Spacer(Modifier.height(16.dp))
-                    Text("推理强度", style = MaterialTheme.typography.titleMedium)
-                    Spacer(Modifier.height(8.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                      AgentReasoning.entries.forEach { reasoning ->
-                        AgentModelOption(reasoning.displayName(), reasoning == settings.reasoning, !savingSettings) {
-                          if (reasoning != settings.reasoning) saveSettings(settings.copy(reasoning = reasoning))
-                        }
-                      }
-                    }
-                    Spacer(Modifier.height(16.dp))
-                    Text("联网方式", style = MaterialTheme.typography.titleMedium)
-                    Spacer(Modifier.height(8.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                      AgentWebMode.entries.forEach { mode ->
-                        val label = if (mode == AgentWebMode.BUILT_IN) "内置联网" else "搜索与抓取"
-                        AgentModelOption(label, mode == settings.webMode, !savingSettings) {
-                          if (mode != settings.webMode) saveSettings(settings.copy(webMode = mode))
-                        }
-                      }
-                    }
-                    Text("内置联网仅适用于 deepseek-flash。使用独立搜索与抓取时，DeepSeek 会按成功请求额外收取 API 费用。",
-                      style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                      composerFocused = it.isFocused
+                    }.then(receiveImages),
+                  placeholder = { Text(if (visibleEditing || (pendingImages.isEmpty() && pendingDocuments.isEmpty()))
+                    "说说想记或想了解的…" else "补充说明，或直接发送附件",
+                    maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                  colors = TextFieldDefaults.colors(
+                    focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
+                    disabledContainerColor = Color.Transparent, focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent, disabledIndicatorColor = Color.Transparent,
+                  ),
+                  lineLimits = if (composerExpanded) TextFieldLineLimits.MultiLine(maxHeightInLines = 5)
+                    else TextFieldLineLimits.SingleLine, enabled = ready && !conversation.running)
+              },
+              attachment = {
+                Box {
+                  IconButton(modifier = Modifier.size(48.dp),
+                    enabled = ready && !conversation.running && !importing && !visibleEditing, onClick = { showAttachments = true }) {
+                    SymbolIcon(R.drawable.symbol_attach_file, "添加附件")
+                  }
+                  DropdownMenu(expanded = showAttachments && visibleEditing == editing, onDismissRequest = { showAttachments = false }) {
+                    DropdownMenuItem(text = { Text("拍照") }, leadingIcon = { SymbolIcon(R.drawable.symbol_photo_camera, null) },
+                      enabled = cameraPhotoPath == null && pendingImages.size < AgentImageStore.MAX_IMAGES, onClick = {
+                        showAttachments = false
+                        takePhoto()
+                      })
+                    DropdownMenuItem(text = { Text("添加图片") }, leadingIcon = { SymbolIcon(R.drawable.symbol_add_photo_alternate, null) },
+                      enabled = pendingImages.size < AgentImageStore.MAX_IMAGES, onClick = {
+                        showAttachments = false
+                        picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                      })
+                    DropdownMenuItem(text = { Text("添加文件") }, leadingIcon = { SymbolIcon(R.drawable.symbol_attach_file, null) },
+                      enabled = pendingDocuments.size < AgentDocumentStore.MAX_FILES, onClick = {
+                        showAttachments = false
+                        documentPicker.launch(arrayOf("*/*"))
+                      })
+                    DropdownMenuItem(text = { Text("从对话工作区选择") }, enabled = workspaceFiles.isNotEmpty(),
+                      onClick = { showAttachments = false; showWorkspace = true })
                   }
                 }
-              }
-              if (conversation.running || hasInput) {
-                FilledIconButton(modifier = Modifier.size(48.dp),
-                  enabled = ready && (conversation.running || (!importing && !savingSettings)), onClick = {
-                    if (conversation.running) coordinator.stop()
-                    else {
-                      chatScroll.requestBottom()
-                      if (Build.VERSION.SDK_INT >= 33) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                      if (visibleEditing && editingMessage != null) {
-                        coordinator.editLastMessage(conversationId, editingMessage.id, revisedText.text.toString()) { editingMessageId = null }
-                      } else coordinator.send(input.text.toString(), pendingImages, pendingDocuments, skillIds = skillIds, mcpServerIds = mcpServerIds) {
-                        input.clearText()
-                        pendingImages = emptyList()
-                        pendingDocuments = emptyList()
-                        skillIds = emptyList()
-                        mcpServerIds = emptyList()
-                        attachmentError = null
+              },
+              options = {
+                IconButton(
+                  enabled = settingsLoaded && !savingSettings && !conversation.running && !visibleEditing,
+                  onClick = { showSkills = true },
+                ) { SymbolIcon(R.drawable.symbol_tune, "本轮工具") }
+                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                  TextButton(
+                    onClick = { showModelMenu = true },
+                    enabled = settingsLoaded && !savingSettings && !conversation.running,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                  ) {
+                    Text(settings.model, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                  }
+                }
+              },
+              send = {
+                if (conversation.running || hasInput) {
+                  FilledIconButton(modifier = Modifier.size(48.dp),
+                    enabled = ready && (conversation.running || (!importing && !savingSettings)), onClick = {
+                      if (conversation.running) coordinator.stop()
+                      else {
+                        chatScroll.requestBottom()
+                        if (Build.VERSION.SDK_INT >= 33) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        if (visibleEditing && editingMessage != null) {
+                          coordinator.editLastMessage(conversationId, editingMessage.id, revisedText.text.toString()) { editingMessageId = null }
+                        } else coordinator.send(input.text.toString(), pendingImages, pendingDocuments, skillIds = skillIds, mcpServerIds = mcpServerIds) {
+                          input.clearText()
+                          pendingImages = emptyList()
+                          pendingDocuments = emptyList()
+                          skillIds = emptyList()
+                          mcpServerIds = emptyList()
+                          attachmentError = null
+                        }
+                      }
+                    }) {
+                    SymbolIcon(if (conversation.running) R.drawable.symbol_stop else R.drawable.symbol_send,
+                      contentDescription = when {
+                        conversation.running -> "停止任务"
+                        visibleEditing -> "重新发送"
+                        else -> "发送"
+                      })
+                  }
+                } else if (!composerExpanded) {
+                  IconButton(
+                    modifier = Modifier.size(48.dp),
+                    enabled = ready,
+                    onClick = { composerFocus.requestFocus(); keyboard?.show() },
+                  ) {
+                    SymbolIcon(R.drawable.symbol_expand_more, "展开输入", Modifier.rotate(180f))
+                  }
+                } else {
+                  Spacer(Modifier.size(48.dp))
+                }
+              },
+            )
+            if (showModelMenu && visibleEditing == editing) {
+              ModalBottomSheet(onDismissRequest = { showModelMenu = false },
+                modifier = Modifier.limitBottomSheetHeight(),
+                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                  .padding(start = 24.dp, end = 24.dp, bottom = 24.dp)) {
+                  Text("选择模型", style = MaterialTheme.typography.titleLarge)
+                  Spacer(Modifier.height(8.dp))
+                  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    settings.selectableModels().forEach { model ->
+                      AgentModelOption(settings.modelLabel(model), model == settings.model, !savingSettings, Modifier.fillMaxWidth()) {
+                        if (model != settings.model) {
+                          saveSettings(settings.copy(model = model, customModels = settings.manualModelIds()))
+                        }
                       }
                     }
-                  }) {
-                  SymbolIcon(if (conversation.running) R.drawable.symbol_stop else R.drawable.symbol_send,
-                    contentDescription = when {
-                      conversation.running -> "停止任务"
-                      visibleEditing -> "重新发送"
-                      else -> "发送"
-                    })
+                  }
+                  Spacer(Modifier.height(16.dp))
+                  Text("推理强度", style = MaterialTheme.typography.titleMedium)
+                  Spacer(Modifier.height(8.dp))
+                  FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AgentReasoning.entries.forEach { reasoning ->
+                      AgentModelOption(reasoning.displayName(), reasoning == settings.reasoning, !savingSettings) {
+                        if (reasoning != settings.reasoning) saveSettings(settings.copy(reasoning = reasoning))
+                      }
+                    }
+                  }
+                  Spacer(Modifier.height(16.dp))
+                  Text("联网方式", style = MaterialTheme.typography.titleMedium)
+                  Spacer(Modifier.height(8.dp))
+                  FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AgentWebMode.entries.forEach { mode ->
+                      val label = if (mode == AgentWebMode.BUILT_IN) "内置联网" else "搜索与抓取"
+                      AgentModelOption(label, mode == settings.webMode, !savingSettings) {
+                        if (mode != settings.webMode) saveSettings(settings.copy(webMode = mode))
+                      }
+                    }
+                  }
+                  Text("内置联网仅适用于 deepseek-flash。使用独立搜索与抓取时，DeepSeek 会按成功请求额外收取 API 费用。",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-              } else {
-                Spacer(Modifier.width(48.dp))
               }
             }
           }
