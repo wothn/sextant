@@ -64,6 +64,7 @@ import org.intellij.markdown.MarkdownTokenTypes
 import com.mikepenz.markdown.m3.Markdown
 import com.mikepenz.markdown.m3.markdownTypography
 import com.mikepenz.markdown.model.rememberStreamingMarkdownState
+import com.mikepenz.markdown.model.markdownAnimations
 import com.mikepenz.markdown.model.rememberMarkdownState
 import com.sextant.app.R
 import com.sextant.app.ui.components.SymbolIcon
@@ -531,7 +532,7 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
           }
         }
       }
-      conversation.skillResults?.let { results ->
+      conversation.skillResults?.takeUnless { conversation.running && conversation.runId == it.runId }?.let { results ->
         item(key = "skill-results-${results.runId}") {
           OutlinedCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1076,8 +1077,9 @@ private fun AgentStreamingMarkdown(text: String, modifier: Modifier) {
         }
       }
     }
+    // Fresh text is already paced above. Animating each block's width clips its new glyphs.
     Markdown(streamingMarkdownState = state, modifier = modifier, typography = agentMarkdownTypography(),
-      components = agentMarkdownComponents())
+      components = agentMarkdownComponents(), animations = markdownAnimations { this })
   }
 }
 

@@ -28,7 +28,9 @@ internal fun agentSkillTools(
   suspend fun showResults(candidates: List<AgentSkillCandidate>) {
     store.update { state ->
       check(state.ownsRun(runId, attemptId)) { "当前任务已停止或切换" }
-      state.copy(skillResults = candidates.takeIf { it.isNotEmpty() }?.let { AgentSkillResults(runId, it) })
+      if (candidates.isEmpty()) return@update state
+      val previous = state.skillResults?.takeIf { it.runId == runId }?.candidates.orEmpty()
+      state.copy(skillResults = AgentSkillResults(runId, (previous + candidates).distinctBy { it.url }))
     }
   }
   add(object : SimpleTool<FindSkillsArgs>(
