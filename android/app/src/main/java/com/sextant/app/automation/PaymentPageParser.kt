@@ -153,7 +153,8 @@ object PaymentPageParser {
       if ("完成" !in lines || lines.none { it == "回首页" || it == "使用说明" }) return null
       val spokenTotal = alipaySuccessAmount.matchEntire(lines.first())?.groupValues?.get(1)
       // This layout exposes the same total in the parent description and both amount nodes.
-      if (spokenTotal != null && lines.size >= 6 && lines[1] == "支付成功" && lines[5] == "交易方式" &&
+      if (spokenTotal != null && lines.size >= 6 && lines[1] == "支付成功" &&
+        (lines[5] == "交易方式" || lines[5] == "付款方式") &&
         unsignedAmount.matches(lines[2]) && merchant(lines[3]) && wechatResultAmount.matches(lines[4])) {
         val cents = parseAmountCents(amount.matchEntire(spokenTotal)!!.groupValues[2])
         if (cents != null && cents == parseAmountCents(lines[2]) &&

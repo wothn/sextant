@@ -122,6 +122,23 @@ class PaymentPageParserTest {
     assertNull(PaymentPageParser.parse(ALIPAY_PACKAGE, page.map { if (it == "￥100.00") "￥99.00" else it }, now))
   }
 
+  @Test fun alipayAggregatePaymentReadsMerchantOnlyOnNativeSuccessPage() {
+    val confirmation = listOf("付款给", "商户", "示例公司", "消费金额", "¥10.00", "确认付款", "聚合收款")
+    assertNull(PaymentPageParser.parse(ALIPAY_PACKAGE, confirmation, now))
+    val page = listOf("支付成功￥10.00", "支付成功", "10.00", "杭州深度求索", "￥10.00",
+      "付款方式", "农业银行信用卡(1234)", "回首页", "返回商家", "完成")
+    val candidate = PaymentPageParser.parse(ALIPAY_PACKAGE, page, now)!!
+    assertEquals("杭州深度求索", candidate.merchant)
+    assertEquals("杭州深度求索", candidate.description)
+    assertEquals(1000L, candidate.amountCents)
+    assertTrue(candidate.hasFinalPageTotal)
+    val mismatch = page.map { if (it == "￥10.00") "￥12.00" else it }
+    assertNull(PaymentPageParser.parse(ALIPAY_PACKAGE, mismatch, now)?.merchant)
+    val receipt = listOf("付款成功", "¥", "10.00", "交易时间：", "2026-12-13 19:36:02",
+      "支付方式：", "支付宝", "交易单号：", "12345678901234567890", "完成", "返回", "聚合收款")
+    assertNull(PaymentPageParser.parse(ALIPAY_PACKAGE, receipt, now))
+  }
+
   @Test fun alipaySplitCurrencyTotalOverridesOriginalPriceAndDiscountFromDiagnostics() {
     val candidate = PaymentPageParser.parse(ALIPAY_PACKAGE, alipaySplitSuccess, now)!!
     assertEquals(1792L, candidate.amountCents)
