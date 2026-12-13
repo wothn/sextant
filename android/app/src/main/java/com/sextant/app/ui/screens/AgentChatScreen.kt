@@ -568,7 +568,7 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
         AssistChip(onClick = { input.setTextAndPlaceCursorAtEnd("这个月的钱主要花在哪些地方？") }, label = { Text("看看本月开支") })
       }
     }
-    if (!chatScroll.following) {
+    if (!chatScroll.following && list.canScrollForward) {
       SmallFloatingActionButton(
         onClick = chatScroll::requestBottom,
         modifier = Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = 12.dp),

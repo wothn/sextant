@@ -47,8 +47,10 @@ internal fun rememberAgentChatScrollState(conversationId: String?): AgentChatScr
   }
   LaunchedEffect(state) {
     val list = state.list
-    snapshotFlow { Triple(list.layoutInfo, list.isScrollInProgress, state.following) }.collect { (layout, _, _) ->
+    snapshotFlow { Triple(list.layoutInfo, list.isScrollInProgress, state.following) }.collect { (layout, scrolling, _) ->
       if (layout.totalItemsCount == 0) return@collect
+      // A fling or a viewport resize can reach the bottom without another drag event.
+      if (!scrolling && !list.canScrollForward) state.requestBottom()
       if (state.following && list.canScrollForward) {
         list.scrollToItem(layout.totalItemsCount - 1)
       }
