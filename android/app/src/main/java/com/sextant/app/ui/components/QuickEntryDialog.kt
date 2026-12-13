@@ -24,6 +24,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
@@ -115,6 +117,7 @@ fun QuickEntryDialog(
   }
   val selectedMethod = paymentMethodOptions.firstOrNull { it.id == paymentMethodId }
   val currentSaving by rememberUpdatedState(saving)
+  var formHeightPx by rememberSaveable { mutableIntStateOf(0) }
   val formScroll = rememberScrollState()
   val categoryScroll = rememberScrollState()
   val sourceScroll = rememberScrollState()
@@ -150,17 +153,23 @@ fun QuickEntryDialog(
     }
     BackHandler(enabled = imeVisible && !saving) { keyboard?.hide() }
     BackHandler(enabled = saving) { /* Keep the editor open until the save completes. */ }
-    SextantSharedPageContent(
+    SextantPageContent(
       targetState = panel,
       depth = { if (it == EntryPanel.Form) 0 else 1 },
       modifier = Modifier.fillMaxWidth(),
       backTarget = EntryPanel.Form,
       backEnabled = !saving,
       onBack = { panel = EntryPanel.Form },
+      fadeInPlace = true,
     ) { visiblePanel ->
+      // 只测量记账表单。选择页沿用它的高度，长列表由中间的滚动区承载。
+      val panelSize = when {
+        visiblePanel == EntryPanel.Form -> Modifier.onSizeChanged { formHeightPx = it.height }
+        formHeightPx > 0 -> Modifier.height(with(LocalDensity.current) { formHeightPx.toDp() })
+        else -> Modifier
+      }
       Column(
-        Modifier.fillMaxWidth()
-          .padding(horizontal = 24.dp),
+        panelSize.fillMaxWidth().padding(horizontal = 24.dp),
       ) {
         Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
           if (visiblePanel != EntryPanel.Form) {
@@ -262,17 +271,16 @@ fun QuickEntryDialog(
                   style = MaterialTheme.typography.bodySmall)
               }
               Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                // 这两块磁贴是容器变换的起点：点开后外框连续展开成对应的选择面板。
                 SextantDetailTile("分类", selectedCategory?.displayName(state.categories) ?: "选择分类",
                   categoryIcon(selectedCategory?.name.orEmpty()),
-                  Modifier.weight(1f).then(container("entry-category", MaterialTheme.shapes.medium)),
+                  Modifier.weight(1f),
                   enabled = !saving) {
                   focus.clearFocus()
                   browsingParentId = null
                   panel = EntryPanel.Category
                 }
                 SextantDetailTile("支付来源", selectedMethod?.name ?: "选择支付来源", R.drawable.symbol_account_balance_wallet,
-                  Modifier.weight(1f).then(container("entry-source", MaterialTheme.shapes.medium)),
+                  Modifier.weight(1f),
                   enabled = !saving) {
                   focus.clearFocus()
                   panel = EntryPanel.Source
@@ -326,9 +334,8 @@ fun QuickEntryDialog(
               }
             }
             EntryPanel.Category -> {
-              // 选择面板是磁贴展开后的容器：同一块底色、同一档圆角，外框连续变形。
               SextantSurface(
-                modifier = container("entry-category", MaterialTheme.shapes.medium).fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth(),
                 color = SextantColors.SurfaceContainer,
                 shape = MaterialTheme.shapes.medium,
               ) {
@@ -346,7 +353,7 @@ fun QuickEntryDialog(
             }
             EntryPanel.Source -> {
               SextantSurface(
-                modifier = container("entry-source", MaterialTheme.shapes.medium).fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth(),
                 color = SextantColors.SurfaceContainer,
                 shape = MaterialTheme.shapes.medium,
               ) {

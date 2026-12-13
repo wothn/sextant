@@ -27,7 +27,6 @@ fun LedgerCalendarScreen(
   filter: LedgerFilter,
   onBack: () -> Unit,
   onTransactionClick: (TransactionListItem) -> Unit,
-  containerModifier: Modifier = Modifier,
 ) {
   var level by rememberSaveable { mutableStateOf(CalendarLevel.Day) }
   var selectedDay by rememberSaveable(filter.rangeStart, filter.rangeEnd) {
@@ -43,8 +42,7 @@ fun LedgerCalendarScreen(
   // A new view or drill-down starts at the period header, even after scrolling a long list.
   LaunchedEffect(level, YearMonth.from(date)) { listState.scrollToItem(0) }
 
-  // 整页是日历入口那颗圆形按钮展开后的容器：自带背景，过渡时形状由动画中的 bounds 重新生成。
-  Column(containerModifier.fillMaxSize().background(SextantColors.Background)) {
+  Column(Modifier.fillMaxSize().background(SextantColors.Background)) {
     Row(
       Modifier.fillMaxWidth().padding(start = 8.dp, end = 16.dp),
       verticalAlignment = Alignment.CenterVertically,

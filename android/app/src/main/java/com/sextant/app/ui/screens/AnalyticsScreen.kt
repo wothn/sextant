@@ -32,7 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import com.sextant.app.R
-import com.sextant.app.ui.components.SextantSharedPageContent
+import com.sextant.app.ui.components.SextantPageContent
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -102,28 +102,23 @@ fun AnalyticsScreen(
   var detailMembers by rememberSaveable(window, metric) { mutableStateOf<ArrayList<String>?>(null) }
   val pages = rememberSaveableStateHolder()
   val detail = detailMembers?.let { members -> breakdown.firstOrNull { it.memberCategoryIds == members.toSet() } }
-  SextantSharedPageContent(
+  SextantPageContent(
     targetState = detail?.memberCategoryIds?.sorted(),
     depth = { if (it == null) 0 else 1 },
     modifier = Modifier.fillMaxSize(),
     backTarget = null,
     onBack = { detailMembers = null },
   ) { target ->
-    // 占比行本身是一块可点的容器，详情页是同一块内容展开后的样子：外框连续，内容交叉淡化。
-    val rowContainer: @Composable (CategoryBreakdown) -> Modifier = { category ->
-      container("category:${category.memberCategoryIds.sorted().joinToString("|")}", MaterialTheme.shapes.large)
-    }
     pages.SaveableStateProvider(target?.joinToString("|") ?: "overview") {
       val visibleDetail = breakdown.firstOrNull { it.memberCategoryIds == target?.toSet() }
       if (visibleDetail != null) {
         CategoryDetailScreen(visibleDetail, analysisWindowLabel(window), state.analysisTransactions,
           state.categories, state.analysisReport?.summary?.let(metric::amount) ?: 0L,
           metric = metric,
-          summaryModifier = rowContainer(visibleDetail),
           onBack = { detailMembers = null }, onTransactionClick = onTransactionClick)
       } else {
         AnalyticsOverview(state, window, metric, listState, onWindowChanged,
-          onMetricChanged = onMetricChanged, rowModifier = rowContainer) {
+          onMetricChanged = onMetricChanged) {
           detailMembers = ArrayList(it.memberCategoryIds)
         }
       }
@@ -139,7 +134,6 @@ private fun AnalyticsOverview(
   listState: LazyListState,
   onWindowChanged: (AnalysisWindow) -> Unit,
   onMetricChanged: (AnalysisMetric) -> Unit,
-  rowModifier: @Composable (CategoryBreakdown) -> Modifier,
   onCategoryClick: (CategoryBreakdown) -> Unit,
 ) {
   val report = state.analysisReport
@@ -204,7 +198,10 @@ private fun AnalyticsOverview(
             }
           }
           items(breakdown, key = { "category:" + it.memberCategoryIds.sorted() }) { category ->
-            CategorySpendingRow(category, total, previousLabel, metric, rowModifier(category), onCategoryClick)
+            CategorySpendingRow(
+              category, total, previousLabel, metric,
+              onCategoryClick,
+            )
           }
         }
       }
@@ -275,7 +272,6 @@ internal fun CategoryDetailScreen(
   categories: List<Category>,
   periodTotalCents: Long,
   metric: AnalysisMetric = AnalysisMetric.Expense,
-  summaryModifier: Modifier = Modifier,
   onBack: () -> Unit,
   onTransactionClick: (TransactionListItem) -> Unit,
 ) {
@@ -285,7 +281,7 @@ internal fun CategoryDetailScreen(
     }
   }
   AnalyticsTransactionDetail(category.categoryName, rows, categories, onBack, onTransactionClick) {
-    CategoryDetailSummary(category, scopeLabel, rows.size, periodTotalCents, metric, summaryModifier)
+    CategoryDetailSummary(category, scopeLabel, rows.size, periodTotalCents, metric)
   }
 }
 
@@ -357,12 +353,11 @@ private fun CategoryDetailSummary(
   count: Int,
   periodTotalCents: Long,
   metric: AnalysisMetric,
-  summaryModifier: Modifier = Modifier,
 ) {
   val label = analysisMetricLabel(metric)
   val share = if (periodTotalCents <= 0) null else spendingShareLabel(category.amountCents, periodTotalCents)
   SextantSurface(
-    modifier = summaryModifier.fillMaxWidth(),
+    modifier = Modifier.fillMaxWidth(),
     color = SextantColors.SurfaceContainer,
     shape = MaterialTheme.shapes.large,
   ) {
@@ -474,15 +469,12 @@ private fun CategorySpendingRow(
   total: Long,
   previousLabel: String?,
   metric: AnalysisMetric,
-  rowModifier: Modifier,
   onCategoryClick: (CategoryBreakdown) -> Unit,
 ) {
   val ratio = if (total <= 0) 0f else item.amountCents.toFloat() / total
   val color = argbColor(item.color)
-  // 这一行是容器变换的起点：点击后它会展开成详情页的汇总卡，所以必须自带背景和形状，
-  // 否则展开时没有可以连续变形的边框。
   SextantSurface(
-    modifier = rowModifier
+    modifier = Modifier
       .fillMaxWidth()
       .clip(MaterialTheme.shapes.large)
       .clickable(onClickLabel = "查看${item.categoryName}的区间明细") { onCategoryClick(item) },
