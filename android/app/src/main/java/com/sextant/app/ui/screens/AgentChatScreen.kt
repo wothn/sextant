@@ -32,7 +32,8 @@ import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
-import androidx.compose.foundation.text.input.maxLength
+import androidx.compose.foundation.text.input.maxLengthReject
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -56,7 +57,6 @@ import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -761,7 +761,7 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
               imeCollapseProgress = collapseProgress,
               field = {
                 TextField(state = if (visibleEditing) revisedText else input,
-                  inputTransformation = InputTransformation.maxLength(6000),
+                  inputTransformation = InputTransformation.maxLengthReject(6000),
                   modifier = Modifier.fillMaxWidth().focusRequester(composerFocus)
                     .onFocusChanged {
                       if (it.isFocused && !composerFocused) {
@@ -869,7 +869,10 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
             if (showModelMenu && visibleEditing == editing) {
               ModalBottomSheet(onDismissRequest = { showModelMenu = false },
                 modifier = Modifier.limitBottomSheetHeight(),
-                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+                sheetState = rememberBottomSheetState(
+                  initialValue = SheetValue.Hidden,
+                  enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+                )) {
                 Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
                   .padding(start = 24.dp, end = 24.dp, bottom = 24.dp)) {
                   Text("选择模型", style = MaterialTheme.typography.titleLarge)
@@ -1289,16 +1292,15 @@ internal fun AgentSettings.modelLabel(id: String): String =
 
 @Composable
 internal fun AgentConnectionDialog(settings: AgentSettings, saving: Boolean, error: String?, onDismiss: () -> Unit, onSave: (AgentSettings) -> Unit) {
-  var key by remember { mutableStateOf(settings.apiKey) }
+  val key = rememberTextFieldState(settings.apiKey)
   SextantAlertDialog(onDismissRequest = { if (!saving) onDismiss() }, title = { Text("DeepSeek 连接") },
     text = { Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
       Text("使用你自己的 API Key，费用由 DeepSeek 账户承担。Key 加密保存在本机，不进入账本备份。")
-      OutlinedTextField(key, { key = it }, label = { Text("API Key") }, singleLine = true,
-        visualTransformation = PasswordVisualTransformation(), enabled = !saving)
+      OutlinedSecureTextField(state = key, label = { Text("API Key") }, enabled = !saving)
       error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     } },
     confirmButton = { TextButton(enabled = !saving, onClick = {
-      onSave(settings.copy(apiKey = key.trim()))
+      onSave(settings.copy(apiKey = key.text.toString().trim()))
     }) {
       Text(if (saving) "保存中…" else "保存")
     } },

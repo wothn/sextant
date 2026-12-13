@@ -29,7 +29,10 @@ internal fun AgentHistorySheet(
 ) {
   ModalBottomSheet(onDismissRequest = onDismiss,
     modifier = Modifier.limitBottomSheetHeight(),
-    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    sheetState = rememberBottomSheetState(
+      initialValue = SheetValue.Hidden,
+      enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+    )) {
     Text("对话历史", style = MaterialTheme.typography.titleLarge,
       modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
     if (running) Text("任务运行中，停止后可切换对话。", style = MaterialTheme.typography.bodySmall,
@@ -48,9 +51,10 @@ internal fun AgentHistorySheet(
             else MaterialTheme.colorScheme.surfaceContainerLow),
           leadingContent = { SymbolIcon(R.drawable.symbol_chat_bubble, null) },
           overlineContent = { Text(agentConversationDate(entry.updatedAt) + if (current) " · 当前对话" else "") },
-          headlineContent = { Text(entry.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
           supportingContent = { Text(entry.preview, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-        )
+        ) {
+          Text(entry.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
       }
     }
   }

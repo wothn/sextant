@@ -44,12 +44,15 @@ val resolvedVersionCode = providers.environmentVariable("VERSION_CODE").orNull?.
 
 android {
   namespace = "com.sextant.app"
+  // Compose 1.13.1 与 Coil 3.7.0 的 AAR 元数据要求编译到 37.1 及以上；
+  // 只写 compileSdk = 37 会被解析成 37.0，所以要一并声明次版本。
   compileSdk = 37
+  compileSdkMinor = 2
 
   defaultConfig {
     applicationId = "com.sextant.app"
     minSdk = 26
-    targetSdk = 36
+    targetSdk = 37
     versionCode = resolvedVersionCode
     versionName = resolvedVersionName
   }
@@ -128,42 +131,43 @@ android {
 
 dependencies {
   // Keep the Expressive Material 3 APIs used by the app alongside the Compose BOM.
-  val composeBom = platform("androidx.compose:compose-bom:2026.05.01")
+  val composeBom = platform("androidx.compose:compose-bom:2026.12.00")
   implementation(composeBom)
   androidTestImplementation(composeBom)
 
-  implementation("androidx.compose.material3:material3:1.5.0-alpha18")
+  implementation("androidx.compose.material3:material3:1.5.0")
 
   implementation("androidx.activity:activity-compose:1.13.0")
-  implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.9.4")
-  implementation("io.coil-kt:coil-compose:2.7.0")
+  implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.11.1")
+  implementation("io.coil-kt.coil3:coil-compose:3.7.0")
+  implementation("io.coil-kt.coil3:coil-network-okhttp:3.7.0")
   implementation("androidx.compose.ui:ui")
   implementation("androidx.compose.ui:ui-tooling-preview")
-  implementation("com.mikepenz:multiplatform-markdown-renderer-m3:0.42.0")
-  implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
-  implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
-  implementation("androidx.work:work-runtime:2.11.2")
+  implementation("com.mikepenz:multiplatform-markdown-renderer-m3:0.46.0")
+  implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
+  implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
+  implementation("androidx.work:work-runtime:2.12.0")
   // 只引入运行循环与 DeepSeek，避免完整聚合包把端侧模型和其它供应商一起打包。
-  implementation("ai.koog:agents-core:1.3.0")
-  implementation("ai.koog:agents-features-event-handler:1.3.0")
-  implementation("ai.koog:prompt-executor-deepseek-client:1.3.0-beta")
-  implementation("ai.koog:http-client-ktor:1.3.0")
-  implementation("io.ktor:ktor-client-okhttp:3.3.3")
-  implementation("androidx.javascriptengine:javascriptengine:1.0.0")
-  implementation("androidx.concurrent:concurrent-futures-ktx:1.2.0")
-  implementation("com.squareup.okhttp3:okhttp:5.2.1")
+  implementation("ai.koog:agents-core:1.4.0")
+  implementation("ai.koog:agents-features-event-handler:1.4.0")
+  implementation("ai.koog:prompt-executor-deepseek-client:1.4.0-beta")
+  implementation("ai.koog:http-client-ktor:1.4.0")
+  implementation("io.ktor:ktor-client-okhttp:3.6.2")
+  implementation("androidx.javascriptengine:javascriptengine:1.1.1")
+  implementation("androidx.concurrent:concurrent-futures-ktx:1.3.0")
+  implementation("com.squareup.okhttp3:okhttp:5.5.1")
 
   // Room 取代了原来的 SQLiteOpenHelper：实体/DAO/迁移都由编译期校验，
   // 表结构写错会在构建时就报出来，而不是等到用户打开某个页面才崩。
-  implementation("androidx.room:room-runtime:2.7.0")
-  implementation("androidx.room:room-ktx:2.7.0")
-  ksp("androidx.room:room-compiler:2.7.0")
+  implementation("androidx.room:room-runtime:2.8.5")
+  implementation("androidx.room:room-ktx:2.8.5")
+  ksp("androidx.room:room-compiler:2.8.5")
 
   debugImplementation("androidx.compose.ui:ui-tooling")
 
   testImplementation(composeBom)
   testImplementation("androidx.compose.ui:ui-test-junit4")
-  testImplementation("org.robolectric:robolectric:4.16")
+  testImplementation("org.robolectric:robolectric:4.18.1")
   testImplementation("junit:junit:4.13.2")
-  testImplementation("io.ktor:ktor-client-mock:3.3.3")
+  testImplementation("io.ktor:ktor-client-mock:3.6.2")
 }

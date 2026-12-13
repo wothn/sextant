@@ -14,8 +14,12 @@ import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldBuffer
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.placeCursorAtEnd
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.focus.FocusRequester
@@ -26,7 +30,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDatePickerState
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.*
@@ -121,7 +125,9 @@ fun QuickEntryDialog(
   onSubmit: (TransactionType, Long, String?, String?, String, Long, Boolean) -> Unit,
 ) {
   var type by rememberSaveable(editing?.transaction?.id) { mutableStateOf(editing?.transaction?.type ?: TransactionType.Expense) }
-  var amountText by rememberSaveable(editing?.transaction?.id) { mutableStateOf(editing?.transaction?.amountCents?.let(::formatAmountPlain).orEmpty()) }
+  val amountState = rememberSaveable(editing?.transaction?.id, saver = TextFieldState.Saver) {
+    TextFieldState(editing?.transaction?.amountCents?.let(::formatAmountPlain).orEmpty())
+  }
   var categoryId by rememberSaveable(editing?.transaction?.id) { mutableStateOf(if (editing != null) editing.transaction.categoryId else state.categories.firstOrNull { it.type == TransactionType.Expense }?.id) }
   var paymentMethodId by rememberSaveable(editing?.transaction?.id) {
     val initialMethodId = if (editing != null) {
@@ -132,7 +138,12 @@ fun QuickEntryDialog(
     }
     mutableStateOf(initialMethodId)
   }
-  var description by rememberSaveable(editing?.transaction?.id) { mutableStateOf(editing?.transaction?.description.orEmpty()) }
+  val descriptionState = rememberSaveable(editing?.transaction?.id, saver = TextFieldState.Saver) {
+    TextFieldState(editing?.transaction?.description.orEmpty())
+  }
+  // 输入框状态是唯一来源；提交、草稿比对和占位符都从它派生出字符串。
+  val amountText = amountState.text.toString()
+  val description = descriptionState.text.toString()
   var transactionDate by rememberSaveable(editing?.transaction?.id) { mutableStateOf(editing?.transaction?.transactionDate ?: System.currentTimeMillis()) }
   var rememberMerchant by rememberSaveable(editing?.transaction?.id) { mutableStateOf(false) }
   val merchantName = editing?.transaction?.merchantName
@@ -142,6 +153,10 @@ fun QuickEntryDialog(
   var showTimePicker by rememberSaveable { mutableStateOf(false) }
   var showDiscard by rememberSaveable { mutableStateOf(false) }
   var amountError by rememberSaveable { mutableStateOf(false) }
+  // 旧写法在 onValueChange 里顺手清掉错误提示；改成状态驱动后用文本变化触发同样的行为。
+  LaunchedEffect(amountState) {
+    snapshotFlow { amountState.text.toString() }.collect { amountError = false }
+  }
   var amountFocused by remember { mutableStateOf(false) }
   var panel by rememberSaveable { mutableStateOf(EntryPanel.Form) }
   var focusNewAmount by rememberSaveable { mutableStateOf(editing == null && amountText.isEmpty()) }
@@ -178,8 +193,9 @@ fun QuickEntryDialog(
     if (panel == EntryPanel.Category && browsingParentId != null) browsingParentId = null
     else panel = EntryPanel.Form
   }
-  val sheetState = rememberModalBottomSheetState(
-    skipPartiallyExpanded = true,
+  val sheetState = rememberBottomSheetState(
+    initialValue = SheetValue.Hidden,
+    enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
     confirmValueChange = { it != SheetValue.Hidden || !currentSaving },
   )
   LaunchedEffect(showDiscard) {
@@ -288,9 +304,9 @@ fun QuickEntryDialog(
                   Text("¥", style = MaterialTheme.typography.headlineSmall,
                     color = SextantColors.TextMuted, fontWeight = FontWeight.Medium)
                   BasicTextField(
-                    value = amountText,
+                    state = amountState,
                     readOnly = saving,
-                    onValueChange = { amountText = sanitizeAmountInput(it); amountError = false },
+                    inputTransformation = AmountInputTransformation,
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                       .focusRequester(amountFocus)
                       .onFocusChanged { amountFocused = it.isFocused }
@@ -301,10 +317,10 @@ fun QuickEntryDialog(
                       keyboardType = KeyboardType.Decimal,
                       imeAction = ImeAction.Done,
                     ),
-                    keyboardActions = KeyboardActions(onDone = { submit() }),
+                    onKeyboardAction = { submit() },
                     cursorBrush = SolidColor(SextantColors.Accent),
-                    singleLine = true,
-                    decorationBox = { inner ->
+                    lineLimits = TextFieldLineLimits.SingleLine,
+                    decorator = { inner ->
                       Box(contentAlignment = Alignment.CenterStart) {
                         if (amountText.isEmpty()) Text("0.00", style = MaterialTheme.typography.headlineLarge,
                           fontWeight = FontWeight.SemiBold,
@@ -358,12 +374,12 @@ fun QuickEntryDialog(
                     horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     SymbolIcon(R.drawable.symbol_edit_note, contentDescription = null, tint = SextantColors.TextSubtle, modifier = Modifier.size(21.dp))
                     BasicTextField(
-                      value = description, onValueChange = { description = it }, singleLine = true,
+                      state = descriptionState, lineLimits = TextFieldLineLimits.SingleLine,
                       readOnly = saving,
                       textStyle = MaterialTheme.typography.bodyMedium.copy(color = SextantColors.Text),
                       cursorBrush = SolidColor(SextantColors.Accent),
                       modifier = Modifier.weight(1f).padding(vertical = 16.dp).semantics { contentDescription = "备注（可选）" },
-                      decorationBox = { inner ->
+                      decorator = { inner ->
                         Box {
                           if (description.isEmpty()) Text("添加备注…", color = SextantColors.TextSubtle,
                             style = MaterialTheme.typography.bodyMedium)
@@ -533,6 +549,24 @@ private fun sanitizeAmountInput(input: String): String {
     filtered.substring(0, dotIndex + 3)
   } else {
     filtered
+  }
+}
+
+/**
+ * 把 [sanitizeAmountInput] 接到输入框上。
+ *
+ * 状态驱动的输入框不再有 onValueChange，过滤要在 InputTransformation 里对整段文本做。
+ * 只有真的被改写时才动缓冲区，改写后把光标放回末尾——金额基本是从左往右输入的，
+ * 这样不会把光标丢在已经被过滤掉的位置上。
+ */
+private object AmountInputTransformation : InputTransformation {
+  override fun TextFieldBuffer.transformInput() {
+    val original = asCharSequence().toString()
+    val sanitized = sanitizeAmountInput(original)
+    if (sanitized != original) {
+      replace(0, length, sanitized)
+      placeCursorAtEnd()
+    }
   }
 }
 

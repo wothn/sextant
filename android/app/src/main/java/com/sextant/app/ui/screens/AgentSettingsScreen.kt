@@ -14,7 +14,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.maxLengthReject
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.ui.unit.dp
 import com.sextant.app.R
 import com.sextant.app.agent.AgentMemoryActions
@@ -348,12 +350,12 @@ private fun AgentMcpServerSettings(
 private fun AgentMcpEditor(server: AgentMcpServer?, saving: Boolean, onDismiss: () -> Unit, onSave: (AgentMcpServer) -> Unit) {
   var name by rememberSaveable { mutableStateOf(server?.name.orEmpty()) }
   var endpoint by remember { mutableStateOf(server?.endpoint.orEmpty()) }
-  var token by remember { mutableStateOf(server?.token.orEmpty()) }
+  val token = rememberTextFieldState(server?.token.orEmpty())
   var validation by remember { mutableStateOf<String?>(null) }
   SettingsActionSheet(if (server == null) "添加 MCP 服务" else "编辑 MCP 服务",
     onDismiss = { if (!saving) onDismiss() }, actionLabel = "保存",
     actionEnabled = endpoint.isNotBlank() && !saving, onAction = {
-      val updatedToken = token.trim()
+      val updatedToken = token.text.toString().trim()
       val checked = runCatching {
         val address = parseMcpEndpoint(endpoint.trim())
         require(updatedToken.all { it.code in 33..126 }) { "Bearer 令牌格式无效" }
@@ -369,9 +371,9 @@ private fun AgentMcpEditor(server: AgentMcpServer?, saving: Boolean, onDismiss: 
       label = { Text("服务名称（可选）") }, singleLine = true, enabled = !saving)
     OutlinedTextField(endpoint, { if (it.length <= 1024) endpoint = it }, Modifier.fillMaxWidth(),
       label = { Text("HTTPS 地址") }, singleLine = true, enabled = !saving)
-    OutlinedTextField(token, { if (it.length <= 2048) token = it }, Modifier.fillMaxWidth(),
-      label = { Text("Bearer 令牌（可选）") }, singleLine = true, enabled = !saving,
-      visualTransformation = PasswordVisualTransformation())
+    OutlinedSecureTextField(state = token, modifier = Modifier.fillMaxWidth(),
+      label = { Text("Bearer 令牌（可选）") }, enabled = !saving,
+      inputTransformation = InputTransformation.maxLengthReject(2048))
     validation?.let { Text(it, color = MaterialTheme.colorScheme.error) }
   }
 }

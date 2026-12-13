@@ -8,7 +8,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
@@ -108,7 +109,10 @@ fun MerchantCategoryRulesScreen(state: AppState, repository: SextantRepository, 
   }
   editingKey?.let { key ->
     SextantBottomSheet(onDismissRequest = { editingKey = null },
-      sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+      sheetState = rememberBottomSheetState(
+        initialValue = SheetValue.Hidden,
+        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+      )) {
       Column(Modifier.fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("修改商户分类", style = MaterialTheme.typography.titleLarge)
         Text(state.merchantCategoryRules.firstOrNull { it.merchantKey == key }?.merchantName.orEmpty())

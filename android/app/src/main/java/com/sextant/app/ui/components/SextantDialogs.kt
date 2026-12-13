@@ -53,7 +53,7 @@ internal fun Modifier.limitBottomSheetHeight(): Modifier {
 @Composable
 fun SextantBottomSheet(
   onDismissRequest: () -> Unit,
-  sheetState: SheetState = rememberModalBottomSheetState(),
+  sheetState: SheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden),
   sheetGesturesEnabled: Boolean = true,
   modifier: Modifier = Modifier,
   content: @Composable ColumnScope.() -> Unit,
@@ -133,25 +133,25 @@ fun sextantDatePickerColors() = DatePickerDefaults.colors(
 /**
  * 时间选择器的配色。
  *
- * 参数名在 material3 的 alpha 之间改过：1.5.0-alpha18 用 `*Unselected*`，更新的 alpha28
- * 改成了 `clockDialContentColor` / `periodSelectorContainerColor` 等。升级 material3 时先看这里。
+ * 参数名在 material3 的 alpha 之间改过：1.5.0-alpha18 用 `*Unselected*`，1.5.0 稳定版改成了
+ * `clockDialContentColor` / `periodSelectorContainerColor` 等。升级 material3 时先看这里。
  */
 @Composable
 fun sextantTimePickerColors() = TimePickerDefaults.colors(
   containerColor = SextantColors.SurfaceContainerLow,
   clockDialColor = SextantColors.SurfaceContainer,
   clockDialSelectedContentColor = SextantColors.OnAccent,
-  clockDialUnselectedContentColor = SextantColors.Text,
+  clockDialContentColor = SextantColors.Text,
   selectorColor = SextantColors.Accent,
   periodSelectorBorderColor = SextantColors.Border,
   periodSelectorSelectedContainerColor = SextantColors.AccentSoft,
-  periodSelectorUnselectedContainerColor = SextantColors.SurfaceContainer,
+  periodSelectorContainerColor = SextantColors.SurfaceContainer,
   periodSelectorSelectedContentColor = SextantColors.AccentStrong,
-  periodSelectorUnselectedContentColor = SextantColors.TextMuted,
+  periodSelectorContentColor = SextantColors.TextMuted,
   timeSelectorSelectedContainerColor = SextantColors.AccentSoft,
-  timeSelectorUnselectedContainerColor = SextantColors.SurfaceContainer,
+  timeSelectorContainerColor = SextantColors.SurfaceContainer,
   timeSelectorSelectedContentColor = SextantColors.AccentStrong,
-  timeSelectorUnselectedContentColor = SextantColors.TextMuted,
+  timeSelectorContentColor = SextantColors.TextMuted,
 )
 
 /** [SextantDatePickerDialog] 的日历主体。调用方仍然持有 picker state。 */

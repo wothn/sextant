@@ -16,7 +16,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil.compose.SubcomposeAsyncImage
+import coil3.compose.SubcomposeAsyncImage
 import com.sextant.app.R
 import com.sextant.app.ui.components.SymbolIcon
 import com.sextant.app.data.AgentWebSource
@@ -48,9 +48,10 @@ internal fun AgentSources(sources: List<AgentWebSource>) {
             modifier = Modifier.clickable(enabled = uri.scheme in setOf("http", "https") && uri.host != null,
               role = Role.Button) { runCatching { handler.openUri(source.url) } },
             leadingContent = { SiteIcon(uri.host.orEmpty()) },
-            headlineContent = { Text(source.title.ifBlank { source.url }, maxLines = 2, overflow = TextOverflow.Ellipsis) },
             supportingContent = { Text(uri.host.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-          )
+          ) {
+            Text(source.title.ifBlank { source.url }, maxLines = 2, overflow = TextOverflow.Ellipsis)
+          }
         }
       }
     }

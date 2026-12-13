@@ -63,11 +63,12 @@ internal fun CandidateList(drafts: List<AgentDraft>, enabled: Boolean, choose: (
       if (index > 0) HorizontalDivider()
       ListItem(
         modifier = Modifier.clickable(enabled = enabled, role = Role.Button) { choose(draft.id) },
-        headlineContent = { Text(record.merchantName?.takeIf { it.isNotBlank() } ?: record.description.ifBlank { "无备注" }) },
         supportingContent = { Text(listOfNotNull(agentDraftDate(record.transactionDate),
           record.description.takeIf { !record.merchantName.isNullOrBlank() && it.isNotBlank() && it != record.merchantName }).joinToString(" · ")) },
         trailingContent = { Text(formatCurrency(record.amountCents)) },
-      )
+      ) {
+        Text(record.merchantName?.takeIf { it.isNotBlank() } ?: record.description.ifBlank { "无备注" })
+      }
     }
   }
 }
