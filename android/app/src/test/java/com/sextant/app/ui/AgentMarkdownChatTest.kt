@@ -51,11 +51,15 @@ class AgentMarkdownChatTest {
       // Step Compose frames independently of the recorder's cumulative snapshots.
       val clock = compose.mainClock
       clock.autoAdvance = false
-      val slow = "慢速回放一段文字"
+      val slow = "慢速回放一段文字".repeat(9)
       val burst = slow + "👩🏽‍💻中文".repeat(36)
       fun shown(): String = compose.onAllNodesWithText("慢", substring = true, useUnmergedTree = true)
         .fetchSemanticsNodes().single().config[SemanticsProperties.Text].single().text
       try {
+        preview("到家了吗？")
+        clock.advanceTimeBy(128)
+        compose.onNodeWithText("正在输入").assertExists()
+        compose.onNodeWithText("到家了吗？").assertDoesNotExist()
         preview(slow)
         clock.advanceTimeBy(128)
         val early = shown()
@@ -108,6 +112,29 @@ class AgentMarkdownChatTest {
         AgentMessage("answer", "assistant", "## 修订结果\n\n**最终结余**", "run"))) } }
       awaitText("最终结余")
       compose.onNodeWithContentDescription("朗读回复").assertExists()
+
+      val chat = AgentMessage("next", "user", "刚到家", "chat")
+      runBlocking { store.update { AgentConversation(messages = listOf(chat), runId = "chat", status = "running") } }
+      awaitText("正在输入")
+      clock.autoAdvance = false
+      try {
+        runBlocking { store.update { it.copy(status = "completed", messages = listOf(chat,
+          AgentMessage("reply", "assistant", "辛苦啦。\n\n早点休息。", "chat"))) } }
+        clock.advanceTimeBy(160)
+        compose.onNodeWithText("辛苦啦。").assertExists()
+        compose.onNodeWithText("早点休息。").assertDoesNotExist()
+        clock.advanceTimeBy(800)
+        compose.onNodeWithText("早点休息。").assertExists()
+        compose.onNodeWithText("正在输入").assertDoesNotExist()
+        compose.onNodeWithContentDescription("朗读回复").assertExists()
+        runBlocking { store.update { it.copy(messages = listOf(chat,
+          AgentMessage("solo", "assistant", "", "chat", sticker = "递茶"))) } }
+        clock.advanceTimeBy(400)
+        compose.onNodeWithContentDescription("六分仪表情：递茶").assertExists()
+        compose.onNodeWithContentDescription("朗读回复").assertDoesNotExist()
+      } finally {
+        clock.autoAdvance = true
+      }
     }
   }
 }

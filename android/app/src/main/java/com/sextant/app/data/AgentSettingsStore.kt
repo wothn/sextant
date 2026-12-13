@@ -95,11 +95,15 @@ class AgentSettingsStore(context: Context) {
     file.write((Base64.encodeToString(cipher.iv, Base64.NO_WRAP) + ":" + Base64.encodeToString(encrypted, Base64.NO_WRAP)).toByteArray())
   } }
 
-  private fun key(): SecretKey {
+  private fun key() = agentEncryptionKey("sextant-agent-v1")
+}
+
+internal fun agentEncryptionKey(alias: String): SecretKey {
+  synchronized(AgentSettingsStore::class.java) {
     val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-    (store.getKey("sextant-agent-v1", null) as? SecretKey)?.let { return it }
+    (store.getKey(alias, null) as? SecretKey)?.let { return it }
     return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
-      init(KeyGenParameterSpec.Builder("sextant-agent-v1", KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+      init(KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
         .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).setKeySize(256).build())
     }.generateKey()
   }

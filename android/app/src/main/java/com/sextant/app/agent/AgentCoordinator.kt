@@ -21,6 +21,17 @@ class AgentCoordinator(
   val documents: AgentDocumentStore = AgentDocumentStore(context),
 ) {
   private val draftActions = AgentDraftActions(repository, store)
+  private val memoryStore = AgentMemoryStore(context)
+  internal val memory = AgentMemoryActions(memoryStore)
+  internal val memoryApproval = MemoryApproval()
+  internal val memoryEvents = kotlinx.coroutines.flow.MutableSharedFlow<PersonalMemory>(extraBufferCapacity = 4)
+
+  internal fun temporary(enabled: Boolean) = command {
+    store.update {
+      require(!it.running && it.messages.isEmpty()) { "请先新建对话" }
+      it.copy(temporaryMemory = enabled)
+    }
+  }
   val state = store.state
   val history = store.history
   val conversationId = store.activeId
@@ -37,6 +48,8 @@ class AgentCoordinator(
     scope.launch {
       try {
         draftActions.recoverManagementReceipts()
+        try { memoryStore.load() } catch (e: CancellationException) { throw e }
+        catch (_: Exception) { mutableError.value = "长期记忆读取失败，已停用。原文件已保留。" }
         val saved = store.load()
         if (saved.running) store.update { it.copy(status = "interrupted", activity = "上次任务中断；待确认草稿尚未入账。",
           trace = it.trace.map { entry -> if (entry.status == "running") entry.copy(status = "interrupted") else entry }) }
@@ -145,7 +158,7 @@ class AgentCoordinator(
         skillResults = it.skillResults?.takeUnless { results -> results.runId == previousRun })
     }
     withContext(Dispatchers.Main) { onAccepted() }
-    start(id, attempt)
+    if (store.state.value.ownsRun(id, attempt)) start(id, attempt)
   }
 
   private suspend fun start(id: String, attempt: String) {
@@ -156,9 +169,18 @@ class AgentCoordinator(
     }
   }
 
-  fun stop() = command {
+  fun interruptAndSend(runId: String?, text: String, onAccepted: () -> Unit) = command {
     val saved = store.load()
-    if (!saved.running) return@command
+    require(saved.runId == runId && saved.running) { "回复已结束，请查看后再发送" }
+    stopCurrent()
+    submit(text, emptyList(), emptyList(), emptyList(), emptyList(), onAccepted = onAccepted)
+  }
+
+  fun stop() = command { stopCurrent() }
+
+  private suspend fun stopCurrent() {
+    val saved = store.load()
+    if (!saved.running) return
     fail("cancelled", "任务已停止。已确认的记账不会撤销。", saved.runId, saved.attemptId)
     context.startService(Intent(context, AgentRunService::class.java).setAction(AgentRunService.STOP)
       .putExtra("runId", saved.runId).putExtra("attemptId", saved.attemptId))
@@ -206,18 +228,26 @@ class AgentCoordinator(
     try {
       val config = settings.read()
       require(config.apiKey.isNotBlank()) { "请配置 DeepSeek API Key" }
-      val result = LedgerAgent(context, repository, store, images, mcpApproval = mcpApproval).run(id, config, attemptId)
+      val latest = active.messages.last { it.role == "user" && it.runId == id }
+      val personal = if (active.temporaryMemory || memory.state.value.mode == MemoryMode.OFF) null
+      else AgentMemoryTurn(memory, latest, {
+        store.state.value.ownsRun(id, attemptId) && !store.state.value.temporaryMemory
+      }, memoryApproval) { memoryEvents.tryEmit(it) }
+      val result = LedgerAgent(context, repository, store, images, mcpApproval = mcpApproval,
+        memoryTurn = personal).run(id, config, attemptId)
       val turn = store.load().transcript.firstOrNull { it.runId == id }
       val protocol = turn?.let(AgentTranscriptCodec::decode).orEmpty()
       val sources = (deepSeekWebSources(protocol) + standaloneWebSources(protocol)).distinctBy { it.url }
       val details = ledgerDetailsFrom(protocol)
-      store.update { current -> if (!current.ownsRun(id, attemptId)) current else current.copy(
+      val completed = store.update { current -> if (!current.ownsRun(id, attemptId)) current else current.copy(
         messages = current.messages + AgentMessage(UUID.randomUUID().toString(), "assistant", result, id,
-          sources = sources, details = details, reports = turn?.reports.orEmpty()),
+          sources = sources, details = details, reports = turn?.reports.orEmpty())
+          .extractSticker(current.drafts.any { it.runId == id }),
         status = if (current.drafts.any { it.awaitingInput }) "awaiting_confirmation" else "completed",
         activity = "", error = null,
       ) }
-      val userMessage = saved.messages.lastOrNull { it.role == "user" && it.runId == id }?.text.orEmpty()
+      if (completed.runId != id || completed.status !in setOf("completed", "awaiting_confirmation")) return@withLock
+      val userMessage = latest.text
       if (userMessage.isNotBlank()) generateTitleAsync(conversationId, userMessage, result, config)
     } catch (image: AgentImageUnavailableException) {
       fail("failed", requireNotNull(image.message), id, attemptId)

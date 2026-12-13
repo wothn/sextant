@@ -1,6 +1,13 @@
 package com.sextant.app.ui.screens
 
 import android.Manifest
+import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
+import com.sextant.app.agent.agentStickers
+import com.sextant.app.agent.stickerPreview
+import androidx.compose.animation.core.*
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlinx.coroutines.delay
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.net.Uri
@@ -133,6 +140,17 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
   val scope = rememberCoroutineScope()
   val context = LocalContext.current
   val snackbarHost = LocalSnackbarHostState.current
+  val memoryState by coordinator.memory.state.collectAsState()
+  LaunchedEffect(coordinator, snackbarHost) {
+    coordinator.memoryEvents.collect { entry ->
+      if (snackbarHost.showSnackbar("已记住 · ${entry.text.take(28)}", "撤销",
+          duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) {
+        try { coordinator.memory.remove(entry) }
+        catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (_: Exception) { snackbarHost.showSnackbar("撤销失败，请在助手设置中检查记忆") }
+      }
+    }
+  }
   val speech = rememberAgentSpeech(coordinator.settings, conversationId)
   var cameraPhotoPath by rememberSaveable { mutableStateOf<String?>(null) }
   var cameraConversationId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -391,6 +409,26 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
   }
   val runInterrupted = conversation.status in setOf("interrupted", "cancelled", "failed")
   val chatScroll = rememberAgentChatScrollState(conversationId)
+  var liveRun by remember(conversationId) { mutableStateOf<String?>(null) }
+  LaunchedEffect(conversation.running, conversation.runId) {
+    if (conversation.running) liveRun = conversation.runId
+  }
+  val latest = messages.lastOrNull()
+  val fresh = latest?.role == "assistant" && liveRun != null && latest.runId == liveRun
+  val parts = remember(latest, fresh, draftsByMessage) {
+    if (fresh) latest.displayParts(draftsByMessage[latest.id].isNullOrEmpty()) else emptyList()
+  }
+  var shown by remember(latest?.id) { mutableIntStateOf(1) }
+  LaunchedEffect(parts) {
+    while (shown < parts.size) {
+      delay(320L + parts[shown - 1].text.length * 8L)
+      shown++
+    }
+    if (parts.isNotEmpty()) {
+      delay(240)
+      liveRun = null
+    }
+  }
   val list = chatScroll.list
   val skillProposal = conversation.skillProposal?.takeUnless { proposal ->
     settings.customSkills.any { it.id == proposal.runId }
@@ -408,7 +446,7 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
     onBack = { showSettings = false },
   ) { settingsPage ->
     if (settingsPage) {
-      AgentSettingsScreen(settings, savingSettings, settingsError,
+      AgentSettingsScreen(coordinator.memory, conversation, settings, savingSettings, settingsError,
         syncingCatalog = syncingCatalog, catalogError = catalogError,
         onSyncCatalog = { catalogRefresh++ },
         onBack = { showSettings = false },
@@ -423,7 +461,8 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
   Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
     Row(Modifier.widthIn(max = 760.dp).fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
       IconButton(onClick = onBack) { SymbolIcon(R.drawable.symbol_arrow_back, "返回") }
-      Text("账本助手", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+      Text(if (conversation.temporaryMemory) "临时对话" else "账本助手", Modifier.weight(1f),
+        style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
       IconButton(onClick = { showHistory = true }, enabled = ready && !importing) { SymbolIcon(R.drawable.symbol_history, "对话历史") }
       IconButton(onClick = { coordinator.newConversation(discardDocuments = pendingDocuments.map { it.id }) }, enabled = ready && !conversation.running && !importing) {
         SymbolIcon(R.drawable.symbol_add_comment, "新对话")
@@ -452,7 +491,12 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
                 }) else null,
               )
             } else {
-              AgentMessageItem(message, coordinator.images)
+              val bubbles = if (message.id == latest?.id && fresh) parts
+                else remember(message, draftsByMessage[message.id]) {
+                  message.displayParts(draftsByMessage[message.id].isNullOrEmpty())
+                }
+              if (bubbles.isEmpty()) AgentMessageItem(message, coordinator.images)
+              else AgentChatBubbles(bubbles, if (fresh && latest.id == message.id) shown else null)
             }
             if (message.details.isNotEmpty()) AgentDetailLinks(message.details, repository)
             message.reports.forEachIndexed { index, report ->
@@ -463,7 +507,8 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
               }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-              if (message.role == "assistant" && message.text.isNotBlank()) {
+              if (message.role == "assistant" && message.text.isNotBlank() &&
+                (message.id != latest?.id || shown >= parts.size)) {
                 val speaking = speech.activeMessageId == message.id
                 IconButton(onClick = { speech.toggle(message) }, modifier = Modifier.size(32.dp)) {
                   SymbolIcon(if (speaking) R.drawable.symbol_stop else R.drawable.symbol_volume_up,
@@ -494,8 +539,11 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
             }
             val interrupted = !running && message.runId !in answersByRun &&
               (conversation.runId != message.runId || runInterrupted)
-            val output = if (running || interrupted) agentStreamPreview(entries, running) else ""
-            if (output.isNotBlank() && message.runId !in answersByRun) item(key = "answer-${message.runId}") {
+            val output = if (running || interrupted) stickerPreview(agentStreamPreview(entries, running), running) else ""
+            if (running && (output.isBlank() || agentChatParts(output).isNotEmpty()) &&
+              message.runId !in answersByRun) {
+              item(key = "typing-${message.runId}") { AgentTyping() }
+            } else if (output.isNotBlank() && message.runId !in answersByRun) item(key = "answer-${message.runId}") {
               SelectionContainer {
                 val modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
                 if (running) AgentStreamingMarkdown(output, modifier) else AgentMarkdown(output, modifier)
@@ -565,6 +613,11 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
       Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
         SymbolIcon(R.drawable.symbol_chat_bubble, null, tint = MaterialTheme.colorScheme.primary)
         Text("想从哪笔账聊起？", Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.titleLarge)
+        if (memoryState.mode != MemoryMode.OFF || conversation.temporaryMemory) {
+          FilterChip(selected = conversation.temporaryMemory, onClick = { coordinator.temporary(!conversation.temporaryMemory) },
+            label = { Text("临时对话 · 不读写长期记忆") })
+          if (conversation.temporaryMemory) Text("聊天记录仍保存在本机", style = MaterialTheme.typography.bodySmall)
+        }
         AssistChip(onClick = { input.setTextAndPlaceCursorAtEnd("这个月的钱主要花在哪些地方？") }, label = { Text("看看本月开支") })
       }
     }
@@ -638,6 +691,15 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
         revisedText.text.isNotBlank() || editingMessage.images.isNotEmpty() || editingMessage.documents.isNotEmpty()
       } else input.text.isNotBlank() || pendingImages.isNotEmpty() || pendingDocuments.isNotEmpty()
       Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        if (conversation.running && input.text.isNotBlank() && !visibleEditing) {
+          TextButton(enabled = ready, onClick = {
+            val sent = input.text.toString()
+            chatScroll.requestBottom()
+            coordinator.interruptAndSend(conversation.runId, sent) {
+              if (input.text.toString() == sent) input.clearText()
+            }
+          }) { Text("停止当前回复并发送") }
+        }
         if (!visibleEditing && pendingImages.isNotEmpty()) Box(Modifier.padding(horizontal = 20.dp)) {
           AgentMessageImages(pendingImages, coordinator.images, onRemove = if (conversation.running || importing) null else { id ->
             pendingImages = pendingImages - id
@@ -709,7 +771,7 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
                       composerFocused = it.isFocused
                     }.then(receiveImages),
                   placeholder = { Text(if (visibleEditing || (pendingImages.isEmpty() && pendingDocuments.isEmpty()))
-                    "说说想记或想了解的…" else "补充说明，或直接发送附件",
+                    "想聊点什么…" else "补充说明，或直接发送附件",
                     maxLines = 1, overflow = TextOverflow.Ellipsis) },
                   colors = TextFieldDefaults.colors(
                     focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
@@ -717,7 +779,7 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
                     unfocusedIndicatorColor = Color.Transparent, disabledIndicatorColor = Color.Transparent,
                   ),
                   lineLimits = if (composerExpanded) TextFieldLineLimits.MultiLine(maxHeightInLines = 5)
-                    else TextFieldLineLimits.SingleLine, enabled = ready && !conversation.running)
+                    else TextFieldLineLimits.SingleLine, enabled = ready)
               },
               attachment = {
                 Box {
@@ -771,13 +833,16 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
                         if (Build.VERSION.SDK_INT >= 33) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
                         if (visibleEditing && editingMessage != null) {
                           coordinator.editLastMessage(conversationId, editingMessage.id, revisedText.text.toString()) { editingMessageId = null }
-                        } else coordinator.send(input.text.toString(), pendingImages, pendingDocuments, skillIds = skillIds, mcpServerIds = mcpServerIds) {
-                          input.clearText()
-                          pendingImages = emptyList()
-                          pendingDocuments = emptyList()
-                          skillIds = emptyList()
-                          mcpServerIds = emptyList()
-                          attachmentError = null
+                        } else {
+                          val sent = input.text.toString()
+                          coordinator.send(sent, pendingImages, pendingDocuments, skillIds = skillIds, mcpServerIds = mcpServerIds) {
+                            if (input.text.toString() == sent) input.clearText()
+                            pendingImages = emptyList()
+                            pendingDocuments = emptyList()
+                            skillIds = emptyList()
+                            mcpServerIds = emptyList()
+                            attachmentError = null
+                          }
                         }
                       }
                     }) {
@@ -896,6 +961,14 @@ fun AgentChatScreen(coordinator: AgentCoordinator, repository: SextantRepository
       onInstall = { skill ->
         saveSettings(settings.copy(customSkills = settings.customSkills + skill)) { importingSkillLink = null }
       })
+  }
+  val memoryRequest by coordinator.memoryApproval.request.collectAsState()
+  memoryRequest?.let { request ->
+    SextantAlertDialog(onDismissRequest = { request.decide(false) },
+      title = { Text(request.title) },
+      text = { Text(request.detail, Modifier.heightIn(max = 340.dp).verticalScroll(rememberScrollState())) },
+      confirmButton = { TextButton(onClick = { request.decide(true) }) { Text("确认") } },
+      dismissButton = { TextButton(onClick = { request.decide(false) }) { Text("取消") } })
   }
   mcpRequest?.let { request ->
     SextantAlertDialog(onDismissRequest = { request.decide(false) }, title = { Text("执行远程工具？") },
@@ -1049,6 +1122,47 @@ private fun AgentUserMessage(
           onEdit()
         })
       }
+    }
+  }
+}
+
+@Composable
+private fun AgentTyping() {
+  val pulse = rememberInfiniteTransition(label = "输入提示")
+  Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    Text("正在输入", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    repeat(3) { index ->
+      val opacity by pulse.animateFloat(0.25f, 1f,
+        infiniteRepeatable(tween(420), RepeatMode.Reverse, StartOffset(index * 130)), label = "输入点")
+      Box(Modifier.size(4.dp).graphicsLayer { alpha = opacity }
+        .background(MaterialTheme.colorScheme.primary, androidx.compose.foundation.shape.CircleShape))
+    }
+  }
+}
+
+@Composable
+private fun AgentChatBubbles(parts: List<ChatPart>, shown: Int?) {
+  BoxWithConstraints(Modifier.fillMaxWidth()) {
+    val width = maxWidth * 0.85f
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+      parts.take(shown ?: parts.size).forEach { part ->
+        val entrance = remember { Animatable(if (shown == null) 1f else 0f) }
+        LaunchedEffect(Unit) { entrance.animateTo(1f, tween(210)) }
+        val animated = Modifier.widthIn(max = width).graphicsLayer {
+          alpha = entrance.value
+          translationY = (1f - entrance.value) * 8.dp.toPx()
+        }
+        val drawable = part.sticker?.let { agentStickers[it] }
+        if (drawable != null) {
+          Image(painterResource(drawable), "六分仪表情：${part.sticker}", animated.size(128.dp))
+        } else if (part.sticker != null) {
+          Text("（表情暂不可用）", animated)
+        } else Surface(animated, shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+          SelectionContainer { Text(part.text, Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            style = MaterialTheme.typography.bodyLarge) }
+        }
+      }
+      if (shown != null && shown < parts.size) AgentTyping()
     }
   }
 }

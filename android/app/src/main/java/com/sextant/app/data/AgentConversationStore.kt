@@ -25,6 +25,8 @@ data class AgentMessage(val id: String, val role: String, val text: String, val 
   val mcpEndpoint: String? = null,
   val mcpServerEndpoints: Map<String, String> = emptyMap(),
   val referencedSkills: List<AgentSkillContent> = emptyList(),
+  val sticker: String? = null,
+  val stickerIndex: Int = 0,
 ) {
   internal fun selectedMcpServers() = if (useMcp && mcpServerEndpoints.isEmpty()) {
     mapOf(LEGACY_MCP_SERVER_ID to requireNotNull(mcpEndpoint))
@@ -121,6 +123,7 @@ data class AgentTurnTranscript(
 
 @Serializable
 data class AgentConversation(
+  val temporaryMemory: Boolean = false,
   val messages: List<AgentMessage> = emptyList(),
   val drafts: List<AgentDraft> = emptyList(),
   val runId: String? = null,
@@ -331,6 +334,7 @@ class AgentConversationStore(context: Context, fileName: String = "agent-convers
       .sortedByDescending { it.updatedAt }.map { entry ->
         val messages = entry.conversation.messages
         fun label(message: AgentMessage?): String = message?.text?.takeIf { it.isNotBlank() }?.take(120)
+          ?: message?.sticker?.let { "[表情] $it" }
           ?: message?.documents?.firstOrNull()?.name
           ?: if (message?.images?.isNotEmpty() == true) "[图片]" else "未命名对话"
         val fallbackTitle = label(messages.firstOrNull { it.role == "user" }).take(80)

@@ -17,6 +17,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.sextant.app.R
+import com.sextant.app.agent.AgentMemoryActions
+import com.sextant.app.data.MemoryMode
 import com.sextant.app.agent.AgentMcp
 import com.sextant.app.agent.parseMcpEndpoint
 import com.sextant.app.data.AgentMcpServer
@@ -31,11 +33,14 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 private enum class AgentSection(val title: String) {
+  Memory("六分仪的记忆"),
   Home("助手设置"), Model("模型与联网"), ModelList("模型列表"), Mcp("MCP 服务"), Skills("技能"), Script("JavaScript 执行环境"),
 }
 
 @Composable
 internal fun AgentSettingsScreen(
+  memory: AgentMemoryActions,
+  conversation: com.sextant.app.data.AgentConversation,
   settings: AgentSettings,
   saving: Boolean,
   error: String?,
@@ -68,12 +73,16 @@ internal fun AgentSettingsScreen(
         if (error != null) Text(error, color = MaterialTheme.colorScheme.error)
         val save: (AgentSettings) -> Unit = { onSave(it) {} }
         when (page) {
+          AgentSection.Memory -> AgentMemorySettings(memory, conversation)
           AgentSection.Home -> {
             SettingsGroup("模型") {
               SettingsEntry("模型与联网", R.drawable.symbol_tune, settings.model,
                 status = if (settings.apiKey.isBlank()) "待配置" else "已配置") { section = AgentSection.Model }
             }
             SettingsGroup("能力与扩展") {
+              SettingsEntry("六分仪的记忆", R.drawable.symbol_history, "管理跨对话的偏好与计划",
+                status = memory.state.collectAsState().value.mode.label) { section = AgentSection.Memory }
+              SettingsDivider()
               SettingsEntry("JavaScript 执行环境", R.drawable.symbol_terminal, "本机计算、处理数据和生成报告",
                 status = if (settings.scriptEnabled) "已启用" else "已停用") { section = AgentSection.Script }
               SettingsDivider()

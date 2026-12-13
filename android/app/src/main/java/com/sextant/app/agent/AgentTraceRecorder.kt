@@ -55,6 +55,11 @@ internal class AgentTraceRecorder(
   }
 
   suspend fun invalidTool(name: String, arguments: String, message: String) {
+    if (name in memoryToolNames) {
+      publish(AgentTraceEntry(UUID.randomUUID().toString(), runId, "tool", name, status = "failed",
+        summary = "记忆工具参数校验失败"), true)
+      return
+    }
     publish(AgentTraceEntry(UUID.randomUUID().toString(), runId, "tool", name, status = "failed",
       arguments = arguments.take(DISPLAY_LIMIT), summary = "参数校验失败：${message.take(400)}", truncated = arguments.length > DISPLAY_LIMIT), true)
   }
@@ -66,7 +71,7 @@ internal class AgentTraceRecorder(
     store.update { if (it.ownsRun(runId, attemptId)) it.copy(activity = activity) else it }
     try {
       val result = block()
-      publish(entry.copy(status = if (result.failed) "failed" else "completed", result = result.content.take(DISPLAY_LIMIT), summary = result.summary,
+      publish(entry.copy(status = if (result.failed) "failed" else "completed", result = if (name in memoryToolNames) "" else result.content.take(DISPLAY_LIMIT), summary = result.summary,
         elapsedMillis = (clock() - started).coerceAtLeast(0), truncated = entry.truncated || result.content.length > DISPLAY_LIMIT), true)
       return result.content
     } catch (cancelled: CancellationException) {
