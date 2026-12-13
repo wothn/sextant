@@ -55,10 +55,11 @@ fun SextantBottomSheet(
   onDismissRequest: () -> Unit,
   sheetState: SheetState = rememberModalBottomSheetState(),
   sheetGesturesEnabled: Boolean = true,
+  modifier: Modifier = Modifier,
   content: @Composable ColumnScope.() -> Unit,
 ) {
   ModalBottomSheet(onDismissRequest = onDismissRequest, sheetState = sheetState, sheetGesturesEnabled = sheetGesturesEnabled,
-    modifier = Modifier.limitBottomSheetHeight(),
+    modifier = modifier.limitBottomSheetHeight(),
     contentWindowInsets = { WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom) },
     shape = SextantSheetShape,
     containerColor = SextantColors.SurfaceContainerLow, contentColor = SextantColors.Text, tonalElevation = 0.dp,

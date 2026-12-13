@@ -1,6 +1,16 @@
 package com.sextant.app.ui.components
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.material3.SheetState
+import androidx.compose.ui.composed
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalWindowInfo
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
@@ -54,6 +64,49 @@ import java.util.Calendar
 import java.util.Locale
 
 private enum class EntryPanel { Form, Category, Source }
+
+// Resolve insets inside Material's dialog window. Its parent already applies imePadding.
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+private fun Modifier.enterWithKeyboard(state: SheetState) = composed {
+  val ime = WindowInsets.ime
+  val target = WindowInsets.imeAnimationTarget
+  val density = LocalDensity.current
+  val fallback = remember { Animatable(0f) }
+  var finished by remember { mutableStateOf(false) }
+  fun progress(): Float {
+    val end = target.getBottom(density)
+    val fraction = if (end > 0) ime.getBottom(density).toFloat() / end else 0f
+    return maxOf(fraction.coerceIn(0f, 1f), fallback.value)
+  }
+  val window = LocalWindowInfo.current
+  LaunchedEffect(state, window) {
+    // Cold starts can spend several frames creating the dialog before the IME can respond.
+    snapshotFlow { window.isWindowFocused }.first { it }
+    snapshotFlow { ime.getBottom(density) to target.getBottom(density) }
+      .collectLatest { (current, end) ->
+        if (end > 0 && current >= end || finished) return@collectLatest
+        // Only take over if the keyboard is absent or its animation stalls.
+        delay(if (end > 0) 350L else 1000L)
+        fallback.snapTo(progress())
+        fallback.animateTo(1f, tween(220))
+      }
+  }
+  LaunchedEffect(state) {
+    snapshotFlow { progress() >= 1f }.first { it }
+    fallback.snapTo(1f)
+    snapshotFlow { state.currentValue == SheetValue.Expanded }.first { it }
+    finished = true
+  }
+  if (finished) this else layout { measurable, constraints ->
+    val sheet = measurable.measure(constraints)
+    layout(sheet.width, sheet.height) {
+      // Replace the independent slide from the bottom with the IME's current fraction.
+      val top = constraints.maxHeight - sheet.height * progress()
+      val shift = if (state.hasExpandedState) top - state.requireOffset() else 0f
+      sheet.placeRelative(0, shift.roundToInt())
+    }
+  }
+}
 
 @Composable
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -135,6 +188,7 @@ fun QuickEntryDialog(
   }
 
   SextantBottomSheet(
+    modifier = if (remember { focusNewAmount }) Modifier.enterWithKeyboard(sheetState) else Modifier,
     onDismissRequest = requestDismiss,
     sheetState = sheetState,
     // Keep boundary flings inside selection lists instead of moving the sheet.
