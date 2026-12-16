@@ -34,9 +34,7 @@ class SextantNotificationListenerService : NotificationListenerService() {
         posted.packageName, mapOf("childCount" to captured.size.toString(), "postedAt" to posted.postTime.toString(),
           "notificationKeyHash" to com.sextant.app.data.AutomationDiagnostics.fingerprint(posted.key)))
     }
-    captured.forEach {
-      (application as SextantApplication).automationCoordinator.capture(it)
-    }
+    (application as SextantApplication).automationCoordinator.captureNotifications(captured)
   }
 }
 

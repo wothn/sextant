@@ -29,13 +29,30 @@ class AutomationCoordinator(
 ) {
   private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
   private val notifier = AutomationNotifier(context)
+  internal val alipayOrderSource = AlipayOrderSource()
 
   /**
    * 收到一条候选通知时调用，来自 [SextantNotificationListenerService.onNotificationPosted]，
    * 也就是主线程。
    */
-  fun capture(notification: CapturedNotification) {
-    scope.launch { receive(notification) }
+  fun capture(notification: CapturedNotification) = captureNotifications(listOf(notification))
+
+  internal fun captureNotifications(notifications: List<CapturedNotification>) {
+    val captured = attributeNotifications(notifications, android.os.SystemClock.uptimeMillis(), System.currentTimeMillis())
+    scope.launch { captured.forEach { receive(it) } }
+  }
+
+  internal fun attributeNotifications(
+    notifications: List<CapturedNotification>,
+    uptime: Long,
+    wallTime: Long,
+    label: (String) -> String? = { orderSourceLabel(context, it) },
+  ): List<CapturedNotification> {
+    val match = alipayOrderSource.matchNotifications(notifications, uptime, wallTime)
+    val sourceApp = match?.second?.let { runCatching { label(it) }.getOrNull() }
+    return notifications.map { notification ->
+      notification.copy(orderSourceApp = if (notification === match?.first) sourceApp else null)
+    }
   }
 
   internal fun noteServiceEvent(channel: String, reason: String, sourcePackage: String? = null,
@@ -129,13 +146,18 @@ class AutomationCoordinator(
         ProcessingResult.Success
       }
       is LocalParseOutcome.Parsed -> {
-        noteCapture(notification, "parse", "parsed", eventId, outcome.candidate)
-        val posted = repository.automationStore.postCandidate(eventId, stored.sourcePackage, outcome.candidate, notification.notificationWhen)
+        val candidate = outcome.candidate.let {
+          if (notification.pageCandidate == null && settings.paymentPageEnabled && stored.sourcePackage == ALIPAY_PACKAGE)
+            it.copy(orderSourceApp = notification.orderSourceApp)
+          else it
+        }
+        noteCapture(notification, "parse", "parsed", eventId, candidate)
+        val posted = repository.automationStore.postCandidate(eventId, stored.sourcePackage, candidate, notification.notificationWhen)
         val result = repository.automationStore.getEvent(eventId)
         if (outcome.candidate.enrichmentOnly && result?.status == AutomationEventStatus.Captured) {
           return ProcessingResult.Retry
         }
-        notePost(notification, eventId, outcome.candidate, result)
+        notePost(notification, eventId, candidate, result)
         val finalPosted = if (posted != null && result?.status == AutomationEventStatus.Posted &&
           notification.pageCandidate == null && settings.paymentPageEnabled) {
           enrichFromPendingPages(stored, posted, decrypt)
@@ -225,6 +247,7 @@ class AutomationCoordinator(
         put("occurredAt", it.occurredAt.toString())
         put("hasExactTime", it.hasExactTime.toString())
         put("hasMerchant", (!it.merchant.isNullOrBlank()).toString())
+        put("hasOrderSource", (!it.orderSourceApp.isNullOrBlank()).toString())
         it.providerReference?.let { ref -> put("referenceHash", AutomationDiagnostics.fingerprint(ref)) }
       }
     }

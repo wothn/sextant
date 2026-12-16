@@ -26,6 +26,8 @@ data class CapturedNotification(
   val pageCandidate: ParsedTransactionCandidate? = null,
   // Notification.when identifies the original notification across reposts; postTime changes on updates.
   val notificationWhen: Long? = null,
+  // Captured only from a matched, live Alipay checkout; never inferred by a delayed worker.
+  val orderSourceApp: String? = null,
 ) {
   fun normalizedText(): String = buildList {
     add(title)

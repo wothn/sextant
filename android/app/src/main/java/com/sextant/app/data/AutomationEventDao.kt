@@ -70,6 +70,12 @@ internal interface AutomationEventDao {
   )
   suspend fun findNearbyPendingPages(sourcePackage: String, start: Long, end: Long): List<AutomationEventEntity>
 
+  @Query("SELECT EXISTS(SELECT 1 FROM automation_events WHERE transactionId = :transactionId AND parser LIKE '%+order-source')")
+  suspend fun hasOrderSourceMerchant(transactionId: String): Boolean
+
+  @Query("UPDATE automation_events SET parser = REPLACE(parser, '+order-source', '') WHERE transactionId = :transactionId AND parser LIKE '%+order-source'")
+  suspend fun clearOrderSourceMerchant(transactionId: String)
+
   @Query("SELECT EXISTS(SELECT 1 FROM automation_events WHERE transactionId = :transactionId AND status = 'duplicate' AND ((:isPage AND notificationKey LIKE :pattern) OR (NOT :isPage AND notificationKey NOT LIKE 'payment-page:%')))")
   suspend fun hasMergedChannel(transactionId: String?, pattern: String, isPage: Boolean): Boolean
 

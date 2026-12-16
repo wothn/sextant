@@ -30,7 +30,8 @@ class SextantPaymentAccessibilityService : AccessibilityService() {
   private var lastPage: String? = null
   private var lastWindow: Pair<String, Int>? = null
   private val alipayPaymentContext = AlipayPaymentPageContext()
-  private val alipayOrderSource = AlipayOrderSource()
+  private val alipayOrderSource: AlipayOrderSource
+    get() = (application as SextantApplication).automationCoordinator.alipayOrderSource
   private val recentPages = PaymentPageRepeatGuard()
 
   override fun onServiceConnected() {
@@ -116,7 +117,7 @@ class SextantPaymentAccessibilityService : AccessibilityService() {
           val inspection = alipayPaymentContext.inspect(packageName, window.second, texts.text,
             System.currentTimeMillis(), SystemClock.elapsedRealtime())
           if (packageName == ALIPAY_PACKAGE) {
-            orderSourcePackage = alipayOrderSource.inspect(texts.text, inspection.candidate, SystemClock.uptimeMillis())
+            orderSourcePackage = alipayOrderSource.inspect(texts.text, inspection.candidate, SystemClock.uptimeMillis(), System.currentTimeMillis())
           }
           if (packageName == WECHAT_PACKAGE) {
             promotion = inspection.candidate?.let { wechatPaymentPromotion(texts.text) }
@@ -147,7 +148,7 @@ class SextantPaymentAccessibilityService : AccessibilityService() {
           result = "page_repeated"
           return@launch
         }
-        val sourceApp = orderSourcePackage?.let(::orderSourceLabel)
+        val sourceApp = orderSourcePackage?.let { orderSourceLabel(this@SextantPaymentAccessibilityService, it) }
         withContext(NonCancellable + Dispatchers.Default) {
           app.automationCoordinator.receivePaymentPage(packageName, scanSession, candidate.copy(orderSourceApp = sourceApp))
         }
@@ -189,18 +190,20 @@ class SextantPaymentAccessibilityService : AccessibilityService() {
     serviceScope.cancel()
     super.onDestroy()
   }
+}
 
-  @Suppress("DEPRECATION")
-  private fun orderSourceLabel(sourcePackage: String): String? {
-    if (sourcePackage == packageName || packageManager.getLaunchIntentForPackage(sourcePackage) == null) return null
-    val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setPackage(sourcePackage)
-    if (packageManager.queryIntentActivities(home, 0).isNotEmpty()) return null
-    return try {
-      val app = packageManager.getApplicationInfo(sourcePackage, 0)
-      packageManager.getApplicationLabel(app).toString().trim().takeIf { it.isNotBlank() && it != sourcePackage }
-    } catch (_: PackageManager.NameNotFoundException) {
-      null
-    }
+@Suppress("DEPRECATION")
+internal fun orderSourceLabel(context: Context, sourcePackage: String): String? {
+  val packageManager = context.packageManager
+  if (sourcePackage == context.packageName || sourcePackage == ALIPAY_PACKAGE ||
+    packageManager.getLaunchIntentForPackage(sourcePackage) == null) return null
+  val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setPackage(sourcePackage)
+  if (packageManager.queryIntentActivities(home, 0).isNotEmpty()) return null
+  return try {
+    val app = packageManager.getApplicationInfo(sourcePackage, 0)
+    packageManager.getApplicationLabel(app).toString().trim().takeIf { it.isNotBlank() && it != sourcePackage }
+  } catch (_: PackageManager.NameNotFoundException) {
+    null
   }
 }
 

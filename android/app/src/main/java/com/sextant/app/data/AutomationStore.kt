@@ -147,6 +147,11 @@ internal class AutomationStore(private val database: SextantDatabase) {
     val summary = "${candidate.direction.storageValue()}|${candidate.kind.storageValue()}|${candidate.amountCents}"
     val isPage = candidate.parser.contains("-page-")
     val sourceNote = candidate.orderSourceApp?.let { "来源：${it.take(117)}" }.orEmpty()
+    val actualMerchant = candidate.merchant?.trim()?.takeIf(String::isNotBlank)
+    val fallbackMerchant = candidate.orderSourceApp?.trim()?.take(120)?.takeIf(String::isNotBlank)
+      ?.takeIf { !isPage && sourcePackage == ALIPAY_PACKAGE && actualMerchant == null &&
+        candidate.direction == TransactionType.Expense && candidate.kind == AutomationKind.Purchase }
+    val candidateMerchant = actualMerchant ?: fallbackMerchant
     val descriptionWithSource = candidate.description.trim().take(120).ifBlank { sourceNote }
     val referenceMatch = candidate.providerReference?.let { events.findByReference(sourcePackage, it, eventId) }
     val notificationMatch = if (!isPage && ':' in event.eventKey) {
@@ -172,7 +177,8 @@ internal class AutomationStore(private val database: SextantDatabase) {
           // with an unknown merchant so the ambiguity guard below prevents duplicate bills.
           val row = previous.transactionId?.let { database.transactionDao().findById(it) }
           val previousDescription = row?.description.orEmpty().let {
-            if (row?.isUserEdited == false && it.startsWith("来源：")) row.merchantName.orEmpty() else it
+            if (row?.isUserEdited == false && events.hasOrderSourceMerchant(row.id)) ""
+            else if (row?.isUserEdited == false && it.startsWith("来源：")) row.merchantName.orEmpty() else it
           }
           val sameParty = previousDescription.isBlank() || candidate.description.isBlank() ||
             previousDescription == candidate.description
@@ -211,9 +217,14 @@ internal class AutomationStore(private val database: SextantDatabase) {
       }
       val row = previous.transactionId?.let { database.transactionDao().findById(it) }
       var updated: PostedTransaction? = null
+      var usedFallback = false
       if (row != null && !row.isUserEdited) {
-        val merchant = row.merchantName ?: candidate.merchant?.trim()?.takeIf { it.isNotBlank() }
-        val category = row.categoryId ?: if (row.merchantName == null) MerchantClassifier(database).classify(merchant, row.type, row.automationKind) else null
+        val replacingFallback = actualMerchant != null && events.hasOrderSourceMerchant(row.id)
+        val merchant = if (replacingFallback) actualMerchant else row.merchantName?.takeIf(String::isNotBlank) ?: candidateMerchant
+        usedFallback = row.merchantName.isNullOrBlank() && fallbackMerchant != null
+        val category = if (replacingFallback || (row.categoryId == null && row.merchantName.isNullOrBlank()))
+          MerchantClassifier(database).classify(merchant, row.type, row.automationKind) else row.categoryId
+        if (replacingFallback) events.clearOrderSourceMerchant(row.id)
         val description = row.description.ifBlank { descriptionWithSource }
         if (merchant != row.merchantName || category != row.categoryId || description != row.description) {
           val updatedAt = maxOf(now, row.updatedAt + 1)
@@ -221,7 +232,7 @@ internal class AutomationStore(private val database: SextantDatabase) {
           updated = PostedTransaction(row.id, row.type, row.amountCents, description, updatedAt)
         }
       }
-      events.updateStatus(eventId, AutomationEventStatus.Duplicate, now, candidate.parser,
+      events.updateStatus(eventId, AutomationEventStatus.Duplicate, now, candidate.parser.withFallback(usedFallback),
         "payment_merged", true, summary, previous.transactionId, true, null, true)
       if (candidate.providerReference != null) events.attachReference(previous.id, candidate.providerReference)
       return@withTransaction updated
@@ -255,8 +266,8 @@ internal class AutomationStore(private val database: SextantDatabase) {
     database.transactionDao().insert(
       TransactionEntity(
         id = transactionId,
-        categoryId = MerchantClassifier(database).classify(candidate.merchant, candidate.direction, candidate.kind),
-        merchantName = candidate.merchant?.trim()?.takeIf { it.isNotBlank() },
+        categoryId = MerchantClassifier(database).classify(candidateMerchant, candidate.direction, candidate.kind),
+        merchantName = candidateMerchant,
         paymentMethodId = paymentMethodId,
         amountCents = candidate.amountCents,
         type = candidate.direction,
@@ -274,7 +285,7 @@ internal class AutomationStore(private val database: SextantDatabase) {
       id = eventId,
       status = AutomationEventStatus.Posted,
       processedAt = now,
-      parser = candidate.parser,
+      parser = candidate.parser.withFallback(fallbackMerchant != null),
       failureCode = null,
       setFailureCode = true,
       parsedSummary = "${candidate.direction.storageValue()}|${candidate.kind.storageValue()}|${candidate.amountCents}",
@@ -407,6 +418,10 @@ private fun AutomationEventEntity.toStoredEvent() = StoredAutomationEvent(
 )
 
 private fun AutomationKind.storageValue(): String = name.replace(Regex("([a-z])([A-Z])"), "$1_$2").lowercase()
+
+// The event parser variant records inferred merchant provenance without changing the
+// transaction schema. Clear it once real payment evidence replaces that fallback.
+private fun String.withFallback(used: Boolean) = if (used) "$this+order-source" else this
 
 private fun String?.toBooleanSetting(default: Boolean = false) = this?.toBooleanStrictOrNull() ?: default
 private fun Boolean.asSetting() = toString()
