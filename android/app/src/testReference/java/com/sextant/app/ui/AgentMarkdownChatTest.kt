@@ -8,8 +8,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
-import androidx.test.core.app.ActivityScenario
-import com.sextant.app.MainActivity
+import com.sextant.app.ComposeReference
 import com.sextant.app.SextantApplication
 import com.sextant.app.data.AgentConversation
 import com.sextant.app.data.AgentConversationStore
@@ -33,7 +32,7 @@ class AgentMarkdownChatTest {
   @get:Rule val compose = createEmptyComposeRule()
 
   @Test fun rendersChunksAndKeepsFormattingAfterStopAndCompletion() {
-    ActivityScenario.launch(MainActivity::class.java).use {
+    ComposeReference().use {
       val coordinator = (RuntimeEnvironment.getApplication() as SextantApplication).agentCoordinator
       val store = ReflectionHelpers.getField<AgentConversationStore>(coordinator, "store")
       fun awaitText(text: String) = compose.waitUntil(15000) {

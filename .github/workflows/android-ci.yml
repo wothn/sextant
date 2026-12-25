@@ -34,5 +34,5 @@ jobs:
       - name: Ensure Gradle wrapper is executable
         run: chmod +x ./gradlew
 
-      - name: Run unit tests
-        run: ./gradlew :android:app:testDebugUnitTest --no-daemon
+      - name: Verify Android and NSH, then build the debug APK
+        run: ./gradlew :android:app:testDebugUnitTest :android:app:assembleDebug --no-daemon

@@ -5,8 +5,7 @@ import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.test.core.app.ActivityScenario
-import com.sextant.app.MainActivity
+import com.sextant.app.ComposeReference
 import com.sextant.app.SextantApplication
 import com.sextant.app.agent.*
 import com.sextant.app.data.*
@@ -31,7 +30,7 @@ class AgentManagementChatTest {
 
   @Suppress("UNCHECKED_CAST")
   @Test fun managementToolsWaitForCardAndThemeCanBeUndone() {
-    ActivityScenario.launch(MainActivity::class.java).use {
+    ComposeReference().use {
       val app = RuntimeEnvironment.getApplication() as SextantApplication
       val repo = app.repository
       val coordinator = app.agentCoordinator

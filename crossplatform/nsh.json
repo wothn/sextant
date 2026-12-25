@@ -1,0 +1,19 @@
+{
+  "name": "Sextant Next",
+  "id": "com.sextant.next",
+  "version": "0.1.0",
+  "build": 2,
+  "capabilities": {
+    "statusBar": true,
+    "host": ["ledger", "system", "agent"],
+    "picker": true,
+    "homeDir": true,
+    "fs": { "write": ["${homeDir}/Downloads"] },
+    "clipboard": true
+  },
+  "dependencies": {
+    "sextant-native": {
+      "path": "ext/sextant-native"
+    }
+  }
+}

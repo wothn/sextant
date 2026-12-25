@@ -248,12 +248,13 @@ class SextantRepository(context: Context) {
     paymentMethodId: String?,
     description: String,
     transactionDate: Long,
+    id: String = UUID.randomUUID().toString(),
   ) {
     require(amountCents > 0) { "流水金额必须大于 0" }
     val now = System.currentTimeMillis()
     database.transactionDao().insert(
       TransactionEntity(
-        id = UUID.randomUUID().toString(),
+        id = id,
         categoryId = categoryId,
         paymentMethodId = paymentMethodId,
         amountCents = amountCents,

@@ -10,6 +10,8 @@ skills-lock.json
 .idea/
 
 # Native
+.nsh/
+/target/
 .kotlin/
 .gradle/
 .gradle-user-home/

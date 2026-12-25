@@ -417,8 +417,6 @@ private fun AutomationEventEntity.toStoredEvent() = StoredAutomationEvent(
   transactionId = transactionId,
 )
 
-private fun AutomationKind.storageValue(): String = name.replace(Regex("([a-z])([A-Z])"), "$1_$2").lowercase()
-
 // The event parser variant records inferred merchant provenance without changing the
 // transaction schema. Clear it once real payment evidence replaces that fallback.
 private fun String.withFallback(used: Boolean) = if (used) "$this+order-source" else this

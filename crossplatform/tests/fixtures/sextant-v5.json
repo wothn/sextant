@@ -1,0 +1,130 @@
+{
+  "format": "sextant-backup",
+  "version": 5,
+  "databaseVersion": 16,
+  "exportedAt": 1780372800000,
+  "categories": [
+    {
+      "id": "c",
+      "name": "餐饮",
+      "type": "expense",
+      "includeInSpending": true,
+      "isActive": true,
+      "color": 4280821800,
+      "parentCategoryId": null,
+      "createdAt": 1780372800000,
+      "isBuiltIn": false
+    }
+  ],
+  "paymentMethods": [
+    {
+      "id": "wallet",
+      "name": "零钱",
+      "color": 4280821800,
+      "isActive": true,
+      "createdAt": 1780372800000,
+      "isBuiltIn": false
+    }
+  ],
+  "transactions": [
+    {
+      "id": "lunch",
+      "type": "expense",
+      "amountCents": 2650,
+      "categoryId": "c",
+      "paymentMethodId": "wallet",
+      "description": "午餐",
+      "transactionDate": 1780372800000,
+      "createdAt": 1780372800000,
+      "updatedAt": 1780372800000,
+      "entryOrigin": "notification",
+      "automationKind": "purchase",
+      "merchantName": "午间食堂",
+      "isUserEdited": false
+    },
+    {
+      "id": "transfer_in",
+      "type": "income",
+      "amountCents": 100,
+      "categoryId": null,
+      "paymentMethodId": "wallet",
+      "description": "转入",
+      "transactionDate": 1780372799000,
+      "createdAt": 1780372800000,
+      "updatedAt": 1780372800000,
+      "entryOrigin": "accessibility",
+      "automationKind": "transfer_in",
+      "merchantName": null,
+      "isUserEdited": false
+    },
+    {
+      "id": "transfer_out",
+      "type": "transfer",
+      "amountCents": 101,
+      "categoryId": null,
+      "paymentMethodId": "wallet",
+      "description": "转出",
+      "transactionDate": 1780372798000,
+      "createdAt": 1780372800000,
+      "updatedAt": 1780372800000,
+      "entryOrigin": "accessibility",
+      "automationKind": "transfer_out",
+      "merchantName": null,
+      "isUserEdited": false
+    },
+    {
+      "id": "red_packet",
+      "type": "expense",
+      "amountCents": 102,
+      "categoryId": null,
+      "paymentMethodId": "wallet",
+      "description": "红包",
+      "transactionDate": 1780372797000,
+      "createdAt": 1780372800000,
+      "updatedAt": 1780372800000,
+      "entryOrigin": "accessibility",
+      "automationKind": "red_packet",
+      "merchantName": null,
+      "isUserEdited": false
+    }
+  ],
+  "budgets": [],
+  "budgetRules": [
+    {
+      "categoryId": "c",
+      "startMonth": 1780243200000,
+      "onlyThisMonth": false,
+      "amountCents": 25000
+    }
+  ],
+  "recurringExpenses": [
+    {
+      "id": "p",
+      "name": "工作餐",
+      "amountCents": 2650,
+      "cycle": "custom_days",
+      "customDays": 7,
+      "anchorDate": 1780372800000,
+      "categoryId": "c",
+      "paymentMethodId": "wallet",
+      "endedAt": null,
+      "isActive": true,
+      "note": "周二",
+      "createdAt": 1780372800000,
+      "updatedAt": 1780372800000
+    }
+  ],
+  "merchantCategoryRules": [
+    {
+      "merchantKey": "午间食堂",
+      "merchantName": "午间食堂",
+      "categoryId": "c"
+    }
+  ],
+  "settings": [
+    {
+      "key": "theme_preference",
+      "value": "dark"
+    }
+  ]
+}

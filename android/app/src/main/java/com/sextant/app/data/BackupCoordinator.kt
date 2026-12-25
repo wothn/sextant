@@ -1,5 +1,6 @@
 package com.sextant.app.data
 
+import android.content.ClipboardManager
 import android.content.Context
 import android.net.Uri
 import kotlinx.coroutines.CancellationException
@@ -68,11 +69,25 @@ class BackupCoordinator(
     }
   }
 
+  fun inspect(uri: Uri) = preparePreview { appContext.readBackupText(uri) }
+
+  /** 仅在用户点按预览时读取一次纯文本。界面只能拿到摘要，确认时使用这次校验过的内容。 */
+  internal fun inspectClipboard() = preparePreview {
+    val clip = appContext.getSystemService(ClipboardManager::class.java)?.primaryClip
+    // Never coerce an item to text: that can dereference an arbitrary content URI.
+    val text = clip?.takeIf { it.itemCount == 1 }?.getItemAt(0)?.text
+    if (text.isNullOrBlank() || text.firstOrNull { !it.isWhitespace() } != '{') {
+      throw BackupException("未找到备份，请先在 Sextant Next 中复制备份")
+    }
+    if (text.length > MAX_BACKUP_CHARACTERS) throw BackupException("备份内容过大")
+    text.toString()
+  }
+
   @Synchronized
-  fun inspect(uri: Uri) {
+  private fun preparePreview(read: () -> String) {
     start(onFailure = BackupOutcome::PreviewFailed) {
       val document = withContext(Dispatchers.IO) {
-        BackupCodec.decodeAndValidate(appContext.readBackupText(uri))
+        BackupCodec.decodeAndValidate(read())
       }
       synchronized(this) { preparedBackup = document }
       BackupOperationState(preview = BackupPreview(document.exportedAt, document.summary()))

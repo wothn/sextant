@@ -44,8 +44,9 @@ val resolvedVersionCode = providers.environmentVariable("VERSION_CODE").orNull?.
 
 android {
   namespace = "com.sextant.app"
-  // Compose 1.13.1 与 Coil 3.7.0 的 AAR 元数据要求编译到 37.1 及以上；
-  // 只写 compileSdk = 37 会被解析成 37.0，所以要一并声明次版本。
+  sourceSets.getByName("main").assets.directories.add(layout.buildDirectory.dir("generated/nsh/assets").get().asFile.path)
+  sourceSets.getByName("test").resources.srcDir(rootProject.file("crossplatform/tests/fixtures"))
+  // Keep the minor API level required by the Android and test libraries.
   compileSdk = 37
   compileSdkMinor = 2
 
@@ -86,7 +87,18 @@ android {
     getByName("release") {
       signingConfig = signingConfigs.findByName("release")
     }
+    // Robolectric's reference screens need their own linked Android resources.
+    // Only this test build type has Material and the original rendering stack.
+    create("reference") {
+      initWith(getByName("debug"))
+      applicationIdSuffix = ".reference"
+      matchingFallbacks += "debug"
+    }
   }
+
+  // NSH ships separate native runtimes for 32/64-bit ARM and the emulator.
+  // Store them compressed in the universal APK distributed outside Play.
+  packaging.jniLibs.useLegacyPackaging = true
 
   buildFeatures {
     compose = true
@@ -129,21 +141,15 @@ android {
   }
 }
 
+apply(from = "nsh.gradle.kts")
+
+androidComponents.beforeVariants(androidComponents.selector().withBuildType("reference")) { variant ->
+  variant.hostTests[com.android.build.api.variant.HostTestBuilder.UNIT_TEST_TYPE]?.enable = true
+}
+
 dependencies {
-  // Keep the Expressive Material 3 APIs used by the app alongside the Compose BOM.
-  val composeBom = platform("androidx.compose:compose-bom:2026.12.00")
-  implementation(composeBom)
-  androidTestImplementation(composeBom)
-
-  implementation("androidx.compose.material3:material3:1.5.0")
-
-  implementation("androidx.activity:activity-compose:1.13.0")
+  implementation("androidx.activity:activity:1.13.0")
   implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.11.1")
-  implementation("io.coil-kt.coil3:coil-compose:3.7.0")
-  implementation("io.coil-kt.coil3:coil-network-okhttp:3.7.0")
-  implementation("androidx.compose.ui:ui")
-  implementation("androidx.compose.ui:ui-tooling-preview")
-  implementation("com.mikepenz:multiplatform-markdown-renderer-m3:0.46.0")
   implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
   implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
   implementation("androidx.work:work-runtime:2.12.0")
@@ -163,11 +169,37 @@ dependencies {
   implementation("androidx.room:room-ktx:2.8.5")
   ksp("androidx.room:room-compiler:2.8.5")
 
-  debugImplementation("androidx.compose.ui:ui-tooling")
-
-  testImplementation(composeBom)
-  testImplementation("androidx.compose.ui:ui-test-junit4")
+  // Retain the pre-migration behavior checks as test fixtures only.
+  // The Android app has no Compose UI, Material 3 or Coil runtime dependency.
+  val composeBom = platform("androidx.compose:compose-bom:2026.12.00")
+  // The test compiler plugin checks the runtime version in every Kotlin
+  // compilation. Only the JVM test classpath needs its implementation.
+  compileOnly(composeBom)
+  compileOnly("androidx.compose.runtime:runtime")
+  testCompileOnly(composeBom)
+  testCompileOnly("androidx.compose.runtime:runtime")
+  add("referenceImplementation", composeBom)
+  add("referenceImplementation", "androidx.compose.material3:material3:1.5.0")
+  add("referenceImplementation", "androidx.activity:activity-compose:1.13.0")
+  add("referenceImplementation", "io.coil-kt.coil3:coil-compose:3.7.0")
+  add("referenceImplementation", "io.coil-kt.coil3:coil-network-okhttp:3.7.0")
+  add("referenceImplementation", "androidx.compose.ui:ui")
+  add("referenceImplementation", "androidx.compose.ui:ui-tooling-preview")
+  add("referenceImplementation", "com.mikepenz:multiplatform-markdown-renderer-m3:0.46.0")
+  add("testReferenceImplementation", "androidx.compose.ui:ui-test-junit4")
   testImplementation("org.robolectric:robolectric:4.18.1")
   testImplementation("junit:junit:4.13.2")
   testImplementation("io.ktor:ktor-client-mock:3.6.2")
+}
+
+// Keep the original acceptance tests in the normal verification command. The
+// common tests run against the shipping NSH host, once, in the debug variant.
+val referenceTestClasses = fileTree("src/testReference/java") {
+  include("**/*Test.kt")
+}.map { it.relativeTo(file("src/testReference/java")).invariantSeparatorsPath.removeSuffix(".kt").replace('/', '.') }
+tasks.withType<Test>().configureEach {
+  when (name) {
+    "testDebugUnitTest" -> dependsOn("testReferenceUnitTest")
+    "testReferenceUnitTest" -> filter { referenceTestClasses.forEach { includeTestsMatching(it) } }
+  }
 }

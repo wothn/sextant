@@ -11,8 +11,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
-import androidx.test.core.app.ActivityScenario
-import com.sextant.app.MainActivity
+import com.sextant.app.ComposeReference
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -26,7 +25,7 @@ class QuickEntryKeyboardTest {
   @get:Rule val compose = createEmptyComposeRule()
 
   @Test fun backWithKeyboardKeepsTheDraftUntilAnotherBack() {
-    ActivityScenario.launch(MainActivity::class.java).use {
+    ComposeReference().use {
       compose.waitUntil(15000) { compose.onAllNodesWithText("记一笔").fetchSemanticsNodes().isNotEmpty() }
       compose.onNodeWithText("记一笔").performClick()
       val amount = compose.onNodeWithContentDescription("金额")

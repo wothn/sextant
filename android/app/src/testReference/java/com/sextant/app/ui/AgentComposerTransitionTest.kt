@@ -13,8 +13,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
-import androidx.test.core.app.ActivityScenario
-import com.sextant.app.MainActivity
+import com.sextant.app.ComposeReference
 import com.sextant.app.SextantApplication
 import org.junit.Assert.assertTrue
 import kotlin.math.abs
@@ -32,7 +31,7 @@ class AgentComposerTransitionTest {
   @get:Rule val compose = createEmptyComposeRule()
 
   @Test fun homeAssistantExpandsAndCollapsesTheSameDraft() {
-    ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+    ComposeReference().use { scenario ->
       val coordinator = (RuntimeEnvironment.getApplication() as SextantApplication).agentCoordinator
       compose.waitUntil(15000) { compose.onAllNodesWithText("助手").fetchSemanticsNodes().isNotEmpty() }
       compose.onNodeWithText("助手").performClick()
@@ -136,7 +135,7 @@ class AgentComposerTransitionTest {
   }
 
   @Test fun compactSendStillUsesTheExistingValidationAndKeepsTheDraft() {
-    ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+    ComposeReference().use { scenario ->
       val app = RuntimeEnvironment.getApplication() as SextantApplication
       shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
       compose.waitUntil(15000) { compose.onAllNodesWithText("助手").fetchSemanticsNodes().isNotEmpty() }
@@ -164,7 +163,7 @@ class AgentComposerTransitionTest {
   }
 
   @Test fun expandButtonStillAllowsModelSelection() {
-    ActivityScenario.launch(MainActivity::class.java).use {
+    ComposeReference().use {
       val coordinator = (RuntimeEnvironment.getApplication() as SextantApplication).agentCoordinator
       compose.waitUntil(15000) { compose.onAllNodesWithText("助手").fetchSemanticsNodes().isNotEmpty() }
       compose.onNodeWithText("助手").performClick()

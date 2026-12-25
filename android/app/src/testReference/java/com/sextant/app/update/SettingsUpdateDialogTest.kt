@@ -10,8 +10,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
-import androidx.test.core.app.ActivityScenario
-import com.sextant.app.MainActivity
+import com.sextant.app.ComposeReference
 import com.sextant.app.SextantApplication
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
@@ -45,7 +44,7 @@ class SettingsUpdateDialogTest {
     ReflectionHelpers.setField(updates, "supported", true)
     ReflectionHelpers.setField(app, "updateCoordinator", updates)
     try {
-      ActivityScenario.launch(MainActivity::class.java).use {
+      ComposeReference().use {
         fun tab(name: String) = compose.onNodeWithContentDescription(name).performClick()
         fun check() {
           compose.waitUntil(15000) { compose.onAllNodesWithText("检查更新").fetchSemanticsNodes().isNotEmpty() }

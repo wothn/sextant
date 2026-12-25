@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "packages": [
+    {
+      "name": "sextant-native",
+      "version": "0.1.0",
+      "path": "ext/sextant-native",
+      "module": "sextant-native"
+    }
+  ]
+}

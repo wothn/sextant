@@ -14,8 +14,6 @@ import com.sextant.app.data.ThemePreference
 import com.sextant.app.data.WidgetSnapshot
 import com.sextant.app.data.toLocalDate
 import com.sextant.app.data.toStartOfDayMillis
-import com.sextant.app.ui.theme.SextantWidgetPalette
-import com.sextant.app.ui.theme.sextantWidgetPalette
 import com.sextant.app.ui.util.*
 import kotlin.math.abs
 

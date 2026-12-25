@@ -20,8 +20,11 @@ data class BackupSummary(
 class BackupException(message: String, cause: Throwable? = null) : IllegalArgumentException(message, cause)
 
 internal class BackupStore(private val database: SextantDatabase) {
-  suspend fun export(): String = database.withTransaction {
-    val document = BackupDocument(
+  suspend fun export(): String = BackupCodec.encode(snapshot())
+
+  /** One consistent read for both the file codec and the NSH ledger. */
+  suspend fun snapshot(): BackupDocument = database.withTransaction {
+    BackupDocument(
       exportedAt = System.currentTimeMillis(),
       databaseVersion = SextantDatabase.DATABASE_VERSION,
       categories = database.categoryDao().listAllForBackup().map { it.toBackup() },
@@ -35,7 +38,6 @@ internal class BackupStore(private val database: SextantDatabase) {
       // 校验那一侧同样会拒绝导入带 automation_ 前缀的设置项。
       settings = database.appSettingDao().listBackupSettings().map { BackupSetting(it.key, it.value) },
     )
-    BackupCodec.encode(document)
   }
 
   /**
@@ -249,10 +251,6 @@ private fun String.toTransactionType(): TransactionType = when (this) {
 
 private fun EntryOrigin.storageValue(): String = SextantTypeConverters().entryOriginToStorage(this)
 private fun String.toEntryOrigin(): EntryOrigin = SextantTypeConverters().entryOriginFromStorage(this)
-private fun AutomationKind.storageValue(): String = name.replace(Regex("([a-z])([A-Z])"), "$1_$2").lowercase()
-private fun String.toAutomationKind(): AutomationKind? = AutomationKind.entries.firstOrNull {
-  it.name.equals(this, ignoreCase = true)
-}
 
 internal object BackupCodec {
   private val json = Json {
@@ -329,6 +327,7 @@ internal object BackupCodec {
     document.settings.forEach { item ->
       requireBackup(item.key.isNotBlank()) { "设置项名称不能为空" }
       requireBackup(!item.key.startsWith("automation_")) { "备份不能包含自动记账敏感设置" }
+      requireBackup(!item.key.startsWith("agent_operation_")) { "备份不能包含助手操作回执" }
     }
     document.recurringExpenses.forEach { item ->
       requireBackup(item.id.isNotBlank() && item.name.isNotBlank()) { "周期支出信息不完整" }
@@ -470,4 +469,4 @@ private inline fun requireBackup(condition: Boolean, message: () -> String) {
 private const val BACKUP_FORMAT = "sextant-backup"
 private const val BACKUP_VERSION = 5
 private val TRANSACTION_TYPES = setOf("expense", "income", "transfer")
-private val AUTOMATION_KINDS = setOf("purchase", "refund", "receipt", "transfer_in", "transfer_out", "recharge", "repayment", "red_packet", "withdrawal", "other")
+private val AUTOMATION_KINDS = AutomationKind.entries.mapTo(mutableSetOf()) { it.storageValue() }

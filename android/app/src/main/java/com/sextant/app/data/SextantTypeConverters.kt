@@ -39,7 +39,7 @@ internal class SextantTypeConverters {
     }
 
   @TypeConverter
-  fun automationKindToStorage(value: AutomationKind): String = value.snakeCase()
+  fun automationKindToStorage(value: AutomationKind): String = value.storageValue()
 
   @TypeConverter
   fun automationKindFromStorage(value: String?): AutomationKind? = value?.toAutomationKind()
@@ -80,6 +80,15 @@ internal fun TransactionType.storageValue(): String = when (this) {
 /** `RedPacket` → `red_packet`，和迁移前的 `dbValue` 保持逐字一致。 */
 private fun Enum<*>.snakeCase(): String = name.replace(Regex("([a-z])([A-Z])"), "$1_$2").lowercase()
 
-private fun String.toAutomationKind(): AutomationKind? = AutomationKind.entries.firstOrNull {
-  it.name.equals(this, ignoreCase = true)
+internal fun AutomationKind.storageValue(): String = snakeCase()
+
+// Room and JSON both store transfer_in, transfer_out and red_packet. Keep
+// accepting older rows that used the enum spelling without underscores.
+private val automationKinds = buildMap {
+  for (kind in AutomationKind.entries) {
+    put(kind.storageValue(), kind)
+    put(kind.name.lowercase(), kind)
+  }
 }
+
+internal fun String.toAutomationKind(): AutomationKind? = automationKinds[lowercase()]

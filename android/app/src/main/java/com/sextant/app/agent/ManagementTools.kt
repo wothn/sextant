@@ -29,10 +29,11 @@ internal fun managementTools(repository: SextantRepository, store: AgentConversa
   }
   return listOf(
     object : SimpleTool<PreferenceArgs>(typeToken<PreferenceArgs>(), "set_preference",
-      "按用户请求设置普通偏好。仅支持 key=theme，value=system/light/dark/dynamic，展示可撤销的主题变更卡。") {
+      "按用户请求设置黑白主题。仅支持 key=theme，value=system/light/dark，展示可撤销的主题变更卡。") {
       override suspend fun execute(args: PreferenceArgs) = trace.tool(name, Json.encodeToString(args), "正在准备主题变更…") {
         toolResult({ it }) {
           require(args.key == "theme") { "不支持的偏好" }
+          require(args.value != "dynamic") { "当前支持跟随系统、浅色和深色" }
           val theme = agentTheme(args.value)
           val previous = repository.loadThemePreference()
           if (previous == theme) "当前已经使用该主题" else {

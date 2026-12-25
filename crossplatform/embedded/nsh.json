@@ -1,0 +1,9 @@
+{
+  "name": "Sextant",
+  "id": "com.sextant.app",
+  "entry": "Android.tsx",
+  "capabilities": {
+    "statusBar": true,
+    "host": ["ledger", "system", "agent"]
+  }
+}

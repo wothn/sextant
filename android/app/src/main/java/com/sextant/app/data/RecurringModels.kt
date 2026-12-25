@@ -3,9 +3,7 @@ package com.sextant.app.data
 /**
  * 周期支出的重复方式。
  *
- * [storageValue] 显式写死，不复用 `AutomationKind` 那套 camelCase → snake_case 的转换：
- * 那套转换在回读时用 `enum.name.equals(value, ignoreCase = true)` 比较，多词枚举
- * （`RedPacket` vs `red_packet`）会对不上。这里按 [ThemePreference] 的写法，标识独立于枚举名。
+ * [storageValue] 与 Room、备份和 NSH 使用同一组固定标识，独立于枚举名。
  */
 enum class RecurringCycle(val storageValue: String) {
   Weekly("weekly"),
