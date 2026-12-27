@@ -45,7 +45,9 @@ Sextant 是一款本地优先的记账应用。界面由 Native Shell（NSH）�
 
 ## 开发
 
-创建、重新打开 PR 或向 PR 推送新提交时，Android CI 会自动运行。直接推送到 `main` 不会触发 Android CI，请在本地验证。需要手动运行时，在 GitHub 的「Actions → Android CI → Run workflow」中选择分支。推送版本标签（如 `v1.2.3`）仍会自动运行发布测试和构建。
+创建、重新打开 PR 或向 PR 推送新提交时，Android CI 会自动运行。也可以在 GitHub 的「Actions → Android CI → Run workflow」中选择分支手动运行。这两种方式都会执行 Android 单元测试、NSH 类型检查和测试，跳过 APK 打包。
+
+直接推送到 `main` 不会触发 Android CI，请在本地验证。推送版本标签（如 `v1.2.3`）时，发布流程会运行测试、构建并发布正式版 APK。
 
 需要 JDK 21、Android SDK Platform 37.2 和带 npm 的 Node.js 24，可用 Android Studio 打开仓库。首次构建由 Gradle 下载并校验 NSH 0.11.1 的命令行工具和 Android 运行库，并按 `android/pi/package-lock.json` 安装和打包 Pi。手机端无需安装 Node.js。
 
