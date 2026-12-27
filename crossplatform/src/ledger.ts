@@ -8,7 +8,7 @@ import { blankBook, emptyFilter, type Category, type Entry, type Intent, type In
 export type Tab = "home" | "analytics" | "plans" | "settings";
 export type Route =
   | { page: "main" | "calendar" | "filter" | "categories" | "payments" | "merchants" | "automation" |
-    "backup" | "appearance" | "agent" | "agentSettings" | "history" | "memory" | "skills" | "servers" | "about" }
+    "backup" | "appearance" | "agent" | "agentSettings" | "agentModel" | "history" | "memory" | "skills" | "servers" | "about" }
   | { page: "entry"; entry?: Entry; day?: number; plan?: Plan; draft?: QuickDraft; onSaved?: () => void; fromDock?: boolean }
   | { page: "form"; title: string; render: () => JSX.Element }
   | { page: "date"; initial: number; choose: (day: number) => void }

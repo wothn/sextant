@@ -63,6 +63,17 @@ class AgentMemoryTest {
     assertTrue(actions.state.value.entries.isEmpty())
   }
 
+  @Test fun globalAvailabilityAloneDoesNotRequireMemoryApproval() = runBlocking {
+    val actions = AgentMemoryActions(open().apply { load() })
+    actions.mode(MemoryMode.SMART)
+    val message = request.copy(mcpServerEndpoints = mapOf("tools" to "https://example.org/"))
+    actions.write("remember", message, plan, active = { true }, confirm = { _, _ -> false },
+      notify = {}, usedSkillOrMcp = true)
+    assertTrue(actions.state.value.entries.isEmpty())
+    actions.call(message = message.copy(runId = "next"), allow = false)
+    assertTrue(actions.state.value.entries.single().automatic)
+  }
+
   @Test fun privacyAndConcurrentChanges() = runBlocking {
     val actions = AgentMemoryActions(open().apply { load() })
     actions.mode(MemoryMode.SMART)

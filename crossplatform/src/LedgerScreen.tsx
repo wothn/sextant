@@ -22,7 +22,7 @@ const titles: Record<Route["page"], string> = {
   budget: "月度预算", plan: "周期支出", category: "编辑分类", categories: "分类管理", payment: "编辑来源",
   payments: "支付来源", merchants: "商户规则", merchant: "商户分类", detail: "流水明细", automation: "自动记账",
   backup: "备份与恢复", appearance: "外观", agent: "六分仪助手", history: "历史对话", memory: "长期记忆",
-  skills: "技能", servers: "MCP 服务", agentSettings: "助手设置", about: "关于六分仪", form: "编辑",
+  skills: "技能", servers: "MCP 服务", agentSettings: "助手设置", agentModel: "模型配置", about: "关于六分仪", form: "编辑",
 };
 function label(s: LedgerState, r: Route) {
   if (r.page === "main") return s.tab() === "home" ? "六分仪" : tabs[s.tab()];

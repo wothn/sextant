@@ -29,7 +29,8 @@ internal class AgentMemoryTurn(
   fun tools(trace: AgentTraceRecorder): List<PiTool<*>> {
     suspend fun change(name: String, quote: String = "", kind: String = "个人", id: String = "", version: Long = 0L) =
       trace.tool(name, "", "正在处理长期记忆…") {
-        val outcome = actions.write(name, message, quote, kind, id, version, active, approval::confirm, notify)
+        val outcome = actions.write(name, message, quote, kind, id, version, active, approval::confirm, notify,
+          usedSkillOrMcp = trace.usedSkillOrMcp())
         AgentToolResult(outcome, outcome, outcome == "本地写入失败")
       }
     return listOf(

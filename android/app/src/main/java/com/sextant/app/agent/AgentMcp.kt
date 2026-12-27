@@ -1,6 +1,7 @@
 package com.sextant.app.agent
 
 import com.sextant.app.data.AgentMcpServer
+import com.sextant.app.data.AgentSettings
 import java.io.Closeable
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -25,13 +26,17 @@ internal data class McpCallArgs(val name: String, val arguments: JsonObject, val
 @Serializable
 internal data class McpListArgs(val serverId: String? = null, val includeSchema: Boolean = true)
 
+// Pin the destinations for retries without persisting credentials in the conversation.
+internal fun AgentSettings.enabledMcpEndpoints() = remoteServers.filter { it.enabled }
+  .associate { it.id to parseMcpEndpoint(it.endpoint).toString() }
+
 internal class AgentMcpClients(private val clients: Map<AgentMcpServer, AgentMcp>) : Closeable {
   val enabled get() = clients.isNotEmpty()
 
   private fun client(id: String?): AgentMcp {
     if (id == null && clients.size == 1) return clients.values.single()
     return clients.entries.firstOrNull { it.key.id == id }?.value
-      ?: error("请指定本轮已选的 MCP 服务")
+      ?: error("请指定已启用的 MCP 服务")
   }
 
   suspend fun call(args: McpCallArgs): String = client(args.serverId).call(args)

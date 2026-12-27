@@ -69,6 +69,7 @@ internal class AgentMemoryActions(private val store: AgentMemoryStore) {
     action: String, message: AgentMessage, quote: String = "", kind: String = "个人",
     id: String = "", version: Long = 0, active: () -> Boolean,
     confirm: suspend (String, String) -> Boolean, notify: (PersonalMemory) -> Unit,
+    usedSkillOrMcp: Boolean = false,
   ): String {
     val snapshot = state.value
     val run = message.runId ?: return "来源无效"
@@ -98,7 +99,7 @@ internal class AgentMemoryActions(private val store: AgentMemoryStore) {
     }
     val requiresApproval = !adding || snapshot.mode == MemoryMode.MANUAL ||
       message.documents.isNotEmpty() || message.images.isNotEmpty() ||
-      message.referencedSkills.isNotEmpty() || message.selectedMcpServers().isNotEmpty() ||
+      message.referencedSkills.isNotEmpty() || message.useMcp || usedSkillOrMcp ||
       Regex("如果|假如|假设|朋友|同事|别记|不要|不想|忘掉|忘记|暂时|[？?]|[0-9]+元").containsMatchIn(message.text)
     if (requiresApproval) {
       val title = when { deleting -> "删除这条记忆？"; adding -> "记住这件事？"; else -> "更新这条记忆？" }

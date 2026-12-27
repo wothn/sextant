@@ -110,14 +110,12 @@ internal class NshAgent(
       emit("agentAccepted", text)
       emit("agentChanged", null)
     }
-    val skills = args["skills"]?.jsonArray.orEmpty().map { it.jsonPrimitive.content }
-    val servers = args["servers"]?.jsonArray.orEmpty().map { it.jsonPrimitive.content }
     submitting = true
     when {
       mode != null -> agent.enqueue(requireNotNull(owner), text, mode == "steer", accepted)
       !edit.isNullOrEmpty() -> agent.editLastMessage(id, edit, text, accepted)
       !interrupt.isNullOrEmpty() -> agent.interruptAndSend(interrupt, text, accepted)
-      else -> agent.send(text, sentImages, sentFiles, skills, servers, accepted)
+      else -> agent.send(text, sentImages, sentFiles, accepted)
     }
   }
 
@@ -191,7 +189,7 @@ internal class NshAgent(
       "speech" -> speak(message())
       else -> {
         val result = preferences.call(args)
-        if (op in setOf("save", "selectModel", "catalog", "server", "skill", "removeSkill", "removeServer")) emit("preferencesChanged", null)
+        if (op in setOf("save", "script", "selectModel", "catalog", "server", "skill", "removeSkill", "removeServer")) emit("preferencesChanged", null)
         return result
       }
     }

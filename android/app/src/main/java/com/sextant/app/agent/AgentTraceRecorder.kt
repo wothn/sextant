@@ -22,6 +22,11 @@ internal class AgentTraceRecorder(
   private var lastPersist = 0L
   private var modelNumber = 0
 
+  fun usedSkillOrMcp() = store.state.value.trace.any {
+    it.runId == runId && it.kind == "tool" &&
+      (it.title == "read_skill" || it.title == "list_mcp_tools" || it.title == "call_mcp_tool")
+  }
+
   suspend fun startModel() {
     if (modelNumber == 0) modelNumber = store.load().trace.count { it.runId == runId && it.kind == "model" }
     modelStartedAt = clock()

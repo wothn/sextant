@@ -2,6 +2,7 @@ package com.sextant.app.nsh
 
 import com.sextant.app.agent.*
 import com.sextant.app.data.*
+import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -14,6 +15,17 @@ internal class AgentPreferences(private val agent: AgentCoordinator) {
     val op = args.text("op")
     when (op) {
       "preferences" -> return agent.settings.read().publicSettings()
+      "testServer" -> {
+        val settings = agent.settings.read()
+        val endpoint = parseMcpEndpoint(args.text("endpoint").trim())
+        val token = settings.serverToken(args, endpoint.toString())
+        return try {
+          AgentMcp(endpoint, token, confirm = { _, _, _ -> false },
+            reserveCall = { error("测试连接时不能调用工具") }).use { it.discover().size }
+        } catch (_: IOException) {
+          error("无法读取工具列表，请检查网络、服务地址和访问令牌")
+        }
+      }
       "catalog" -> {
         val key = args.optional("key")?.trim().orEmpty().ifEmpty { agent.settings.read().apiKey }
         require(key.isNotBlank()) { "请先填写 API Key" }
@@ -58,10 +70,11 @@ internal class AgentPreferences(private val agent: AgentCoordinator) {
           require(model in prior.availableModels()) { "模型列表已更新，请重新选择" }
           prior.copy(model = model, customModels = (prior.customModels + prior.model).distinct())
         }
+        "script" -> prior.copy(scriptEnabled = args.flag("enabled"))
         "save" -> prior.copy(
           apiKey = if (args.flag("removeKey")) "" else args.text("key").trim().ifEmpty { prior.apiKey },
           model = args.text("model").trim(), reasoning = AgentReasoning.valueOf(args.text("reasoning")),
-          webMode = AgentWebMode.valueOf(args.text("webMode")), scriptEnabled = args.flag("script"))
+          webMode = AgentWebMode.valueOf(args.text("webMode")))
         "server", "removeServer" -> prior.changeServer(args)
         "skill", "removeSkill" -> prior.changeSkill(args)
         else -> error("未知设置")
@@ -72,6 +85,14 @@ internal class AgentPreferences(private val agent: AgentCoordinator) {
   }
 }
 
+private fun AgentSettings.serverToken(args: JsonObject, endpoint: String): String {
+  if (args.flag("removeToken")) return ""
+  val supplied = args.text("token").trim()
+  if (supplied.isNotEmpty()) return supplied
+  val old = remoteServers.find { it.id == args.optional("id") } ?: return ""
+  return if (parseMcpEndpoint(old.endpoint).toString() == endpoint) old.token else ""
+}
+
 internal fun AgentSettings.changeServer(args: JsonObject): AgentSettings {
   val id = args.optional("id")?.ifEmpty { null }
   val old = id?.let { requireNotNull(remoteServers.find { item -> item.id == id }) { "连接已移除" } }
@@ -80,12 +101,7 @@ internal fun AgentSettings.changeServer(args: JsonObject): AgentSettings {
   val endpoint = parseMcpEndpoint(args.text("endpoint").trim()).toString()
   val name = args.text("name").trim()
   require(name.length in 1..64 && rest.none { it.name == name }) { "服务名称不能为空或重复" }
-  val token = when {
-    args.flag("removeToken") -> ""
-    args.text("token").isNotBlank() -> args.text("token").trim()
-    old != null && parseMcpEndpoint(old.endpoint).toString() == endpoint -> old.token
-    else -> ""
-  }
+  val token = serverToken(args, endpoint)
   val server = AgentMcpServer(id ?: UUID.randomUUID().toString(), name, endpoint, token, args.flag("enabled"))
   return withMcpServers(if (old == null) rest + server else remoteServers.map { if (it == old) server else it })
 }

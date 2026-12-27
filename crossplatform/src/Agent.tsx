@@ -1,5 +1,5 @@
 import { cleanup, computed, effect, Keyboard, reduceMotion, Scroll, signal, Text, View, type ScrollRef } from "nsh";
-import { Input } from "nsh/base";
+import { AgentComposer, ComposerMenu } from "./AgentComposer";
 import { money, timestamp } from "./domain";
 import { errorText, type LedgerState } from "./ledger";
 import { AssistantSettings, configState, importSkill, openSkill, type Skill } from "./AssistantSettings";
@@ -159,8 +159,9 @@ function History(props: Props) {
 function Chat(props: Props) {
   const s = props.s;
   const n = s.native!, config = configState(s);
-  const state = signal<Session | null>(null), input = signal(""), expanded = signal(false), editing = signal("");
-  const showSteps = signal(false), skills = signal<string[]>([]), servers = signal<string[]>([]);
+  const state = signal<Session | null>(null), input = signal(""), editing = signal("");
+  const panel = signal<"attachment" | "model" | null>(null);
+  const showSteps = signal(false);
   const follow = signal(true);
   let scroll: ScrollRef | undefined, alive = true, loading = false, pending = false, limit = 40;
   let dragging = false, lastY = 0, inputTimer: ReturnType<typeof setTimeout> | undefined;
@@ -171,21 +172,17 @@ function Chat(props: Props) {
   const configured = () => config()?.configured === true;
   const queue = () => state()?.queue ?? [];
   const queueOpen = signal(false);
-  function selectModel() {
+  function selectModel(model: string) {
     const current = config();
-    if (!current) return;
-    Keyboard.dismiss();
-    const models = current.models ?? [current.model];
-    s.go({ page: "choice", title: "切换模型", selected: current.model,
-      options: models.map(id => ({ id, label: id, detail: id === "deepseek-flash" ? "支持图片、云端文件和内置联网" :
-        id === "deepseek-v4-pro" ? "仅文本，不支持图片和云端文件" : undefined })),
-      choose: model => {
-        if (model === current.model) return;
-        void n.agent<NonNullable<ReturnType<typeof config>>>("selectModel", { model }).then(next => {
-          config.set(next);
-          s.toast("新消息将使用 " + model);
-        }).catch(e => s.error.set(errorText(e)));
-      } });
+    if (!current || model === current.model) return;
+    void n.agent<NonNullable<typeof current>>("selectModel", { model }).then(next => {
+      config.set(next);
+    }).catch(e => s.error.set(errorText(e)));
+  }
+  function cancelEdit() {
+    if (state()?.submitting) return;
+    editing.set("");
+    remember(beforeEdit);
   }
   function bottom(animated = true) {
     follow.set(true);
@@ -201,7 +198,7 @@ function Chat(props: Props) {
       const old = state();
       if (!old || (old.id !== next.id && old.ready && !next.running)) {
         input.set(next.input ?? "");
-        editing.set(""); expanded.set(false); queueOpen.set(false); skills.set([]); servers.set([]); follow.set(true);
+        editing.set(""); panel.set(null); queueOpen.set(false); follow.set(true);
       } else if (next.input && next.input !== old.input && !inputTimer && !editing()) input.set(next.input);
       state.set(next);
     } catch (e) { if (alive) s.error.set(errorText(e)); }
@@ -218,7 +215,7 @@ function Chat(props: Props) {
     const combined = excerpt.split("\n").map(line => "> " + line).join("\n") + "\n\n" + input();
     if (combined.length > 6000) { s.toast("引用后超过 6000 字，请复制所需片段"); return; }
     remember(combined);
-    expanded.set(false);
+    panel.set(null);
     bottom();
   }
   const off = n.on("agentChanged", load);
@@ -226,7 +223,7 @@ function Chat(props: Props) {
     const restore = editing() ? beforeEdit : "";
     editing.set("");
     remember(input() === text ? restore : input());
-    expanded.set(false); skills.set([]); servers.set([]); bottom();
+    panel.set(null); bottom();
   });
   void call(s, "visible", { value: true });
   void load();
@@ -246,15 +243,15 @@ function Chat(props: Props) {
     if (mode && !data.running) { s.toast("回复已结束，请重新发送"); return; }
     if (data.running && !mode) return;
     if (!configured() && !attachments()) { prepareLocal(); return; }
-    if (!configured()) { s.go({ page: "agentSettings" }); return; }
+    if (!configured()) { s.go({ page: "agentModel" }); return; }
     Keyboard.dismiss();
-    expanded.set(false);
+    panel.set(null);
     const text = input();
     if (mode === "queue" || mode === "steer") {
       void call(s, "send", { id: data.id, text, mode, runId: data.runId });
       return;
     }
-    const submit = () => call(s, "send", { id: data.id, text, edit: editing(), skills: skills(), servers: servers(),
+    const submit = () => call(s, "send", { id: data.id, text, edit: editing(),
       interrupt: mode === "interrupt" ? data.runId : null });
     if (mode === "interrupt") {
       s.confirm({ title: "中断回复并发送？", message: "队列将暂停，待确认的草稿将失效。已确认的变更会保留。", submit: "发送", confirm: submit });
@@ -262,11 +259,7 @@ function Chat(props: Props) {
       s.confirm({ title: "继续发送？", message: "待确认的草稿将失效，尚未入账的内容不会保存。", submit: "发送", confirm: submit });
     } else void submit();
   }
-  function toggle(which: "skills" | "servers", id: string) {
-    const selected = which === "skills" ? skills : servers;
-    selected.update(items => items.includes(id) ? items.filter(i => i !== id) : [...items, id]);
-  }
-  function pick(kind: string) { expanded.set(false); void call(s, "pick", { kind }); }
+  function pick(kind: string) { Keyboard.dismiss(); void call(s, "pick", { kind }); }
   function approve(approve: boolean) { void call(s, "approve", { id: state()?.approval?.id, approve }); }
   return <View style={{ flex: 1, gap: 6, width: "100%", maxWidth: 660, alignSelf: "center" }}>
     <Scroll ref={ref => { scroll = ref; }} style={{ flex: 1 }} testID="chat" keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled"
@@ -284,7 +277,7 @@ function Chat(props: Props) {
             detail={configured() ? "可以查账、整理报告，或先帮你拟一笔流水。" : "输入「午餐」查流水，或用「午餐 26.5」生成草稿。"} />
           <Summary s={s} />
           <Panel gap={0}>
-            <If when={!configured()}><Cell label="配置 DeepSeek" icon="settings" detail="开启对话、图片识别和账单分析" press={() => s.go({ page: "agentSettings" })} /></If>
+            <If when={!configured()}><Cell label="配置 DeepSeek" icon="settings" detail="开启对话、图片识别和账单分析" press={() => s.go({ page: "agentModel" })} /></If>
             <If when={configured()}>
               <Cell label="分析本月支出" icon="analytics" press={() => remember("帮我分析本月的支出结构，列出最大的三笔消费。")} />
               <Line /><Cell label="对比上月同期" icon="calendar" press={() => remember("帮我对比本月和上月同期的消费，哪些分类变化最大？")} />
@@ -300,7 +293,7 @@ function Chat(props: Props) {
           <ChatMessage s={s} message={m()} speaking={state()?.speaking === m().id} running={!!state()?.running}
             canQuote={configured() && !editing() && !state()?.submitting} quote={() => quote(m().text)}
             editable={!editing() && !attachments() && !state()?.importing && !state()?.submitting && !state()?.running && state()?.lastUser === m().id}
-            edit={() => { beforeEdit = input(); editing.set(m().id); input.set(m().text); expanded.set(false); }} />
+            edit={() => { beforeEdit = input(); editing.set(m().id); input.set(m().text); panel.set(null); }} />
         )}</Each>
         <Each of={state()?.drafts ?? []} key={d => d.id}>{d => <DraftCard s={s} draft={d()} running={!!state()?.running} />}</Each>
         <If when={state()?.steps.length}>
@@ -341,18 +334,9 @@ function Chat(props: Props) {
     </Scroll>
     <If when={!follow()}><View style={{ alignSelf: "center" }}><Button label="回到底部" small icon="down" press={() => bottom()} /></View></If>
     <View style={{ ...glass(), padding: 10, borderRadius: 30, marginHorizontal: 14, marginBottom: 12, gap: 7 }}>
-      <If when={configured() || queue().length}>
-        <View style={{ ...row, paddingHorizontal: 6 }}>
-          <View role="button" accessibilityLabel="切换模型" onPress={selectModel} style={{ flex: 1, minHeight: 36, justifyContent: "center" }}>
-            <Text style={{ fontSize: 14, color: palette().ink, fontWeight: "600", numberOfLines: 1 }}>
-              {(state()?.running ? "下一条 · " : "") + (config()?.model || "切换模型") + "  ⌄"}
-            </Text>
-          </View>
-          <If when={queue().length}>
-            <Button small label={(queueOpen() ? "收起" : state()?.running ? "队列" : "已暂停") + " · " + queue().length}
-              press={() => { Keyboard.dismiss(); expanded.set(false); queueOpen.update(v => !v); }} />
-          </If>
-        </View>
+      <If when={queue().length}>
+        <Button small label={(queueOpen() ? "收起" : state()?.running ? "队列" : "已暂停") + " · " + queue().length}
+          press={() => { Keyboard.dismiss(); queueOpen.update(v => !v); }} />
       </If>
       <If when={queueOpen() && queue().length}>
         <Scroll style={{ maxHeight: 156 }} keyboardShouldPersistTaps="handled">
@@ -377,7 +361,7 @@ function Chat(props: Props) {
       </If>
       <If when={editing()}>
         <View style={between}><Hint text="正在编辑上一条消息" /><Button small label="取消编辑" disabled={state()?.submitting}
-          press={() => { editing.set(""); remember(beforeEdit); }} /></View>
+          press={cancelEdit} /></View>
       </If>
       <If when={state()?.importing}><Hint text="正在导入附件…" /></If>
       <If when={attachments()}>
@@ -401,26 +385,30 @@ function Chat(props: Props) {
           </View>
         </Scroll>
       </If>
-      <If when={skills().length || servers().length}><Hint text={`已选 ${skills().length} 个技能 · ${servers().length} 项远程服务`} /></If>
-      <If when={!configured() && !attachments() && input().trim() && !expanded()}>
-        <View style={between}>
-          <Hint text="仅在本机处理" />
-          <Button label="查流水" small icon="search" press={() => findEntries(s, input())} />
-        </View>
+      <If when={state()?.images.length || state()?.documents.some(doc => !doc.local)}>
+        <Hint text="发送时，图片和标为云端解析的文件将交给 DeepSeek 处理。" />
       </If>
-      <View style={{ ...row, gap: 5 }}>
-        <If when={!editing() && !state()?.running}><Circle icon={expanded() ? "close" : "plus"} label="添加附件或工具" plain
-          press={() => { Keyboard.dismiss(); queueOpen.set(false); expanded.update(v => !v); }} /></If>
-        <Input testID="composer" value={input()} onChange={e => remember(e.value)} multiline maxLength={6000}
-          placeholder={state()?.running ? "补充要求或排队提问" : configured() ? "发消息给六分仪" : "输入关键词或用途和金额"} accessibilityLabel="消息"
-          onFocus={() => { expanded.set(false); queueOpen.set(false); }}
-          style={{ flex: 1, minHeight: 46, maxHeight: 125, paddingVertical: 11, paddingHorizontal: 6,
-            color: palette().ink, placeholderColor: palette().subtle, fontSize: 16 }} />
-        <If when={state()?.running}><Circle label="停止任务" icon="close" press={() => call(s, "stop")} /></If>
-        <If when={!state()?.running}>
-          <Circle label={configured() || attachments() ? "发送" : "生成草稿"} icon="send" primary press={() => send()} />
+      <AgentComposer value={input()} change={remember} editing={!!editing()} running={!!state()?.running}
+        active={s.top().page === "agent" && !s.sheet() && !panel() && !s.prompt()}
+        hasAttachments={attachments()} sendLabel={configured() || attachments() ? "发送" : "生成草稿"}
+        placeholder={state()?.running ? "补充要求或排队提问" : attachments() ? "补充说明，或直接发送附件" :
+          configured() ? "想聊点什么…" : "输入关键词或用途和金额"}
+        onFocus={() => queueOpen.set(false)} cancelEdit={cancelEdit}
+        attachment={<ComposerMenu label="添加附件" open={panel() === "attachment"}
+          change={open => { queueOpen.set(false); panel.set(open ? "attachment" : null); }}
+          items={[{ label: "拍照", icon: "camera" }, { label: "图片", icon: "image" }, { label: "文件", icon: "file" }]}
+          choose={item => pick(item.icon!)} />}
+        send={() => send()} stop={() => call(s, "stop")}>
+        <ComposerMenu label="切换模型" title="选择模型" open={panel() === "model"}
+          change={open => panel.set(open ? "model" : null)}
+          caption={(state()?.running ? "下一条 · " : "") + (config()?.model || "切换模型") + "  ⌄"}
+          items={(config()?.models ?? []).map(label => ({ label, selected: label === config()?.model }))}
+          choose={item => selectModel(item.label)} />
+        <If when={!editing() && !state()?.running && !attachments() && input().trim()}>
+          <Circle label="查流水" plain icon="search" press={() => findEntries(s, input())} />
+          <If when={configured()}><Circle label="在本机生成草稿" plain icon="edit" press={prepareLocal} /></If>
         </If>
-      </View>
+      </AgentComposer>
       <If when={state()?.running && input().trim() && configured()}>
         <Hint text={"追加到当前任务" + (state()?.activeModel ? "（" + state()?.activeModel + "）" : "") + "，或等回复结束后另发。"} />
         <View style={{ ...row, flexWrap: "wrap" }}>
@@ -428,33 +416,6 @@ function Chat(props: Props) {
           <Button small grow label="排队发送" disabled={state()?.submitting} press={() => send("queue")} />
           <Button small plain label="中断重发" disabled={state()?.submitting} press={() => send("interrupt")} />
         </View>
-      </If>
-      <If when={expanded()}>
-        <Scroll style={{ maxHeight: 238 }} keyboardShouldPersistTaps="handled">
-          <View style={{ gap: 8, padding: 6 }}>
-            <View style={row}>
-              <Button label="拍照" small grow press={() => pick("camera")} />
-              <Button label="图片" small grow press={() => pick("image")} />
-              <Button label="文件" small grow press={() => pick("file")} />
-            </View>
-            <Hint text="发送时，图片和标为云端解析的文件将交给 DeepSeek 处理。" />
-            <If when={!attachments() && input().trim()}>
-              <View style={row}>
-                <Button label="在本机查流水" small grow press={() => { expanded.set(false); findEntries(s, input()); }} />
-                <Button label="在本机生成草稿" small grow press={prepareLocal} />
-              </View>
-            </If>
-            <Each of={config()?.skills.filter(i => i.enabled) ?? []}>{item => (
-              <Cell label={item().name} detail={item().description} toggle={skills().includes(item().id!)}
-                press={() => toggle("skills", item().id!)} />
-            )}</Each>
-            <Each of={config()?.servers.filter(i => i.enabled) ?? []}>{item => (
-              <Cell label={item().name} detail={item().endpoint} toggle={servers().includes(item().id)}
-                press={() => toggle("servers", item().id)} />
-            )}</Each>
-            <Cell label="管理技能与连接" icon="settings" press={() => s.go({ page: "agentSettings" })} />
-          </View>
-        </Scroll>
       </If>
     </View>
   </View>;

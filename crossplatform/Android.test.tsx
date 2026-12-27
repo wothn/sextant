@@ -915,6 +915,164 @@ test("自动记账从宿主读取授权状态，保存支付内容之前需要�
   expect(sent(app, "setAutomation").at(-1)).toEqual({ op: "setAutomation", key: "diagnosticContentEnabled", value: true });
 });
 
+test("助手设置只展示入口，模型单独编辑并保护草稿，设备端脚本独立保存", async () => {
+  const config = { configured: false, model: "deepseek-flash", models: ["deepseek-flash"], reasoning: "DEFAULT",
+    webMode: "BUILT_IN", script: true, skills: [], servers: [] };
+  const app = await android({ agent: msg => {
+    if (msg.op === "script") config.script = !!msg.enabled;
+    return config;
+  } });
+  await app.press("设置");
+  await app.press("助手设置");
+  await app.waitFor("模型配置");
+  expect(app.shows("API Key")).toBe(false);
+  expect(app.shows("保存")).toBe(false);
+  await app.press("设备端脚本");
+  expect(sent(app, "script")).toEqual([{ op: "script", enabled: false }]);
+  await app.press("模型配置");
+  await app.waitFor("API Key");
+  await app.type("API Key", "test-key");
+  await app.back();
+  await app.waitFor("放弃修改？");
+  await app.back();
+  await app.press("保存");
+  await app.waitFor("技能与工具");
+  expect(sent(app, "save")).toEqual([{ op: "save", key: "test-key", removeKey: false, model: "deepseek-flash",
+    reasoning: "DEFAULT", webMode: "BUILT_IN" }]);
+});
+
+test("测试 MCP 连接只读工具数量，修改地址后清除结果", async () => {
+  const app = await android({ agent: msg => {
+    if (msg.op === "testServer") return 3;
+    return { configured: false, skills: [], servers: [], script: true };
+  } });
+  await app.press("设置");
+  await app.press("助手设置");
+  await app.press("MCP 服务");
+  await app.press("添加服务");
+  await app.type("HTTPS 地址", "https://tools.example.org/mcp");
+  await app.press("测试连接");
+  await app.waitFor("连接成功，发现 3 个工具");
+  expect(sent(app, "testServer")).toEqual([{ op: "testServer", endpoint: "https://tools.example.org/mcp", token: "", removeToken: false }]);
+  await app.clear("HTTPS 地址");
+  expect(app.shows("连接成功，发现 3 个工具")).toBe(false);
+  expect(sent(app, "server").length).toBe(0);
+  expect(sent(app, "send").length).toBe(0);
+});
+
+test("助手输入框聚焦后展开，按钮落到底行，跟随键盘收起并保留同一份多行草稿", async () => {
+  const app = await android({ time: now, agent: msg => {
+    if (msg.op === "preferences") return { configured: true, model: "deepseek-flash", models: ["deepseek-flash"], skills: [], servers: [] };
+    if (msg.op === "state") return { id: "draft", ready: true, total: 0, documents: [], images: [], messages: [],
+      steps: [], drafts: [], suggestions: [], input: "" };
+  } });
+  await app.setViewport(411, 891);
+  await app.press("六分仪助手");
+  await app.waitFor("发送");
+  const clock = app.clock!;
+  await clock.runFor(400);
+  clock.pause();
+  const field = () => app.layout("composer")!;
+  const attach = () => app.layout("添加附件")!;
+  const compact = field(), bottom = attach().y;
+  expect(attach().x + attach().width <= compact.x).toBe(true);
+  expect(!!app.layout("本轮工具")).toBe(false);
+  await app.press("发送");
+  await clock.runFor(100);
+  const moving = field().width;
+  expect(moving > compact.width).toBe(true);
+  await app.setKeyboardHeight(300);
+  await clock.runFor(230);
+  const wide = field().width;
+  expect(wide > moving).toBe(true);
+  expect(!!app.layout("本轮工具")).toBe(false);
+  expect(!!app.layout("切换模型")).toBe(true);
+  expect(sent(app, "send").length).toBe(0);
+  const draft = "午饭 32 元\n交通 8 元";
+  await app.type("composer", draft);
+  await clock.runFor(60);
+  expect(field().height > compact.height).toBe(true);
+  expect(attach().y >= field().y + field().height - 1).toBe(true);
+  expect(app.layout("发送")!.y).toBe(attach().y);
+  for (const h of [300, 225, 150, 75, 0]) {
+    await app.setKeyboardHeight(h);
+    await clock.runFor(17);
+    expect(Math.abs(field().width - (compact.width + (wide - compact.width) * h / 300)) < 3).toBe(true);
+    expect(Math.abs(attach().y - (bottom - h)) < 2).toBe(true);
+  }
+  expect(field().height).toBe(compact.height);
+  expect(!!app.layout("本轮工具")).toBe(false);
+  expect(app.value("composer")).toBe(draft);
+  await app.type("composer", "");
+  await clock.runFor(320);
+  expect(field().width).toBe(wide);
+  await app.back();
+  await clock.runFor(320);
+  expect(field().width).toBe(compact.width);
+  await app.press("发送");
+  expect(sent(app, "send")[0].text).toBe(draft);
+});
+
+test("窄屏减少动态效果时输入区最多展开五行，关闭模型面板保留长草稿", async () => {
+  const app = await android({ reducedMotion: true, agent: msg => {
+    if (msg.op === "preferences") return { configured: false, model: "deepseek-flash", models: ["deepseek-flash"], skills: [], servers: [] };
+    if (msg.op === "state") return { id: "draft", ready: true, total: 0, documents: [], images: [], messages: [],
+      steps: [], drafts: [], suggestions: [], input: "" };
+  } });
+  await app.setViewport(320, 640);
+  await app.press("六分仪助手");
+  await app.waitFor("生成草稿");
+  const compact = app.layout("composer")!;
+  await app.press("生成草稿");
+  await app.waitFor("切换模型");
+  const draft = "一\n二\n三\n四\n五\n六\n七\n八";
+  await app.type("composer", draft);
+  const large = app.layout("composer")!;
+  expect(large.width > compact.width && large.height > compact.height).toBe(true);
+  expect(large.height <= compact.height + 4 * 22).toBe(true);
+  expect(app.layout("查流水")!.x + 44 <= app.layout("生成草稿")!.x).toBe(true);
+  await app.press("切换模型");
+  await app.waitFor("选择模型");
+  await app.back();
+  expect(app.value("composer")).toBe(draft);
+  expect(sent(app, "send").length).toBe(0);
+});
+
+test("聊天附件和模型使用按钮上方的列表，技能与 MCP 由全局设置控制", async () => {
+  const app = await android({ reducedMotion: true, agent: msg => {
+    if (msg.op === "state") return { id: "draft", running: false, ready: true, total: 0, steps: [], drafts: [],
+      documents: [], images: [], messages: [], stream: "", suggestions: [], input: "" };
+    if (msg.op === "preferences") return { configured: true, model: "deepseek-flash", models: ["deepseek-flash", "deepseek-v4-pro"],
+      servers: [{ id: "tools", name: "对账工具", enabled: true }], skills: [{ id: "review", name: "月度复盘", enabled: true }] };
+  } });
+  await app.setViewport(360, 760);
+  await app.press("六分仪助手");
+  await app.waitFor("发送");
+  await app.type("composer", "复盘");
+  await app.waitFor("切换模型");
+  await app.press("添加附件");
+  await app.waitFor("拍照");
+  const photo = app.layout("拍照")!, image = app.layout("图片")!, file = app.layout("文件")!;
+  expect(photo.x === image.x && image.x === file.x && photo.y < image.y && image.y < file.y).toBe(true);
+  expect(file.y + file.height <= app.layout("添加附件")!.y).toBe(true);
+  for (const label of ["本轮工具", "月度复盘", "对账工具", "关闭选项"]) expect(app.shows(label)).toBe(false);
+  await app.press("图片");
+  expect(sent(app, "pick")).toEqual([{ op: "pick", kind: "image" }]);
+  await app.type("composer", "");
+  await app.waitFor("切换模型");
+  await app.press("切换模型");
+  await app.waitFor("选择模型");
+  expect(app.shows("默认")).toBe(false);
+  expect(app.shows("模型配置")).toBe(false);
+  const last = app.layout("deepseek-v4-pro")!;
+  expect(last.y + last.height <= app.layout("切换模型")!.y).toBe(true);
+  await app.back();
+  expect(app.shows("选择模型")).toBe(false);
+  expect(app.value("composer")).toBe("复盘");
+  await app.press("发送");
+  expect(sent(app, "send")[0]).toEqual({ op: "send", id: "draft", text: "复盘", edit: "", interrupt: null });
+});
+
 test("助手展开附件或收到迟到的提交回执时保留新输入", async () => {
   const state = { id: "draft", running: false, ready: true, total: 0, steps: [], drafts: [], documents: [], images: [],
     messages: [], stream: "", suggestions: [], input: "今天支出" };
@@ -924,10 +1082,10 @@ test("助手展开附件或收到迟到的提交回执时保留新输入", async
   } });
   await app.press("六分仪助手");
   await app.waitFor("发送");
-  await app.press("添加附件或工具");
+  await app.press("添加附件");
   await app.waitFor("拍照");
   expect(app.value("composer")).toBe("今天支出");
-  await app.press("添加附件或工具");
+  await app.back();
   await app.press("发送");
   expect(sent(app, "send")[0].text).toBe("今天支出");
   await app.clear("composer");
@@ -1065,6 +1223,8 @@ test("回复中切换下一个模型，追加指令和排队发送都不会中�
   } });
   await app.press("六分仪助手");
   await app.waitFor("仅允许这次");
+  await app.type("composer", "");
+  await app.waitFor("切换模型");
   await app.press("切换模型");
   await app.waitFor("deepseek-v4-pro");
   await app.press("deepseek-v4-pro");

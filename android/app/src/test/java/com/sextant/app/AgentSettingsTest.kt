@@ -1,6 +1,7 @@
 package com.sextant.app
 
 import com.sextant.app.data.AgentSettings
+import com.sextant.app.agent.enabledMcpEndpoints
 import com.sextant.app.data.AgentSkill
 import com.sextant.app.data.AgentMessage
 import com.sextant.app.data.AgentMcpServer
@@ -11,6 +12,18 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AgentSettingsTest {
+  @Test
+  fun globalMcpUsesOnlyEnabledDestinationsAndPinsThemForRetries() {
+    val one = AgentMcpServer("one", "一", "https://one.example.org", "token", enabled = true)
+    val two = AgentMcpServer("two", "二", "https://two.example.org/mcp", enabled = true)
+    val settings = AgentSettings(mcpServers = listOf(one, two, AgentMcpServer("off", "关", "")))
+    val sent = AgentMessage("message", "user", "查询", mcpServerEndpoints = settings.enabledMcpEndpoints())
+    val changed = settings.withMcpServers(listOf(two))
+    assertEquals(mapOf("two" to two.endpoint), changed.enabledMcpEndpoints())
+    assertEquals(mapOf("one" to "https://one.example.org/", "two" to two.endpoint), sent.selectedMcpServers())
+    assertFalse(Json.encodeToString(sent).contains("token"))
+  }
+
   @Test
   fun skillLibraryPreservesAvailabilityFromEarlierSettings() {
     val disabled = AgentCustomSkill("draft", AgentSkillContent("草稿", "核对账单", "先读取明细"))

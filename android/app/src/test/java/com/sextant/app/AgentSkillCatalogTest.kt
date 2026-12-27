@@ -1,8 +1,15 @@
 package com.sextant.app
 
 import com.sextant.app.agent.AgentSkillCatalog
+import com.sextant.app.agent.AgentTraceRecorder
+import com.sextant.app.agent.PiTools
+import com.sextant.app.agent.agentSkillTools
 import com.sextant.app.agent.parseAgentSkillMarkdown
 import com.sextant.app.agent.parseAgentSkillSource
+import com.sextant.app.data.AgentConversationStore
+import com.sextant.app.data.AgentCustomSkill
+import com.sextant.app.data.AgentSettings
+import com.sextant.app.data.AgentSkillContent
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.*
 import okhttp3.OkHttpClient
@@ -10,7 +17,37 @@ import okhttp3.Protocol
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.*
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class AgentSkillRuntimeTest {
+  @get:Rule val folder = TemporaryFolder()
+
+  @Test
+  fun runtimeOnlyReadsEnabledSkillBodies() = runBlocking {
+    val store = AgentConversationStore(folder.root, "skills.json")
+    store.update { it.copy(runId = "run", attemptId = "attempt", status = "running") }
+    val trace = AgentTraceRecorder(store, "run", "attempt")
+    val enabled = AgentCustomSkill("one", AgentSkillContent("核对", "核对账本", "先按日期分组"), enabled = true)
+    val disabled = AgentCustomSkill("two", AgentSkillContent("复盘", "复盘月度收支", "不应被读取"))
+    val settings = AgentSettings(customSkills = listOf(enabled, disabled))
+    val registry = PiTools { agentSkillTools(settings.enabledSkills, store, "run", "attempt", trace).forEach(::tool) }
+    val body = registry.execute("read_skill", buildJsonObject { put("id", enabled.id) })
+    assertEquals(enabled.content, Json.decodeFromString<AgentSkillContent>(body))
+    val denied = registry.execute("read_skill", buildJsonObject { put("id", disabled.id) })
+    assertEquals("error", Json.parseToJsonElement(denied).jsonObject.getValue("status").jsonPrimitive.content)
+    assertFalse(denied.contains(disabled.content.instructions))
+    assertEquals("failed", store.state.value.trace.last().status)
+    assertFalse(agentSkillTools(emptyList(), store, "run", "attempt", trace).any { it.name == "read_skill" })
+  }
+
+}
 
 class AgentSkillCatalogTest {
   @Test

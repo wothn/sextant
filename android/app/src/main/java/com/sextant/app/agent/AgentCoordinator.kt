@@ -98,7 +98,7 @@ class AgentCoordinator internal constructor(
   }
 
   private suspend fun sendQueued(input: QueuedInput, resume: Boolean) {
-    submit(input.text, emptyList(), emptyList(), emptyList(), emptyList(),
+    submit(input.text, emptyList(), emptyList(),
       queued = input, resume = resume, onAccepted = {})
   }
 
@@ -118,10 +118,8 @@ class AgentCoordinator internal constructor(
   }
 
   fun send(text: String, imageIds: List<String> = emptyList(), attachments: List<AgentDocument> = emptyList(),
-    skillIds: List<String> = emptyList(),
-    mcpServerIds: List<String> = emptyList(),
     onAccepted: () -> Unit = {}) = command {
-    submit(text, imageIds, attachments, skillIds = skillIds, mcpServerIds = mcpServerIds, onAccepted = onAccepted)
+    submit(text, imageIds, attachments, onAccepted = onAccepted)
   }
 
   fun editLastMessage(conversationId: String?, messageId: String, text: String, onAccepted: () -> Unit = {}) = command {
@@ -129,12 +127,11 @@ class AgentCoordinator internal constructor(
     require(store.activeId.value == conversationId && !saved.running) { "对话已切换或正在回复" }
     val last = saved.messages.lastOrNull { it.role == "user" }
     require(last != null && last.id == messageId) { "只能编辑最近一条消息" }
-    submit(text, last.images, last.documents, skillIds = emptyList(),
-      mcpServerIds = last.selectedMcpServers().keys.toList(), replaced = last, onAccepted = onAccepted)
+    submit(text, last.images, last.documents, replaced = last, onAccepted = onAccepted)
   }
 
   private suspend fun submit(text: String, imageIds: List<String>, attachments: List<AgentDocument>,
-    skillIds: List<String>, mcpServerIds: List<String>, replaced: AgentMessage? = null,
+    replaced: AgentMessage? = null,
     queued: QueuedInput? = null, resume: Boolean = false, onAccepted: () -> Unit) {
     require(mutableReady.value) { "对话正在加载" }
     require((text.isNotBlank() || imageIds.isNotEmpty() || attachments.isNotEmpty()) && text.length <= 6000) {
@@ -144,19 +141,8 @@ class AgentCoordinator internal constructor(
     require(attachments.size <= AgentDocumentStore.MAX_FILES && attachments.distinctBy { it.id }.size == attachments.size) { "每条消息最多4个文件" }
     val config = settings.read().let { if (queued == null) it else it.copy(model = queued.model) }
     require(config.apiKey.isNotBlank()) { "请先在右上角配置 DeepSeek API Key" }
-    val enabledSkills = config.enabledSkills.associateBy { it.id }
-    val referencedSkills = replaced?.referencedSkills ?: skillIds.distinct().map { id ->
-      requireNotNull(enabledSkills[id]) { "所选技能已停用或移除，请重新选择" }.content
-    }
     require(config.scriptEnabled || attachments.none { it.localAnalysis }) { "设备端附件需要启用 JavaScript 执行环境" }
-    val enabledServers = config.remoteServers.filter { it.enabled }.associateBy { it.id }
-    val mcpServerEndpoints = mcpServerIds.associateWith { id ->
-      val server = requireNotNull(enabledServers[id]) { "所选 MCP 服务已停用或移除，请重新选择" }
-      parseMcpEndpoint(server.endpoint).toString()
-    }
-    require(replaced == null || replaced.selectedMcpServers() == mcpServerEndpoints) {
-      "远程 MCP 连接已变更，请重新发送请求"
-    }
+    val mcpServerEndpoints = config.enabledMcpEndpoints()
     require(attachments.all { it.localAnalysis } || AgentModelAccess.supportsExtendedChat(config.model)) { "云端解析附件需要使用 deepseek-flash，请在设置中切换模型" }
     require(AgentModelAccess.supportsImages(config.model) ||
       (imageIds.isEmpty() && store.load().messages.none { it.images.isNotEmpty() })) {
@@ -171,7 +157,7 @@ class AgentCoordinator internal constructor(
       val message = AgentMessage(replaced?.id ?: queued?.id ?: UUID.randomUUID().toString(), "user", text.trim(), id,
         images = imageIds.toList(), documents = if (replaced == null) attachments.map { document -> document.copy(upload = null) } else attachments,
         skill = replaced?.skill ?: AgentSkill.NONE, mcpServerEndpoints = mcpServerEndpoints,
-        referencedSkills = referencedSkills, model = config.model)
+        model = config.model)
       val previousRun = replaced?.runId
       val messages = if (replaced == null) it.messages + message else it.messages.mapNotNull { existing ->
         when {
@@ -205,7 +191,7 @@ class AgentCoordinator internal constructor(
     val saved = store.load()
     require(saved.runId == runId && saved.running) { "回复已结束，请查看后再发送" }
     stopCurrent()
-    submit(text, emptyList(), emptyList(), emptyList(), emptyList(), onAccepted = onAccepted)
+    submit(text, emptyList(), emptyList(), onAccepted = onAccepted)
   }
 
   fun stop() = command { stopCurrent() }
