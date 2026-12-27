@@ -1,6 +1,5 @@
 plugins {
   id("com.android.application")
-  id("org.jetbrains.kotlin.plugin.compose")
   id("org.jetbrains.kotlin.plugin.serialization")
   id("com.google.devtools.ksp")
 }
@@ -44,18 +43,19 @@ val resolvedVersionCode = providers.environmentVariable("VERSION_CODE").orNull?.
 
 android {
   namespace = "com.sextant.app"
-  sourceSets.getByName("main").assets.directories.add(layout.buildDirectory.dir("generated/nsh/assets").get().asFile.path)
-  sourceSets.getByName("test").resources.srcDir(rootProject.file("crossplatform/tests/fixtures"))
+  sourceSets.getByName("test").resources.directories.add(rootProject.file("crossplatform/tests/fixtures").path)
   // Keep the minor API level required by the Android and test libraries.
   compileSdk = 37
   compileSdkMinor = 2
 
   defaultConfig {
     applicationId = "com.sextant.app"
+    testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     minSdk = 26
     targetSdk = 37
     versionCode = resolvedVersionCode
     versionName = resolvedVersionName
+    buildConfigField("String", "NSH_DEV_SERVER", "\"\"")
   }
 
   val releaseStoreFile = providers.gradleProperty("RELEASE_STORE_FILE").orNull
@@ -87,21 +87,32 @@ android {
     getByName("release") {
       signingConfig = signingConfigs.findByName("release")
     }
-    // Robolectric's reference screens need their own linked Android resources.
-    // Only this test build type has Material and the original rendering stack.
-    create("reference") {
+    // Separate app and Room store. Neither the shipped app nor the regular
+    // debug APK accepts code from a development server.
+    create("live") {
       initWith(getByName("debug"))
-      applicationIdSuffix = ".reference"
+      applicationIdSuffix = ".live"
+      versionNameSuffix = "-live"
       matchingFallbacks += "debug"
+      val emulator = providers.gradleProperty("nshEmulator").orNull == "true"
+      val host = if (emulator) "10.0.2.2" else "127.0.0.1"
+      buildConfigField("String", "NSH_DEV_SERVER", "\"ws://$host:18790/ws\"")
     }
+  }
+
+  // A live build only needs the host. Editing TSX must not rebuild its APK.
+  listOf("debug", "release").forEach { variant ->
+    sourceSets.getByName(variant).assets.directories.add(layout.buildDirectory.dir("generated/nsh/assets").get().asFile.path)
   }
 
   // NSH ships separate native runtimes for 32/64-bit ARM and the emulator.
   // Store them compressed in the universal APK distributed outside Play.
   packaging.jniLibs.useLegacyPackaging = true
+  // QuickJS also ships 32-bit x86. NSH has no matching UI runtime for that ABI.
+  packaging.jniLibs.excludes.add("lib/x86/libquickjs.so")
 
   buildFeatures {
-    compose = true
+    buildConfig = true
   }
 
   /**
@@ -143,8 +154,29 @@ android {
 
 apply(from = "nsh.gradle.kts")
 
-androidComponents.beforeVariants(androidComponents.selector().withBuildType("reference")) { variant ->
-  variant.hostTests[com.android.build.api.variant.HostTestBuilder.UNIT_TEST_TYPE]?.enable = true
+val piDir = rootProject.file("android/pi")
+val piBundle = layout.buildDirectory.dir("generated/pi")
+val npmCommand = if (System.getProperty("os.name").startsWith("Windows")) "npm.cmd" else "npm"
+val installPi = tasks.register<Exec>("installPi") {
+  workingDir(piDir)
+  inputs.files(piDir.resolve("package.json"), piDir.resolve("package-lock.json"))
+  outputs.dir(piDir.resolve("node_modules"))
+  commandLine(npmCommand, "ci", "--ignore-scripts", "--no-audit", "--no-fund")
+}
+val bundlePi = tasks.register<Exec>("bundlePi") {
+  dependsOn(installPi)
+  workingDir(piDir)
+  inputs.files(fileTree(piDir) { include("*.mjs", "LICENSE.pi", "package*.json") })
+  outputs.dir(piBundle)
+  commandLine(npmCommand, "run", "build")
+}
+android.sourceSets.getByName("main").resources.directories.add(piBundle.get().asFile.path)
+tasks.named("preBuild") { dependsOn(bundlePi) }
+
+// Android unit tests run on the desktop JVM, which cannot load the AAR's Android JNI binaries.
+val piTestEngine = configurations.create("piTestEngine") { isTransitive = false }
+configurations.matching { it.name.endsWith("UnitTestRuntimeClasspath") }.configureEach {
+  exclude(group = "io.github.dokar3", module = "quickjs-kt")
 }
 
 dependencies {
@@ -153,11 +185,9 @@ dependencies {
   implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
   implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
   implementation("androidx.work:work-runtime:2.12.0")
-  // 只引入运行循环与 DeepSeek，避免完整聚合包把端侧模型和其它供应商一起打包。
-  implementation("ai.koog:agents-core:1.4.0")
-  implementation("ai.koog:agents-features-event-handler:1.4.0")
-  implementation("ai.koog:prompt-executor-deepseek-client:1.4.0-beta")
-  implementation("ai.koog:http-client-ktor:1.4.0")
+  implementation("io.github.dokar3:quickjs-kt:1.1.4")
+  piTestEngine("io.github.dokar3:quickjs-kt-jvm:1.1.4@jar")
+  testRuntimeOnly(files(piTestEngine))
   implementation("io.ktor:ktor-client-okhttp:3.6.2")
   implementation("androidx.javascriptengine:javascriptengine:1.1.1")
   implementation("androidx.concurrent:concurrent-futures-ktx:1.3.0")
@@ -169,37 +199,9 @@ dependencies {
   implementation("androidx.room:room-ktx:2.8.5")
   ksp("androidx.room:room-compiler:2.8.5")
 
-  // Retain the pre-migration behavior checks as test fixtures only.
-  // The Android app has no Compose UI, Material 3 or Coil runtime dependency.
-  val composeBom = platform("androidx.compose:compose-bom:2026.12.00")
-  // The test compiler plugin checks the runtime version in every Kotlin
-  // compilation. Only the JVM test classpath needs its implementation.
-  compileOnly(composeBom)
-  compileOnly("androidx.compose.runtime:runtime")
-  testCompileOnly(composeBom)
-  testCompileOnly("androidx.compose.runtime:runtime")
-  add("referenceImplementation", composeBom)
-  add("referenceImplementation", "androidx.compose.material3:material3:1.5.0")
-  add("referenceImplementation", "androidx.activity:activity-compose:1.13.0")
-  add("referenceImplementation", "io.coil-kt.coil3:coil-compose:3.7.0")
-  add("referenceImplementation", "io.coil-kt.coil3:coil-network-okhttp:3.7.0")
-  add("referenceImplementation", "androidx.compose.ui:ui")
-  add("referenceImplementation", "androidx.compose.ui:ui-tooling-preview")
-  add("referenceImplementation", "com.mikepenz:multiplatform-markdown-renderer-m3:0.46.0")
-  add("testReferenceImplementation", "androidx.compose.ui:ui-test-junit4")
   testImplementation("org.robolectric:robolectric:4.18.1")
   testImplementation("junit:junit:4.13.2")
+  androidTestImplementation("androidx.test:runner:1.7.0")
+  androidTestImplementation("junit:junit:4.13.2")
   testImplementation("io.ktor:ktor-client-mock:3.6.2")
-}
-
-// Keep the original acceptance tests in the normal verification command. The
-// common tests run against the shipping NSH host, once, in the debug variant.
-val referenceTestClasses = fileTree("src/testReference/java") {
-  include("**/*Test.kt")
-}.map { it.relativeTo(file("src/testReference/java")).invariantSeparatorsPath.removeSuffix(".kt").replace('/', '.') }
-tasks.withType<Test>().configureEach {
-  when (name) {
-    "testDebugUnitTest" -> dependsOn("testReferenceUnitTest")
-    "testReferenceUnitTest" -> filter { referenceTestClasses.forEach { includeTestsMatching(it) } }
-  }
 }

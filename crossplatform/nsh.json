@@ -8,7 +8,6 @@
     "host": ["ledger", "system", "agent"],
     "picker": true,
     "homeDir": true,
-    "fs": { "write": ["${homeDir}/Downloads"] },
     "clipboard": true
   },
   "dependencies": {

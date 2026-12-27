@@ -4,6 +4,19 @@ export const kinds: Record<Kind, string> = {
   expense: "支出", income: "收入", transfer: "转账",
 };
 
+export function calendarAmount(cents: number) {
+  if (cents >= 10_000_000_000) return Math.round(cents / 1_000_000_000) / 10 + "亿";
+  if (cents >= 1_000_000) return Math.round(cents / 100_000) / 10 + "万";
+  if (cents >= 100_000) return Math.round(cents / 10_000) / 10 + "千";
+  return String(cents / 100);
+}
+
+export function spendingShare(amount: number, total: number) {
+  if (total <= 0) return "—";
+  const percent = amount / total * 100;
+  return percent > 0 && percent < 0.1 ? "<0.1%" : Math.round(percent * 10) / 10 + "%";
+}
+
 // Keep the fractional part decimal all the way to the integer-cent boundary.
 export function parseCents(text: string): number | null {
   const match = /^(\d{1,9})(?:[.。](\d{1,2}))?$/.exec(text.trim());

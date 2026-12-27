@@ -1,82 +1,115 @@
 package com.sextant.app.agent
 
-import ai.koog.agents.core.dsl.builder.strategy
-import ai.koog.agents.core.dsl.builder.node
-import ai.koog.agents.core.dsl.extension.ReceivedToolResults
-import ai.koog.agents.core.dsl.extension.ToolCalls
-import ai.koog.agents.core.dsl.extension.onTextMessage
-import ai.koog.agents.core.dsl.extension.onToolCalls
-import ai.koog.prompt.message.Message
-import ai.koog.prompt.message.MessagePart
-import ai.koog.prompt.streaming.StreamFrame
-import ai.koog.prompt.streaming.toMessageResponse
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.toList
+import com.dokar.quickjs.binding.asyncFunction
+import com.dokar.quickjs.quickJs
+import kotlinx.coroutines.*
+import kotlinx.serialization.json.*
 
-/** 每条完整模型响应与每个工具结果落盘；恢复时只执行尚未持久化结果的工具。 */
-internal fun streamingLedgerStrategy(
-  initialParts: List<MessagePart.RequestPart>? = null,
-  appendUser: Boolean = true,
-  runContext: String? = null,
-  pendingCalls: List<MessagePart.Tool.Call> = emptyList(),
-  checkpoint: suspend (List<Message>, Boolean) -> Unit = { _, _ -> },
-  prepareRequest: (List<Message>) -> Unit = {},
-  completeResponse: (Message.Assistant) -> Message.Assistant = { it },
-) = strategy<String, String>("sextant_streaming") {
-  var firstMessageCount = 0
-  val request by node<String, Flow<StreamFrame>> { input ->
-    llm.writeSession {
-      if (appendUser) appendPrompt { user(initialParts ?: listOf(MessagePart.Text(input))) }
-      firstMessageCount = prompt.messages.size
-    }
-    pendingCalls.forEach { call ->
-      val result = environment.executeTool(call)
-      llm.writeSession {
-        appendPrompt { user { toolResult(result.toMessagePart()) } }
-        checkpoint(prompt.messages.drop(firstMessageCount), false)
+private val piScript by lazy {
+  requireNotNull(PiRuntime::class.java.getResourceAsStream("/sextant-pi.js")).bufferedReader().use { it.readText() }
+}
+
+/** One Pi loop per attempt. Only the shipped bundle runs in this VM. User scripts use AgentCodeMode. */
+internal class PiRuntime(
+  private val tools: PiTools,
+  private val trace: AgentTraceRecorder?,
+  private val checkpoint: suspend (List<JsonObject>, Boolean) -> Unit,
+  private val takeSteering: () -> List<JsonObject> = { emptyList() },
+  private val request: suspend (List<JsonObject>) -> JsonObject,
+) {
+  private val additions = mutableListOf<JsonObject>()
+  private val pending = ArrayDeque<JsonObject>()
+  private var invoked = false
+  private var requests = 0
+  private var completed = false
+
+  suspend fun run(model: String, runContext: String, recovery: List<JsonObject>): String = withContext(Dispatchers.Default) {
+    // QuickJS schedules bindings in its own scope. Run all Android work as children of
+    // this attempt so stop/timeout cancel and join outstanding approvals and HTTP calls.
+    val attempt = this
+    var replay = recovery
+    var contextPending = true
+    val input = buildJsonObject { put("model", model); put("tools", JsonArray(tools.declarations)) }
+    quickJs {
+      memoryLimit = 64L * 1024 * 1024
+      asyncFunction<String, String>("sextantHost") { data ->
+        attempt.async {
+          val event = Json.parseToJsonElement(data).jsonObject
+          when (event.textField("op")) {
+            "steering" -> {
+              val extra = takeSteering()
+              if (extra.isNotEmpty()) {
+                check(pending.isEmpty())
+                additions.addAll(extra)
+                completed = false
+              }
+              JsonArray(extra).toString()
+            }
+            "model" -> {
+              check(!completed && pending.isEmpty())
+              if (replay.isNotEmpty()) {
+                // Re-enter the same Pi validation and tool path without re-requesting the old turn.
+                pending.addAll(replay)
+                replay = emptyList()
+                buildJsonObject { put("tool_calls", JsonArray(pending.toList())) }.toString()
+              } else {
+                if (contextPending) {
+                  additions += chatMessage("system", runContext)
+                  checkpoint(additions.toList(), false)
+                  contextPending = false
+                }
+                nextResponse().toString()
+              }
+            }
+            "execute", "result" -> handleTool(event)
+            else -> error("未知 Pi 事件")
+          }
+        }.await()
       }
+      evaluate<String>(piScript + "\n'loaded'")
+      evaluate<String>("runSextant(JSON.parse(${Json.encodeToString(input.toString())}))")
     }
-    llm.writeSession {
-      // 先闭合恢复中的工具调用，再追加本次快照信息；持久化后才能请求模型。
-      // 上下文属于本轮协议，后续运行原样重放，不能重写历史前缀。
-      if (runContext != null) {
-        // DeepSeek 从最后一条用户消息提取链接，应用上下文使用独立的 system 角色。
-        appendPrompt { system(runContext) }
-        checkpoint(prompt.messages.drop(firstMessageCount), false)
-      }
-      prepareRequest(prompt.messages)
-      requestLLMStreaming()
-    }
+    check(completed && pending.isEmpty())
+    requireNotNull(additions.last().textField("content"))
   }
-  val sendResults by node<ReceivedToolResults, Flow<StreamFrame>> {
-    llm.writeSession {
-      prepareRequest(prompt.messages)
-      requestLLMStreaming()
+
+  private suspend fun nextResponse(): JsonObject {
+    check(++requests <= 40) { "已达到本轮模型请求上限" }
+    trace?.startModel()
+    val reply = try {
+      request(additions.toList())
+    } catch (error: Exception) {
+      if (error !is CancellationException) trace?.finishModel("failed", "模型请求失败")
+      throw error
     }
+    trace?.finishModel()
+    pending.addAll((reply["tool_calls"] as? JsonArray).orEmpty().map { it.jsonObject })
+    completed = pending.isEmpty()
+    additions += reply
+    checkpoint(additions.toList(), completed)
+    return reply
   }
-  val collectResponse by node<Flow<StreamFrame>, Message.Assistant> { stream ->
-    val response = completeResponse(stream.toList().toMessageResponse())
-    llm.writeSession {
-      appendPrompt { message(response) }
-      checkpoint(prompt.messages.drop(firstMessageCount), response.parts.none { it is MessagePart.Tool.Call })
+
+  private suspend fun handleTool(event: JsonObject): String {
+    val call = pending.first()
+    val id = requireNotNull(call.textField("id"))
+    val function = call.getValue("function").jsonObject
+    val name = requireNotNull(function.textField("name"))
+    check(id == event.textField("id") && name == event.textField("name"))
+    if (event.textField("op") == "execute") {
+      check(!invoked)
+      invoked = true
+      val output = tools.execute(name, event.getValue("args").jsonObject)
+      return JsonPrimitive(output).toString()
     }
-    response
+    val failed = event.getValue("error").jsonPrimitive.boolean
+    check(invoked || failed)
+    val output = requireNotNull(event.textField("text"))
+    if (!invoked) trace?.invalidTool(name, function.textField("arguments").orEmpty(), output)
+    additions += toolResultMessage(id, name, output, failed)
+    checkpoint(additions.toList(), false)
+    pending.removeFirst()
+    invoked = false
+    return "null"
   }
-  val tools by node<ToolCalls, ReceivedToolResults> { calls ->
-    val results = calls.toolCalls.map { call ->
-      val result = environment.executeTool(call)
-      llm.writeSession {
-        appendPrompt { user { toolResult(result.toMessagePart()) } }
-        checkpoint(prompt.messages.drop(firstMessageCount), false)
-      }
-      result
-    }
-    ReceivedToolResults(results)
-  }
-  edge(nodeStart forwardTo request)
-  edge(request forwardTo collectResponse)
-  edge(collectResponse forwardTo tools onToolCalls { true })
-  edge(collectResponse forwardTo nodeFinish onTextMessage { true })
-  edge(tools forwardTo sendResults)
-  edge(sendResults forwardTo collectResponse)
 }

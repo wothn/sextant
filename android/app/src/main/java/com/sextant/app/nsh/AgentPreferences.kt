@@ -53,6 +53,11 @@ internal class AgentPreferences(private val agent: AgentCoordinator) {
     lock.withLock {
       val prior = agent.settings.read()
       val next = when (op) {
+        "selectModel" -> {
+          val model = args.text("model")
+          require(model in prior.availableModels()) { "模型列表已更新，请重新选择" }
+          prior.copy(model = model, customModels = (prior.customModels + prior.model).distinct())
+        }
         "save" -> prior.copy(
           apiKey = if (args.flag("removeKey")) "" else args.text("key").trim().ifEmpty { prior.apiKey },
           model = args.text("model").trim(), reasoning = AgentReasoning.valueOf(args.text("reasoning")),

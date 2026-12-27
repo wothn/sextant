@@ -1,15 +1,18 @@
-import { Canvas, computed, signal, Text, View } from "nsh";
+import { Canvas, computed, reduceMotion, ShaderTransition, shadersAvailable, signal, Text, View } from "nsh";
 import { groupDate, plusMonths, clockText, shortDate } from "./dates";
 import { kinds, money, period } from "./domain";
 import { groupDays, inRange, sum } from "./insights";
 import type { LedgerState } from "./ledger";
 import { emptyFilter, type Entry } from "./model";
-import { Icon, symbol } from "./icons";
+import { Icon, categorySymbol } from "./icons";
 import { between, Button, center, Circle, Empty, Hint, Line, numeric, palette, Panel, press, row, Title } from "./ui";
 
 type Props = { s: LedgerState };
-export const signed = (entry: Entry) =>
-  (entry.type === "expense" ? "−" : entry.type === "income" ? "+" : "") + money(entry.amountCents);
+function entryAmount(entry: Entry) {
+  const sign = entry.type === "expense" ? "−" : entry.type === "income" ? "+" : "";
+  const [whole, cents] = money(entry.amountCents).slice(1).split(".");
+  return sign + whole.replace(/\B(?=(\d{3})+$)/g, ",") + "." + cents;
+}
 
 export function MonthPicker(p: Props) {
   const step = (offset: number) => p.s.selectMonth(plusMonths(p.s.anchor(), offset));
@@ -36,12 +39,19 @@ function Dial(p: { ratio: number }) {
       for (const r of [46, 60, 89, 108, 115]) {
         c.beginPath(); c.arc(0, 0, r, 0, 2 * pi); c.strokeStyle = sheen; c.lineWidth = 0.9; c.stroke();
       }
-      for (let i = 0; i < 120; i++) {
-        c.rotate(pi / 60);
-        c.beginPath(); c.moveTo(92, 0); c.lineTo(i % 5 === 0 ? 106 : 97, 0);
-        c.lineWidth = i % 5 === 0 ? 1.3 : 0.8; c.strokeStyle = i % 5 === 0 ? "#FFFFFF65" : "#FFFFFF35"; c.stroke();
+      // Batch the 120 tick marks into two paths, one per stroke style.
+      for (const major of [false, true]) {
+        c.beginPath();
+        for (let i = 0; i < 120; i++) {
+          if ((i % 5 === 0) !== major) continue;
+          const rad = (i + 1) * pi / 60, x = Math.cos(rad), y = Math.sin(rad);
+          const end = major ? 106 : 97;
+          c.moveTo(92 * x, 92 * y); c.lineTo(end * x, end * y);
+        }
+        c.lineWidth = major ? 1.3 : 0.8; c.strokeStyle = major ? "#FFFFFF65" : "#FFFFFF35"; c.stroke();
       }
       const angle = pi * (1.15 - 0.95 * Math.min(1, Math.max(0, p.ratio)));
+      c.lineWidth = 0.8;
       c.strokeStyle = "#FFFFFF80"; c.beginPath(); c.arc(0, 0, 89, angle, pi * 1.15); c.stroke();
       c.rotate(angle);
       c.beginPath(); c.moveTo(89, 0); c.lineTo(0, -6); c.lineTo(-38, 0); c.lineTo(0, 6); c.closePath();
@@ -49,6 +59,25 @@ function Dial(p: { ratio: number }) {
       c.beginPath(); c.arc(0, 0, 3.5, 0, pi * 2); c.fillStyle = "#FFFFFF9C"; c.fill();
     }} />;
 }
+// The two snapshots contain only the old and the new total. Never animate
+// through made-up money values or change what a screen reader announces.
+const rollAmount = `
+struct Uniforms {
+  direction: f32,
+}
+fn shade(uv: vec2f) -> vec4f {
+  let t = smoothstep(0.14, 0.95, nsh.progress);
+  let oldY = uv.y + uniforms.direction * t;
+  let newY = uv.y - uniforms.direction * (1.0 - t);
+  if (oldY >= 0.0 && oldY < 1.0) {
+    let c = sample_from(vec2f(uv.x, oldY));
+    return vec4f(c.rgb, c.a * (1.0 - t * t));
+  }
+  let c = sample_to(vec2f(uv.x, newY));
+  return vec4f(c.rgb, c.a * t * (2.0 - t));
+}
+`;
+
 function Overview(props: Props) {
   const s = props.s;
   const today = computed(() => period(s.now()));
@@ -56,6 +85,10 @@ function Overview(props: Props) {
   const primary = computed(() => current()
     ? sum(inRange(s.monthRows(), today().today, today().tomorrow), s.cat()).expense
     : s.summary().expense);
+  const canRoll = () => shadersAvailable() && !reduceMotion();
+  const direction = computed((last: { value: number; sign: number } | undefined) => ({
+    value: primary(), sign: last && primary() < last.value ? -1 : 1,
+  }));
   const metrics = { expense: "支出", income: "收入", net: "结余" };
   const columns = () => current() ? ["expense", "income", "net"] as const : ["income", "net"] as const;
   const stacked = () => columns().some(key => money(s.summary()[key]).length > 9);
@@ -66,8 +99,12 @@ function Overview(props: Props) {
     <Dial ratio={ratio()} />
     <View style={{ gap: 4 }}>
       <Text style={{ color: "#E0E1E4", fontSize: 15, fontWeight: "500" }}>{current() ? "今日支出" : "当月支出"}</Text>
-      <Text testID="overview-amount" adjustsFontSizeToFit minimumFontScale={0.4}
-        style={{ ...numeric, color: "#FFFFFF", fontSize: 46, letterSpacing: -1.2, numberOfLines: 1 }}>{money(primary())}</Text>
+      <ShaderTransition value={primary()} source={canRoll() ? rollAmount : undefined}
+        uniforms={canRoll() ? { direction: direction().sign } : undefined}
+        duration={reduceMotion() ? 0 : 520} fallback={reduceMotion() ? "none" : "fade"}>
+        <Text testID="overview-amount" adjustsFontSizeToFit minimumFontScale={0.4}
+          style={{ ...numeric, color: "#FFFFFF", fontSize: 46, letterSpacing: -1.2, numberOfLines: 1 }}>{money(primary())}</Text>
+      </ShaderTransition>
     </View>
     <View style={{ flexDirection: stacked() ? "column" : "row", gap: 8 }}>
       <Each of={columns()}>{key => (
@@ -103,27 +140,45 @@ function Overview(props: Props) {
 }
 export function EntryRow(p: Props & { entry: Entry; showDate?: boolean }) {
   const e = () => p.entry;
-  const category = () => p.s.cat().category(e().categoryId, e().type === "transfer" ? "转账" : "未分类");
-  const icon = () => symbol(p.s.cat().root(e().categoryId)?.name ?? "", e().type);
-  const label = () => e().description || e().merchantName || category();
-  const meta = () => [p.showDate ? shortDate(e().transactionDate) : clockText(e().transactionDate), label() !== category() ? category() : "",
-    p.s.cat().payment(e().paymentMethodId), e().type === "expense" && !p.s.cat().counts(e()) ? "不计支出" : ""].filter(Boolean).join(" · ");
-  return <View role="button" testID={"entry-" + e().id} accessibilityLabel={label() + " " + signed(e())}
+  const details = computed(() => {
+    const entry = e(), catalog = p.s.cat();
+    const transfer = entry.type === "transfer";
+    const category = transfer ? undefined : catalog.categories.get(entry.categoryId ?? "");
+    const note = entry.description.trim() || entry.merchantName?.trim();
+    const title = transfer ? kinds.transfer : category?.name || note || "未分类";
+    const parent = category?.parentCategoryId ? catalog.categories.get(category.parentCategoryId)?.name : undefined;
+    const group = !transfer && !category ? "未分类" : parent;
+    const subtitle = [group !== title && group, p.showDate && shortDate(entry.transactionDate),
+      clockText(entry.transactionDate), catalog.payment(entry.paymentMethodId), note !== title && note]
+      .filter(Boolean).join(" · ");
+    const amount = entryAmount(entry);
+    const badge = entry.entryOrigin !== "manual" ? "自动录入" : "";
+    const excluded = entry.type === "expense" && !catalog.counts(entry);
+    const label = [title, badge, amount + "元", excluded && "不计支出", subtitle].filter(Boolean).join(" ");
+    return { title, subtitle, badge, amount, label, icon: category ? categorySymbol(category.name) : entry.type };
+  });
+  return <View role="button" testID={"entry-" + e().id}
+    accessibilityLabel={details().label}
     onPress={() => p.s.go({ page: "entry", entry: e() })} pressedStyle={{ opacity: 0.58 }}
     style={{ ...row, gap: 12, paddingVertical: 14 }}>
     <View style={{ ...center, width: 41, height: 41, backgroundColor: palette().inset, borderRadius: 15, borderCurve: "continuous" }}>
-      <Icon name={icon()} color={palette().ink} size={21} />
+      <Icon name={details().icon} color={palette().ink} size={21} />
     </View>
     <View style={{ flex: 1, gap: 5 }}>
-      <Text style={{ color: palette().ink, fontSize: 16, fontWeight: "550", numberOfLines: 1 }}>{label()}</Text>
-      <Text style={{ color: palette().muted, fontSize: 12, numberOfLines: 2 }}>{meta()}</Text>
-    </View>
-    <View style={{ gap: 3, alignItems: "flex-end" }}>
-      <Text style={{ ...numeric, fontSize: signed(e()).length > 11 ? 14 : 17,
-        color: e().type === "transfer" ? palette().muted : palette().ink }}>{signed(e())}</Text>
-      <If when={e().type === "transfer" || e().entryOrigin !== "manual"}>
-        <Text style={{ fontSize: 11, color: palette().muted }}>{e().type === "transfer" ? kinds.transfer : "自动记账"}</Text>
-      </If>
+      <View style={{ ...row, gap: 5 }}>
+        <View style={{ ...row, flex: 1, flexWrap: "wrap", gap: 5 }}>
+          <Text style={{ color: palette().ink, fontSize: 16, fontWeight: "550", maxWidth: "100%",
+            numberOfLines: e().categoryId ? undefined : 1 }}>{details().title}</Text>
+          <If when={details().badge}>
+            <View style={{ backgroundColor: palette().inset, borderRadius: 10, paddingHorizontal: 6, paddingVertical: 3 }}>
+              <Text style={{ color: palette().muted, fontSize: 11 }}>{details().badge}</Text>
+            </View>
+          </If>
+        </View>
+        <Text style={{ ...numeric, fontSize: details().amount.length > 11 ? 14 : 17, flexShrink: 0,
+          color: e().type === "transfer" ? palette().muted : palette().ink }}>{details().amount}</Text>
+      </View>
+      <Text style={{ color: palette().muted, fontSize: 13, numberOfLines: 1 }}>{details().subtitle}</Text>
     </View>
   </View>;
 }
@@ -144,7 +199,7 @@ export function EntryList(p: Props & { entries: Entry[]; empty?: string; flat?: 
   return <View style={{ gap: 16 }}>
     <If when={!p.entries.length}>
       <Panel padding={10}>
-        <Empty text={p.empty ?? "没有符合条件的记录"} detail={p.empty ? "点右下角的 ＋ 记下第一笔" : undefined} />
+        <Empty text={p.empty ?? "没有符合条件的记录"} detail={p.empty ? "点中间的「＋」记下第一笔" : undefined} />
       </Panel>
     </If>
     <Each of={groups()} key={item => item.day}>{group => (

@@ -1,7 +1,5 @@
 package com.sextant.app.agent
 
-import ai.koog.agents.core.tools.SimpleTool
-import ai.koog.serialization.typeToken
 import com.sextant.app.data.*
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -15,7 +13,7 @@ internal data class PreferenceArgs(val key: String, val value: String)
 internal data class ManagementListArgs(val domain: String, val offset: Int = 0)
 
 internal fun managementTools(repository: SextantRepository, store: AgentConversationStore, runId: String,
-  attemptId: String?, trace: AgentTraceRecorder): List<SimpleTool<*>> {
+  attemptId: String?, trace: AgentTraceRecorder): List<PiTool<*>> {
   suspend fun enqueue(draft: AgentDraft): String {
     store.update { state ->
       require(state.ownsRun(runId, attemptId)) { "任务已停止" }
@@ -28,7 +26,7 @@ internal fun managementTools(repository: SextantRepository, store: AgentConversa
     return "等待用户确认：" + draft.description
   }
   return listOf(
-    object : SimpleTool<PreferenceArgs>(typeToken<PreferenceArgs>(), "set_preference",
+    object : PiTool<PreferenceArgs>(PreferenceArgs.serializer(), "set_preference",
       "按用户请求设置黑白主题。仅支持 key=theme，value=system/light/dark，展示可撤销的主题变更卡。") {
       override suspend fun execute(args: PreferenceArgs) = trace.tool(name, Json.encodeToString(args), "正在准备主题变更…") {
         toolResult({ it }) {
@@ -53,7 +51,7 @@ internal fun managementTools(repository: SextantRepository, store: AgentConversa
         }
       }
     },
-    object : SimpleTool<ManagementChange>(typeToken<ManagementChange>(), "prepare_management_change",
+    object : PiTool<ManagementChange>(ManagementChange.serializer(), "prepare_management_change",
       "预算、周期支出、分类或支付来源变更草稿。先用 list_management 查目标 ID。预算 categoryId 留空代表总预算，scope 必填 ThisMonth 或 FromThisMonth。金额单位分，日期 YYYY-MM-DD。编辑仅提供需改变的字段，空字符串移除父分类、周期分类、来源或结束日期。分类 type=expense/income，颜色选项：${categoryColorOptions.joinToString { "${it.second}=${it.first}" }}。周期 cycle=weekly/monthly/quarterly/semiannual/yearly/custom_days。") {
       override suspend fun execute(args: ManagementChange) = trace.tool(name, Json.encodeToString(args), "正在准备管理草稿…") {
         toolResult({ it }) {
@@ -67,7 +65,7 @@ internal fun managementTools(repository: SextantRepository, store: AgentConversa
         }
       }
     },
-    object : SimpleTool<ManagementListArgs>(typeToken<ManagementListArgs>(), "list_management",
+    object : PiTool<ManagementListArgs>(ManagementListArgs.serializer(), "list_management",
       "查询指定管理项目的当前记录及 ID，domain 为 categories、methods、recurring 或 budgets。每页最多 50 条，offset 从 0 起。") {
       override suspend fun execute(args: ManagementListArgs) = trace.tool(name, Json.encodeToString(args), "正在读取管理项目…") {
         toolResult({ "已读取管理项目" }) {

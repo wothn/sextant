@@ -4,7 +4,7 @@ Android 主应用与独立运行的 NSH 应用共享 `src/LedgerScreen.tsx`。�
 
 ## 在 Android 手机上使用
 
-从仓库根目录构建主应用。需要 JDK 21 和 Android SDK 37.2。
+从仓库根目录构建主应用。需要 JDK 21、Android SDK 37.2 和带 npm 的 Node.js 24。Gradle 会自动打包助手的 Pi 运行代码。
 
 ```powershell
 .\gradlew.bat :android:app:testDebugUnitTest :android:app:assembleDebug
@@ -12,29 +12,54 @@ Android 主应用与独立运行的 NSH 应用共享 `src/LedgerScreen.tsx`。�
 
 调试包路径为 `android/app/build/outputs/apk/debug/app-debug.apk`。它与正式版独立安装。正式版包名仍为 `com.sextant.app`，账本仍为原来的 Room 数据库。已有用户在签名相同的正式版上覆盖升级即可。调试版可以通过设置里的备份与恢复手动导入账本。
 
-`android/app/nsh.gradle.kts` 固定 NSH 0.10.1。首次构建下载并校验对应平台的命令行工具和 Android AAR，缓存到 `.gradle/nsh/0.10.1/`。可设置 `NSH_CLI` 指向本地同版本的可执行文件。Android 构建不需要编译 Rust 扩展。
+`android/app/nsh.gradle.kts` 固定 NSH 0.11.1。首次构建下载并校验对应平台的命令行工具和 Android AAR，缓存到 `.gradle/nsh/0.11.1/`。可设置 `NSH_CLI` 指向本地同版本的可执行文件。Android 构建不需要编译 Rust 扩展。
 
-`testDebugUnitTest` 同时运行 Android 测试、迁移前行为对照测试和 `testNshHost`。后者会对内嵌项目做类型检查，使用 `Android.test.tsx` 模拟宿主事件。旧界面只在 `src/testReference` 参与历史测试，调试包和正式包都以 NSH 渲染。
+`testDebugUnitTest` 运行 Android 单元测试和 `testNshHost`。后者对内嵌项目做类型检查，用 `Android.test.tsx` 测试实际界面与宿主事件，用 `Ledger.test.ts` 验证共享的日历和统计规则。这些测试不需要编译 Rust 扩展。
+
+## 在 Android 主应用里热重载
+
+`live` 是独立的开发包 `com.sextant.app.live`，使用真实的 Android 宿主和单独的 Room 账本。它只用于本地调试，请使用测试数据。日常使用的 `debug` 和 `release` 包从 APK 读取已打包的界面，不连接开发服务。
+
+从仓库根目录运行。模拟器首次使用或改过 Kotlin、Android 资源、清单和依赖时，先构建开发包并装到目标模拟器。
+
+```powershell
+.\gradlew.bat :android:app:assembleLive -PnshEmulator=true
+adb -s <模拟器序列号> install -r android/app/build/outputs/apk/live/app-live.apk
+```
+
+USB 真机使用 `.\gradlew.bat :android:app:assembleLive` 构建，安装到指定测试设备，并在每次重新连接 USB 后执行 `adb -s <设备序列号> reverse tcp:18790 tcp:18790`。模拟器通过 `10.0.2.2` 访问电脑的回环地址，真机通过 USB 转发使用 `127.0.0.1`。开发包的地址在构建时固定。
+
+使用 NSH CLI 0.11.1 在仓库根目录启动本机服务，然后打开「Sextant 开发版」。`embedded/Live.tsx` 加载同一份 `Android.tsx`，沿用 Android 宿主的能力声明。这个入口让开发服务只递归监听 `embedded`，并跟踪导入的共享源文件，无需构建或递归监听独立版的 Rust 产物。
+
+```powershell
+nsh dev crossplatform/embedded/Live.tsx --server-only --host 127.0.0.1 --port 18790 --auto-reload
+```
+
+保存 `crossplatform/src` 里的界面代码后，运行中的开发包自动重新加载。重载会重建界面，未保存的输入可能丢失。调试完成后关闭开发包，用 Ctrl+C 停止服务。USB 设备可以用 `adb -s <设备序列号> reverse --remove tcp:18790` 撤销本次转发。
 
 ## 界面与数据
 
-- `Android.tsx` 由 `MainActivity` 内的 `NshView` 加载。`embedded/nsh.json` 只声明状态栏和 `ledger`、`system`、`agent` 三组宿主调用。界面从 APK 内加载本地字节码。
+- `Android.tsx` 由 `MainActivity` 内的 `NshView` 加载。`embedded/nsh.json` 只声明状态栏和 `ledger`、`system`、`agent` 三组宿主调用。
 - `android/app/src/main/java/com/sextant/app/nsh/` 连接 Room、系统选取文件、自动记账、通知、小组件跳转、版本更新和在线助手。模型密钥由 Android 保管，读取偏好只返回是否已经配置。
 - `src/ledger.ts` 处理导航、未保存提示、异步保存、撤销和刷新。`src/domain.ts`、`src/dates.ts`、`src/insights.ts` 负责整数分、当地日期和统计口径。转账单独展示。本月预算覆盖持续预算，额度为零表示停用。
-- `src/Home.tsx` 按本地日界汇总今日支出，预算始终采用整月支出。`src/Dock.tsx` 把拖动距离绑定到 NSH 原生动画，按住只预览，松手才切页。普通点按和辅助功能共用切页逻辑。
+- `src/Home.tsx` 按本地日界汇总今日支出，预算始终采用整月支出。
+- `src/EntrySheet.tsx` 和 `src/EntryKeypad.tsx` 处理新增流水的底部面板与数字键盘。每次打开都用新的路由创建表单，避免收起动画期间再次打开时带入旧内容。面板与 `src/EntryEditor.tsx` 的全屏编辑共用 `createEntryForm` 校验和保存，只有编辑已有流水时才注册未保存提醒。
+- `src/EntryCategories.tsx` 按最近 60 笔的使用频次排列大类。大类与子类各自横向滚动，点按才变更选择。右侧「全部」固定在滚动范围外，完整目录沿用账本顺序，搜索结果按父级分组。新增时优先使用周期计划指定的来源，再依次查找已启用的微信、微信支付、上次使用的来源。编辑时保留原来源，包括未设置的情况。
+- `src/Dock.tsx` 用 NSH 原生动画驱动滑块。点按时立即切页，玻璃按距离滑动 300 至 426 毫秒。中途改选会从当前位置转向。按住拖动时图标预览落点，松手才切页。加号仅响应点按。
+- `src/dockLens.ts` 用同一轮廓绘制底色、阴影、高光和折射。静止和点按共用同一层，避免起步时选中框消失或落位时两层底色叠加。点按时只采样导航图文，避免把切页时变化的背景再折射一次。拖动时额外采样背后的画面。在底栏和侧栏之间切换时重建图层，避免沿用旋转前的纹理。关闭动画或设备不支持着色器时使用普通选中框，仍可点按和拖动。
 - `App.tsx` 与 `standalone.ts` 用于独立运行。`ext/sextant-native` 在本机应用目录维护 `ledger.sqlite`，保留旧版独立应用的流水和预算。独立包 `com.sextant.next` 与 Android 主应用没有自动同步。它支持本机一句话草稿与查询，支付监听、桌面小组件和在线助手依赖 Android 主应用的系统服务。
 
 ## 数据交换
 
 当前导出格式是 `sextant-backup` 第 5 版，数据库版本为 16。`tests/fixtures/sextant-v5.json` 供两端做往返测试。恢复先给出预览，确认后才在事务中替换账本。备份文件为明文，不含模型密钥、聊天记录和自动记账配置。
 
-Android 主应用可恢复旧版备份，恢复会重置自动记账配置和诊断记录。独立端可读取数据库版本 15 和 16 的备份。更早的备份需先用 Android 主应用恢复并重新导出。桌面独立端的文件写入限于用户目录的 `Downloads` 文件夹，单次最多 8 MB。
+Android 主应用可恢复旧版备份，恢复会重置自动记账配置和诊断记录。独立端可读取数据库版本 15 和 16 的备份。更早的备份需先用 Android 主应用恢复并重新导出。桌面独立端默认在 `Downloads` 文件夹打开保存窗口。`FileDialog.saveFile` 只授权写入用户选择的文件，单次最多 8 MB。
 
 独立移动端可以手动复制备份。Android 主应用「设置 → 备份与恢复 → 预览剪贴板备份」会在点按时读取一条纯文本，和文件恢复共用校验与覆盖确认。NSH 只收到摘要，确认时使用已预览的文档。请留意系统剪贴板大小限制和跨设备同步，完成后及时清空。
 
 ## 开发与运行独立版
 
-在本目录运行。需要 NSH CLI 0.10.1、Rust 2024 工具链和 C 编译器。Android 还需要 JDK、SDK、NDK 和对应的 Rust 目标。
+在本目录运行。需要 NSH CLI 0.11.1、Rust 2024 工具链和 C 编译器。Android 还需要 JDK、SDK、NDK 和对应的 Rust 目标。
 
 ```sh
 cargo test --locked --manifest-path ext/sextant-native/Cargo.toml

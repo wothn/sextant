@@ -1,0 +1,11 @@
+{
+  "name": "sextant-pi",
+  "private": true,
+  "type": "module",
+  "scripts": { "build": "node build.mjs" },
+  "dependencies": {
+    "@earendil-works/pi-agent-core": "1.12.0",
+    "@earendil-works/pi-ai": "1.12.0"
+  },
+  "devDependencies": { "esbuild": "0.27.4" }
+}

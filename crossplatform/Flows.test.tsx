@@ -6,14 +6,18 @@ import { emptyFilter, type Category, type Plan } from "./src/model";
 
 const memory = "./tests/Memory.tsx";
 
+function transactionText(app: App, note: string) {
+  return app.texts().find(text => text.endsWith(" · 微信 · " + note));
+}
+
 async function record(app: App, note: string, amount: string) {
   await app.waitFor("记一笔");
   await app.press("记一笔");
   await app.type("amount", amount);
   await app.type("note", note);
-  await app.press("餐饮");
+  await app.press("id:entry-sheet >> 餐饮");
   await app.press("保存");
-  await app.waitFor(note);
+  await app.waitUntil(() => !!transactionText(app, note));
 }
 
 test("离线助手只产生明确金额的草稿", () => {
@@ -87,21 +91,21 @@ test("未来 30 天包含今天和重复扣款，按本地日期合计并排除�
 test("编辑和删除原流水，撤销后恢复修改后的分值", async () => {
   const app = await open(memory);
   await record(app, "牛肉面", "18");
-  await app.press("牛肉面");
+  await app.press(transactionText(app, "牛肉面")!);
   await app.clear("amount");
   await app.type("amount", "19.50");
   await app.press("保存");
   await app.waitFor("¥19.50");
-  await app.press("牛肉面");
+  await app.press(transactionText(app, "牛肉面")!);
   await app.scroll("page-body", 380);
   await app.press("删除流水");
   await app.press("确认删除");
   await app.waitFor("撤销删除");
   await app.press("撤销删除");
-  await app.waitFor("牛肉面");
+  await app.waitUntil(() => !!transactionText(app, "牛肉面"));
   expect(app.texts()).toContain("¥19.50");
 });
-test("从嵌套选择返回保留草稿，离开前可取消放弃", async () => {
+test("从分类选择返回保留输入，关闭新增面板直接丢弃，再打开为空", async () => {
   const app = await open(memory);
   await app.waitFor("记一笔");
   await app.press("记一笔");
@@ -110,11 +114,14 @@ test("从嵌套选择返回保留草稿，离开前可取消放弃", async () =>
   await app.back();
   expect(app.value("amount")).toBe("12.34");
   await app.back();
-  await app.waitFor("放弃这笔记录？");
-  await app.back();
-  expect(app.value("amount")).toBe("12.34");
+  await app.waitUntil(() => !app.layout("entry-sheet"));
+  expect(app.shows("放弃这笔记录？")).toBe(false);
+  await app.press("记一笔");
+  expect(app.value("amount")).toBe("");
+  await app.type("note", "不保存");
   await app.press("返回");
-  await app.press("放弃");
+  await app.waitUntil(() => !app.layout("entry-sheet"));
+  expect(app.shows("放弃这笔记录？")).toBe(false);
   await app.waitFor("这个月还没有记录");
 });
 test("按备注筛选、清除和分析下钻", async () => {
@@ -125,15 +132,17 @@ test("按备注筛选、清除和分析下钻", async () => {
   await app.type("query", "午餐");
   await app.press("应用筛选");
   await app.waitFor("筛选结果");
-  expect(app.texts().includes("宵夜")).toBe(false);
+  expect(!!transactionText(app, "午餐")).toBe(true);
+  expect(!!transactionText(app, "宵夜")).toBe(false);
   await app.press("清除");
-  await app.waitFor("宵夜");
+  await app.waitUntil(() => !!transactionText(app, "宵夜"));
   await app.press("分析");
   await app.waitFor("查看流水");
   expect(app.texts()).toContain("¥32.00");
   await app.press("查看流水");
   await app.waitFor("2 笔");
-  expect(app.texts().indexOf("宵夜") < app.texts().indexOf("午餐")).toBe(true);
+  const notes = app.texts().filter(text => text.includes(" · 微信 · ")).map(text => text.split(" · ").pop());
+  expect(notes).toEqual(["宵夜", "午餐"]);
   await app.back();
   await app.press("年");
   expect(app.texts()).toContain("¥32.00");
@@ -158,7 +167,7 @@ test("新增分类和支付来源，可从记账页选择", async () => {
   await app.press("分类");
   await app.type("搜索选项", "短途出游");
   await app.press("短途出游");
-  await app.press("支付来源");
+  await app.press("id:entry-sheet >> 支付来源");
   await app.press("零钱罐");
   await app.type("amount", "9.9");
   await app.press("保存");
@@ -212,5 +221,6 @@ test("未接入云服务时生成草稿，保存之前不入账", async () => {
   await app.waitFor("1 笔");
   expect(app.value("一句话记账")).toBe("");
   await app.back();
-  await app.waitFor("早餐");
+  await app.waitUntil(() => !!transactionText(app, "早餐"));
+  expect(app.texts()).toContain("日常用餐");
 });

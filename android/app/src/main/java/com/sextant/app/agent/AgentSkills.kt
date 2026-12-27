@@ -1,7 +1,5 @@
 package com.sextant.app.agent
 
-import ai.koog.agents.core.tools.SimpleTool
-import ai.koog.serialization.typeToken
 import com.sextant.app.data.AgentConversationStore
 import com.sextant.app.data.AgentCustomSkill
 import com.sextant.app.data.AgentSkill
@@ -24,7 +22,7 @@ internal data class PreviewSkillArgs(val url: String)
 internal fun agentSkillTools(
   enabledSkills: List<AgentCustomSkill>, store: AgentConversationStore, runId: String,
   attemptId: String?, trace: AgentTraceRecorder,
-): List<SimpleTool<*>> = buildList {
+): List<PiTool<*>> = buildList {
   suspend fun showResults(candidates: List<AgentSkillCandidate>) {
     store.update { state ->
       check(state.ownsRun(runId, attemptId)) { "当前任务已停止或切换" }
@@ -33,8 +31,8 @@ internal fun agentSkillTools(
       state.copy(skillResults = AgentSkillResults(runId, (previous + candidates).distinctBy { it.url }))
     }
   }
-  add(object : SimpleTool<FindSkillsArgs>(
-    typeToken<FindSkillsArgs>(), "find_skills",
+  add(object : PiTool<FindSkillsArgs>(
+    FindSkillsArgs.serializer(), "find_skills",
     "仅在用户要找可安装技能时，按通用任务关键词搜索 skills.sh。查询会发送到公共目录，不要包含账本数据、个人资料或凭据。",
   ) {
     override suspend fun execute(args: FindSkillsArgs) = trace.tool("find_skills", "", "正在搜索公开技能…") {
@@ -45,8 +43,8 @@ internal fun agentSkillTools(
       }
     }
   })
-  add(object : SimpleTool<PreviewSkillArgs>(
-    typeToken<PreviewSkillArgs>(), "preview_skill_install",
+  add(object : PiTool<PreviewSkillArgs>(
+    PreviewSkillArgs.serializer(), "preview_skill_install",
     "在用户要求从公开 GitHub SKILL.md 或 skills.sh 链接安装时展示预览入口。用户点开并确认后才会安装。",
   ) {
     override suspend fun execute(args: PreviewSkillArgs) = trace.tool("preview_skill_install", "", "正在准备安装入口…") {
@@ -57,8 +55,8 @@ internal fun agentSkillTools(
       }
     }
   })
-  if (enabledSkills.isNotEmpty()) add(object : SimpleTool<ReadSkillArgs>(
-    typeToken<ReadSkillArgs>(), "read_skill", "读取与当前任务匹配且已启用的技能全文。传入目录中的 id。",
+  if (enabledSkills.isNotEmpty()) add(object : PiTool<ReadSkillArgs>(
+    ReadSkillArgs.serializer(), "read_skill", "读取与当前任务匹配且已启用的技能全文。传入目录中的 id。",
   ) {
     override suspend fun execute(args: ReadSkillArgs) = trace.tool("read_skill", "", "正在读取技能…") {
       toolResult({ "已读取技能" }) {
@@ -67,8 +65,8 @@ internal fun agentSkillTools(
       }
     }
   })
-  add(object : SimpleTool<AgentSkillContent>(
-    typeToken<AgentSkillContent>(), "draft_skill",
+  add(object : PiTool<AgentSkillContent>(
+    AgentSkillContent.serializer(), "draft_skill",
     "仅在用户要求创建技能或保存可复用流程时使用。提交名称、用途和完整 Markdown 指令，交给用户审阅。不要把本次账单明细、个人资料或凭据写进技能。",
   ) {
     override suspend fun execute(args: AgentSkillContent) = trace.tool("draft_skill", "", "正在起草技能…") {

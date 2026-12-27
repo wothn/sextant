@@ -4,8 +4,6 @@ import android.content.Context
 import androidx.concurrent.futures.await
 import androidx.javascriptengine.IsolateStartupParameters
 import androidx.javascriptengine.JavaScriptSandbox
-import ai.koog.agents.core.tools.SimpleTool
-import ai.koog.serialization.typeToken
 import com.sextant.app.data.AgentReport
 import com.sextant.app.data.AgentReportFormat
 import com.sextant.app.data.AgentDocument
@@ -65,8 +63,8 @@ internal class AgentCodeMode(
     append("若查询被截断，应改用聚合或缩小范围。处理本地附件时不要在 summary 中重现原始内容，也不要把附件原文放入其他工具参数。")
   }
 
-  fun tool(trace: AgentTraceRecorder, stageReport: (AgentReport) -> Unit) = object : SimpleTool<LocalAnalysisArgs>(
-    typeToken<LocalAnalysisArgs>(), RUN_LOCAL_ANALYSIS,
+  fun tool(trace: AgentTraceRecorder, stageReport: (AgentReport) -> Unit) = object : PiTool<LocalAnalysisArgs>(
+    LocalAnalysisArgs.serializer(), RUN_LOCAL_ANALYSIS,
     "在隔离的 JavaScript 环境执行计算、转换或多步分析。输入可包含只读账本查询和本轮设备端附件，返回摘要和可选报告。",
   ) {
     override suspend fun execute(args: LocalAnalysisArgs): String =

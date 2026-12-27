@@ -1,9 +1,6 @@
 package com.sextant.app.agent
 
 import com.sextant.app.data.*
-import ai.koog.agents.core.tools.SimpleTool
-import ai.koog.agents.core.tools.ToolRegistry
-import ai.koog.serialization.typeToken
 import kotlinx.serialization.json.Json
 import java.time.LocalDate
 import java.time.OffsetDateTime
@@ -101,13 +98,13 @@ private suspend fun buildDraft(repository: SextantRepository, ledger: AgentLedge
     args.description ?: before?.description.orEmpty(), date, before?.updatedAt, before)
 }
 
-internal fun ledgerTools(context: android.content.Context, repository: SextantRepository, store: AgentConversationStore, runId: String, attemptId: String?, ledger: AgentLedgerQuery, trace: AgentTraceRecorder, web: DeepSeekStandaloneWeb?, turnTools: AgentTurnTools, analysisTool: SimpleTool<LocalAnalysisArgs>?, extraTools: List<SimpleTool<*>> = emptyList()): ToolRegistry {
-  val schemaTool = object : SimpleTool<SchemaArgs>(typeToken<SchemaArgs>(), "inspect_ledger_schema", "查看可查询的账本表结构、字段、时间和消费统计口径。查询前先查看结构。") {
+internal fun ledgerTools(context: android.content.Context, repository: SextantRepository, store: AgentConversationStore, runId: String, attemptId: String?, ledger: AgentLedgerQuery, trace: AgentTraceRecorder, web: DeepSeekStandaloneWeb?, turnTools: AgentTurnTools, analysisTool: PiTool<LocalAnalysisArgs>?, extraTools: List<PiTool<*>> = emptyList()): PiTools {
+  val schemaTool = object : PiTool<SchemaArgs>(SchemaArgs.serializer(), "inspect_ledger_schema", "查看可查询的账本表结构、字段、时间和消费统计口径。查询前先查看结构。") {
     override suspend fun execute(args: SchemaArgs): String = trace.tool("inspect_ledger_schema", Json.encodeToString(SchemaArgs.serializer(), args), "正在查看账本结构…") {
       toolResult({ "账本结构与统计口径已读取" }) { ledger.schema() }
     }
   }
-  val queryTool = object : SimpleTool<QueryArgs>(typeToken<QueryArgs>(), "query_ledger", "在一致的只读账本快照上执行自由 SQLite SELECT/WITH。支持 JOIN、聚合、子查询、窗口函数。最多返回100行/24000字符，超限请聚合或分批。不能访问内部设置与密钥。") {
+  val queryTool = object : PiTool<QueryArgs>(QueryArgs.serializer(), "query_ledger", "在一致的只读账本快照上执行自由 SQLite SELECT/WITH。支持 JOIN、聚合、子查询、窗口函数。最多返回100行/24000字符，超限请聚合或分批。不能访问内部设置与密钥。") {
     override suspend fun execute(args: QueryArgs): String = trace.tool("query_ledger", Json.encodeToString(QueryArgs.serializer(), args), "正在查询账本…") {
       toolResult({ content ->
         val result = JSONObject(content)
@@ -115,12 +112,12 @@ internal fun ledgerTools(context: android.content.Context, repository: SextantRe
       }) { turnTools.queryLedger(args.sql).toString() }
     }
   }
-  val changeTool = object : SimpleTool<ChangeArgs>(typeToken<ChangeArgs>(), "prepare_transaction_change", "生成待用户确认的新增(create)、修改(update)、删除(delete)草稿。不会入账。修改/删除必须先查询并提供确切 transactionId 和查询得到的 expectedUpdatedAt（updatedAt）；新增需提供 type(expense/income/transfer)、正整数分 amountCents 和 ISO date(yyyy-MM-dd 或带偏移量时间)。分类/来源使用查询得到的ID。未提供的修改字段保留原值。目标有多笔可能时用 candidates 传入每笔的 transactionId、expectedUpdatedAt，共用同一组修改字段，省略顶层 transactionId。缺少修改内容时先问用户。") {
+  val changeTool = object : PiTool<ChangeArgs>(ChangeArgs.serializer(), "prepare_transaction_change", "生成待用户确认的新增(create)、修改(update)、删除(delete)草稿。不会入账。修改/删除必须先查询并提供确切 transactionId 和查询得到的 expectedUpdatedAt（updatedAt）；新增需提供 type(expense/income/transfer)、正整数分 amountCents 和 ISO date(yyyy-MM-dd 或带偏移量时间)。分类/来源使用查询得到的ID。未提供的修改字段保留原值。目标有多笔可能时用 candidates 传入每笔的 transactionId、expectedUpdatedAt，共用同一组修改字段，省略顶层 transactionId。缺少修改内容时先问用户。") {
     override suspend fun execute(args: ChangeArgs): String = trace.tool("prepare_transaction_change", Json.encodeToString(ChangeArgs.serializer(), args), "正在整理待确认的变更…") {
       toolResult({ if (args.candidates.isEmpty()) "草稿已生成，等待确认" else "候选流水已列出，等待选择" }) { prepareChange(repository, store, runId, args, ledger, attemptId) }
     }
   }
-  val detailTool = object : SimpleTool<DetailArgs>(typeToken<DetailArgs>(), "show_ledger_details",
+  val detailTool = object : PiTool<DetailArgs>(DetailArgs.serializer(), "show_ledger_details",
     "按时间、方向和可选分类查合计并在本条回答附上查看明细入口。日期为 yyyy-MM-dd，起止日均包含；type 为 expense/income/transfer。支出按消费统计口径，分类包含子分类。比较两期分别调用。") {
     override suspend fun execute(args: DetailArgs): String = trace.tool("show_ledger_details", Json.encodeToString(args), "正在整理明细…") {
       toolResult({ "已关联账本明细" }) {
@@ -139,31 +136,31 @@ internal fun ledgerTools(context: android.content.Context, repository: SextantRe
     if (earlier != null && earlier.status != "failed") return "上次执行结果未知，请核对系统应用"
     return trace.tool(name, arguments, "正在处理手机提醒…") { toolResult({ it }) { action() } }
   }
-  val calendarTool = object : SimpleTool<CalendarArgs>(typeToken<CalendarArgs>(), "create_calendar_event",
+  val calendarTool = object : PiTool<CalendarArgs>(CalendarArgs.serializer(), "create_calendar_event",
     "用户要求添加日程时直接创建。start 为设备本地 ISO 日期时间，minutes 为时长。仅明确每周重复时设置 weekly。") {
     override suspend fun execute(args: CalendarArgs) = deviceAction("create_calendar_event", Json.encodeToString(args)) { createCalendarEvent(context, args) }
   }
-  val alarmTool = object : SimpleTool<AlarmArgs>(typeToken<AlarmArgs>(), "set_clock_alarm",
+  val alarmTool = object : PiTool<AlarmArgs>(AlarmArgs.serializer(), "set_clock_alarm",
     "用户要求设闹钟时向系统时钟发送请求。hour 为24小时制，minute 为分钟。weekdays 周一=1 至周日=7，空表示下次该时间响一次。指定未来日期的单次提醒用日历。") {
     override suspend fun execute(args: AlarmArgs) = deviceAction("set_clock_alarm", Json.encodeToString(args)) { setClockAlarm(context, args) }
   }
-  return ToolRegistry {
+  return PiTools {
     managementTools(repository, store, runId, attemptId, trace).forEach { tool(it) }
     tool(calendarTool); tool(alarmTool); tool(schemaTool); tool(queryTool); tool(changeTool); tool(detailTool)
     if (analysisTool != null) tool(analysisTool)
-    tool(object : SimpleTool<SchemaArgs>(typeToken<SchemaArgs>(), "list_workspace", "列出本轮获授权的工作区文件和标识。") {
+    tool(object : PiTool<SchemaArgs>(SchemaArgs.serializer(), "list_workspace", "列出本轮获授权的工作区文件和标识。") {
       override suspend fun execute(args: SchemaArgs) = turnTools.listFiles().toString()
     })
     extraTools.forEach { tool(it) }
     if (web != null) {
-      tool(object : SimpleTool<WebSearchArgs>(typeToken<WebSearchArgs>(), PUBLIC_WEB_SEARCH,
+      tool(object : PiTool<WebSearchArgs>(WebSearchArgs.serializer(), PUBLIC_WEB_SEARCH,
         "用独立联网接口搜索公开资料。query 为 1–128 字的公开关键词，禁止发送个人信息、账本内容或密钥。") {
         override suspend fun execute(args: WebSearchArgs) =
           trace.tool(PUBLIC_WEB_SEARCH, Json.encodeToString(args), "正在联网搜索…") {
             toolResult({ "搜索完成，返回 ${JSONObject(it).getJSONArray("results").length()} 条来源" }) { web.search(args.query) }
           }
       })
-      tool(object : SimpleTool<WebFetchArgs>(typeToken<WebFetchArgs>(), PUBLIC_WEB_FETCH,
+      tool(object : PiTool<WebFetchArgs>(WebFetchArgs.serializer(), PUBLIC_WEB_FETCH,
         "用独立抓取接口读取公开 HTTP(S) 网页。使用用户给出的公开链接或搜索返回的链接，禁止发送私有链接或密钥。") {
         override suspend fun execute(args: WebFetchArgs) =
           trace.tool(PUBLIC_WEB_FETCH, Json.encodeToString(args), "正在抓取公开网页…") {

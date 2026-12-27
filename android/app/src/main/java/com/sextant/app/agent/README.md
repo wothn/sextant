@@ -5,7 +5,7 @@
 - `AgentCoordinator`：串行处理界面命令、启动前台服务、维护任务终态。
 - `AgentRunService`：Android 前台生命周期、通知和取消。
 - `LedgerAgent`：装配一轮运行的依赖，可注入模型连接进行测试。
-- `AgentRuntime`：Koog 流式循环、串行工具执行及检查点边界。
+- `AgentRuntime.kt` 中的 `PiRuntime` 在 QuickJS 中运行 Pi，负责连接模型请求、工具执行与检查点。
 - `AgentContextBuilder`：将应用消息、协议记录和回执转换成模型上下文。
 - `AgentRunSession`：按用户消息保存协议进度，并检查 run / attempt 所有权。
 - `LedgerTools`：schema、只读查询和变更草稿工具。
@@ -14,11 +14,22 @@
 - `LedgerPrompt`：账本规则和助手提示词。
 - `AgentTraceRecorder`：流式展示与调试记录，不能用作模型上下文的来源。
 
+## Pi 与 Android 的分工
+
+`android/pi/loop.mjs` 调用 `@earendil-works/pi-agent-core` 的 `runAgentLoop`，使用 `pi-ai` 的事件流。Pi 调度下一轮模型请求、校验参数并串行执行工具。Gradle 使用 npm 锁文件和 esbuild 生成随 APK 分发的脚本与许可证。每次尝试各自创建 QuickJS 实例，独立于 NSH 页面和分析用户脚本的 AndroidX 沙箱。
+
+Kotlin 持有完整上下文、凭证和附件。自定义模型适配器使用 Ktor 接收 DeepSeek SSE，增量更新界面，响应完整后才交给 Pi。原生工具声明和模型请求共用 Kotlin 序列化描述符生成的 JSON Schema。每次执行都核对待处理调用的 ID 和名称，再反序列化参数。审批、模型连接和工具任务都随当前尝试取消。
+
+## 追加与排队
+
+每条输入连同模型名、所属任务和用途写入当前会话。追加指令使用当前任务的模型。完整回复或最后一个工具结果落盘时，`AgentRunSession` 原子移除已接纳的追加指令、写入用户气泡和协议记录，交给 Pi 的 `getSteeringMessages` 继续处理。中途工具调用和对应结果保持相邻。重放时只使用协议里的指令，跳过展示用的 `steering` 气泡。
+
+排队消息由 `AgentCoordinator` 在任务成功结束后按顺序启动独立任务，每条消息重新获取账本快照，不继承上一轮的远程服务授权或显式技能。每次出队与写入新的用户消息在同一个存储事务中完成。停止、失败、草稿待处理时不自动发送。手动恢复会把未执行的追加指令作为独立消息发送。切换默认模型不修改正在执行或已排队消息的模型。
+
 ## 三种历史
 
 `AgentMessage` 是应用展示消息；`AgentTurnTranscript` 是协议记录；`AgentTraceEntry` 是可截断的过程展示。
-协议通过独立编解码适配器保存 Koog 1.3 消息，包括 reasoning、tool call ID、参数、tool result、完成原因和元信息。
-协议格式带独立版本。升级 Koog 时需要检查序列化兼容性，并扩展迁移及请求体测试，不能静默丢弃未知内容。
+历史协议版本 1 由 `AgentTranscriptCodec` 在读取时转换旧 Koog 消息。新检查点写版本 2，保存系统上下文、助手文本、推理、联网引用、工具调用 ID、参数和完整结果。工具名称和错误标记仅供本地处理，发给模型前移除。未知协议版本会中止恢复。旧版应用无法读取新版协议。
 
 DeepSeek 思考模式携带 tools 时，后续轮次需要回传历史 reasoning。不能只重放最终回答，也不能从 trace 的展示摘要恢复协议。
 当前完整回传文本协议，不自动压缩；图片仍只携带最近八张，并向模型说明省略。超长会话需要新开对话，后续压缩策略必须以完整工具交互为边界设计。
@@ -62,7 +73,12 @@ App 在发送前持久化调用保留记录，重试不会隐式再次发送相�
 流式更新只重写当前会话，不重写其他会话正文；未持久化的展示增量不重新生成历史列表。
 旧的单会话 JSON 和整包 archive 均支持读取，首次持久化时迁移。
 
+置顶和归档保存在版本 2 索引的可选字段 `pinned`、`archived` 中，旧索引缺省为 false。改名和整理会话复用已提交的正文版本，保留更新时间、当前对话及内存中的流式增量。归档只改变列表筛选，用户仍可打开和继续对话。
+
+历史搜索在本机对会话快照执行，按标题、可见消息正文和附件名做不区分大小写的子串匹配。每段对话只返回一条摘要，优先展示最近一次匹配片段。搜索不读取附件正文、工具记录或隐藏回执。
+
 ## 验证范围
 
-`AgentSessionTest` 覆盖进程内存重建后的跨轮协议及实际 DeepSeek 请求 JSON、工具批次中断恢复、完整长结果、旧 attempt 隔离、最终检查点恢复、版本冲突和跨存储失败重试。
-这些测试使用 Robolectric、假模型或 HTTP MockEngine，不代表已验证真实 DeepSeek 服务、Android 杀进程和设备前台服务时序。
+`PiRuntimeTest` 在桌面 QuickJS 中执行同一份 Pi 脚本，覆盖串行执行、工具校验、部分恢复、取消和保存失败。`PiProtocolTest` 检查旧消息转换和 SSE 分片。`AgentModelAccessTest` 检查模型请求、思考设置、联网工具和自动标题。
+
+连接专用测试设备后运行 `./gradlew :android:app:connectedDebugAndroidTest`。`PiAndroidTest` 在 APK 中执行真实 Pi 循环和账本快照查询，检查待确认草稿与重建会话存储后的恢复。它使用本地拦截的模拟模型响应，不需要 API Key。真实 DeepSeek、系统杀进程和前台服务时序需要另外验证。

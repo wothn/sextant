@@ -11,7 +11,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-class AgentCoordinator(
+class AgentCoordinator internal constructor(
   private val context: Context,
   private val repository: SextantRepository,
   private val scope: CoroutineScope,
@@ -19,6 +19,7 @@ class AgentCoordinator(
   val settings: AgentSettingsStore = AgentSettingsStore(context),
   val images: AgentImageStore = AgentImageStore(context),
   val documents: AgentDocumentStore = AgentDocumentStore(context),
+  private val models: (AgentSettings) -> AgentModelAccess = ::connectModel,
 ) {
   private val draftActions = AgentDraftActions(repository, store)
   private val memoryStore = AgentMemoryStore(context)
@@ -34,6 +35,10 @@ class AgentCoordinator(
   }
   val state = store.state
   val history = store.history
+  internal suspend fun searchHistory(query: String) = store.searchHistory(query)
+  internal suspend fun renameConversation(id: String, title: String) = store.rename(id, title)
+  internal suspend fun pinConversation(id: String, enabled: Boolean) = store.pin(id, enabled)
+  internal suspend fun archiveConversation(id: String, enabled: Boolean) = store.archive(id, enabled)
   val conversationId = store.activeId
   private val commands = Mutex()
   private val execution = Mutex()
@@ -72,6 +77,31 @@ class AgentCoordinator(
 
   fun dismissError() { mutableError.value = null }
 
+  internal fun enqueue(owner: String, text: String, steer: Boolean, accepted: () -> Unit) = command {
+    val config = settings.read()
+    require(config.apiKey.isNotBlank()) { "请先配置 DeepSeek API Key" }
+    store.update { it.enqueue(owner, text, steer, config.model) }
+    withContext(Dispatchers.Main) { accepted() }
+  }
+
+  internal fun removeQueued(id: String) = command {
+    store.update { state ->
+      require(state.queue.any { it.id == id }) { "消息已开始处理" }
+      state.copy(queue = state.queue.filterNot { it.id == id })
+    }
+  }
+
+  internal fun resumeQueue(firstId: String) = command {
+    val first = store.load().queue.firstOrNull()
+    require(first != null && first.id == firstId) { "队列已更新，请重试" }
+    sendQueued(first, resume = true)
+  }
+
+  private suspend fun sendQueued(input: QueuedInput, resume: Boolean) {
+    submit(input.text, emptyList(), emptyList(), emptyList(), emptyList(),
+      queued = input, resume = resume, onAccepted = {})
+  }
+
   fun dismissSkillProposal(proposal: AgentSkillProposal) = command {
     store.update { state ->
       if (state.skillProposal == proposal) state.copy(skillProposal = null) else state
@@ -104,14 +134,15 @@ class AgentCoordinator(
   }
 
   private suspend fun submit(text: String, imageIds: List<String>, attachments: List<AgentDocument>,
-    skillIds: List<String>, mcpServerIds: List<String>, replaced: AgentMessage? = null, onAccepted: () -> Unit) {
+    skillIds: List<String>, mcpServerIds: List<String>, replaced: AgentMessage? = null,
+    queued: QueuedInput? = null, resume: Boolean = false, onAccepted: () -> Unit) {
     require(mutableReady.value) { "对话正在加载" }
     require((text.isNotBlank() || imageIds.isNotEmpty() || attachments.isNotEmpty()) && text.length <= 6000) {
       "请填写消息或选择附件，文字最多6000字"
     }
     require(imageIds.size <= AgentImageStore.MAX_IMAGES && imageIds.distinct().size == imageIds.size) { "每条消息最多4张图片" }
     require(attachments.size <= AgentDocumentStore.MAX_FILES && attachments.distinctBy { it.id }.size == attachments.size) { "每条消息最多4个文件" }
-    val config = settings.read()
+    val config = settings.read().let { if (queued == null) it else it.copy(model = queued.model) }
     require(config.apiKey.isNotBlank()) { "请先在右上角配置 DeepSeek API Key" }
     val enabledSkills = config.enabledSkills.associateBy { it.id }
     val referencedSkills = replaced?.referencedSkills ?: skillIds.distinct().map { id ->
@@ -136,19 +167,20 @@ class AgentCoordinator(
     val attempt = UUID.randomUUID().toString()
     store.update {
       require(!it.running) { "请等待当前任务结束，或先停止任务" }
-      val message = AgentMessage(replaced?.id ?: UUID.randomUUID().toString(), "user", text.trim(), id,
+      val queue = if (queued == null) it.queue else it.advanceQueue(queued, id, resume)
+      val message = AgentMessage(replaced?.id ?: queued?.id ?: UUID.randomUUID().toString(), "user", text.trim(), id,
         images = imageIds.toList(), documents = if (replaced == null) attachments.map { document -> document.copy(upload = null) } else attachments,
         skill = replaced?.skill ?: AgentSkill.NONE, mcpServerEndpoints = mcpServerEndpoints,
-        referencedSkills = referencedSkills)
+        referencedSkills = referencedSkills, model = config.model)
       val previousRun = replaced?.runId
       val messages = if (replaced == null) it.messages + message else it.messages.mapNotNull { existing ->
         when {
           existing.id == replaced.id -> message
-          previousRun != null && existing.runId == previousRun && existing.role == "assistant" -> null
+          previousRun != null && existing.runId == previousRun && existing.role in setOf("assistant", "steering") -> null
           else -> existing
         }
       }
-      it.copy(messages = messages,
+      it.copy(messages = messages, queue = queue,
         transcript = if (previousRun == null) it.transcript else it.transcript.filterNot { turn -> turn.runId == previousRun },
         trace = if (previousRun == null) it.trace else it.trace.filterNot { entry -> entry.runId == previousRun },
         drafts = it.drafts.map { draft -> if (draft.awaitingInput) draft.copy(status = "superseded") else draft },
@@ -226,14 +258,14 @@ class AgentCoordinator(
     }
     if (!active.ownsRun(id, attemptId)) return@withLock
     try {
-      val config = settings.read()
-      require(config.apiKey.isNotBlank()) { "请配置 DeepSeek API Key" }
       val latest = active.messages.last { it.role == "user" && it.runId == id }
+      val config = settings.read().let { it.copy(model = latest.model ?: it.model) }
+      require(config.apiKey.isNotBlank()) { "请配置 DeepSeek API Key" }
       val personal = if (active.temporaryMemory || memory.state.value.mode == MemoryMode.OFF) null
       else AgentMemoryTurn(memory, latest, {
         store.state.value.ownsRun(id, attemptId) && !store.state.value.temporaryMemory
       }, memoryApproval) { memoryEvents.tryEmit(it) }
-      val result = LedgerAgent(context, repository, store, images, mcpApproval = mcpApproval,
+      val result = LedgerAgent(context, repository, store, images, models = models, mcpApproval = mcpApproval,
         memoryTurn = personal).run(id, config, attemptId)
       val turn = store.load().transcript.firstOrNull { it.runId == id }
       val protocol = turn?.let(AgentTranscriptCodec::decode).orEmpty()
@@ -241,7 +273,7 @@ class AgentCoordinator(
       val details = ledgerDetailsFrom(protocol)
       val completed = store.update { current -> if (!current.ownsRun(id, attemptId)) current else current.copy(
         messages = current.messages + AgentMessage(UUID.randomUUID().toString(), "assistant", result, id,
-          sources = sources, details = details, reports = turn?.reports.orEmpty())
+          sources = sources, details = details, reports = turn?.reports.orEmpty(), model = config.model)
           .extractSticker(current.drafts.any { it.runId == id }),
         status = if (current.drafts.any { it.awaitingInput }) "awaiting_confirmation" else "completed",
         activity = "", error = null,
@@ -249,6 +281,12 @@ class AgentCoordinator(
       if (completed.runId != id || completed.status !in setOf("completed", "awaiting_confirmation")) return@withLock
       val userMessage = latest.text
       if (userMessage.isNotBlank()) generateTitleAsync(conversationId, userMessage, result, config)
+      if (completed.nextQueued(id) != null) commands.withLock {
+        // Recheck after any earlier stop, removal or navigation command.
+        try { store.load().nextQueued(id)?.let { sendQueued(it, resume = false) } }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (error: Exception) { mutableError.value = error.message ?: "队列已暂停，请重试" }
+      }
     } catch (image: AgentImageUnavailableException) {
       fail("failed", requireNotNull(image.message), id, attemptId)
     } catch (document: AgentDocumentException) {
@@ -268,8 +306,8 @@ class AgentCoordinator(
     scope.launch {
       try {
         withTimeout(30_000) {
-          AgentModelAccess(config.apiKey).use { access ->
-            val title = generateConversationTitle(access.client, config.model, userMessage, assistantMessage)
+          models(config).use { access ->
+            val title = generateConversationTitle(access, config.model, userMessage, assistantMessage)
             if (title != null) store.setTitleIfAbsent(conversationId, title)
           }
         }

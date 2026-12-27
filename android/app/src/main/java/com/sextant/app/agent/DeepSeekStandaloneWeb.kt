@@ -1,7 +1,5 @@
 package com.sextant.app.agent
 
-import ai.koog.prompt.message.Message
-import ai.koog.prompt.message.MessagePart
 import com.sextant.app.data.AgentWebSource
 import io.ktor.client.HttpClient
 import io.ktor.client.request.bearerAuth
@@ -89,15 +87,14 @@ internal class DeepSeekStandaloneWeb(private val apiKey: String, private val htt
   }
 }
 
-internal fun standaloneWebSources(messages: List<Message>): List<AgentWebSource> = messages.flatMap { it.parts }
-  .filterIsInstance<MessagePart.Tool.Result>()
-  .filter { !it.isError && it.tool in setOf(PUBLIC_WEB_SEARCH, PUBLIC_WEB_FETCH) }
+internal fun standaloneWebSources(messages: List<JsonObject>): List<AgentWebSource> = messages
+  .outputs(PUBLIC_WEB_SEARCH, PUBLIC_WEB_FETCH)
   .flatMap { result ->
     val output = runCatching {
-      val raw = Json.parseToJsonElement(result.output)
+      val raw = Json.parseToJsonElement(result)
       (if (raw is JsonPrimitive) Json.parseToJsonElement(raw.content) else raw) as? JsonObject
     }.getOrNull() ?: return@flatMap emptyList()
-    val entries = if (result.tool == PUBLIC_WEB_SEARCH) (output["results"] as? JsonArray).orEmpty() else listOf(output)
+    val entries = (output["results"] as? JsonArray) ?: listOf(output)
     entries.filterIsInstance<JsonObject>().mapNotNull { entry ->
       val url = entry.webText("url")?.takeIf(::isWebUrl) ?: return@mapNotNull null
       AgentWebSource(url, entry.webText("title")?.takeIf { it.isNotBlank() } ?: url)

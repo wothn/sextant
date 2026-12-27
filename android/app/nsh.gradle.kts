@@ -4,20 +4,19 @@ import java.util.zip.ZipFile
 
 // Android embeds a local TSX bundle. The standalone app's Rust extension is
 // deliberately absent here. Room owns this app's ledger, including background writes.
-val nshVersion = "0.10.1"
+val nshVersion = "0.11.1"
 val cache = rootProject.file(".gradle/nsh/$nshVersion")
 val release = "https://github.com/longbridge/nsh/releases/download/v$nshVersion/"
 val app = rootProject.file("crossplatform")
 val generated = layout.buildDirectory.dir("generated/nsh")
-val runtime = generated.map { it.file("nsh.aar") }
 val nshCli = providers.environmentVariable("NSH_CLI").orNull?.takeIf { it.isNotBlank() }
 val cliArchives = mapOf(
-  "nsh-linux-arm64.tar.gz" to "5930aa77a4ad1d809f06dabf4dafd65f474e6ac0e751d51923c14e68a4e3acbf",
-  "nsh-linux-x86_64.tar.gz" to "2db39dbf996459f477d34d7ab95e730ec4af1902965fd0b6cb9ea34bc1a18ed6",
-  "nsh-macos-arm64.tar.gz" to "cc5d47a2b914517ccf87d1077562daf8c4f1849ae2bd5a885290642f1aa50678",
-  "nsh-macos-x86_64.tar.gz" to "c30785be36c32b79ab788fd0aa60a2b316a4bb188a43daf3311490b36f7835e3",
-  "nsh-windows-arm64.zip" to "925eee18999207fdc5fec95db7b54af9003e67ba26c4bd89baf33cb0905fac76",
-  "nsh-windows-x86_64.zip" to "85f8fd4be215834b92863a0fe882bab6fd4a35873017730331e6d3f253d0b896",
+  "nsh-linux-arm64.tar.gz" to "e5e0d2682134d42f060d3e081e18db92f96632b795269995d5ddeb85867a2e23",
+  "nsh-linux-x86_64.tar.gz" to "2458511b198e31e2c561a5ca4ac34bc84d0f4bcf3359eff6980d3c23385087b5",
+  "nsh-macos-arm64.tar.gz" to "d9256eac09a4ace10a65efadf1b0251a7bd8da655676c7fa828d42bcad7ecbbd",
+  "nsh-macos-x86_64.tar.gz" to "e55aea7dc651340f83a15d0a3e35955ccd40bd8e31e25bb5a3bed71bae8aa607",
+  "nsh-windows-arm64.zip" to "b78a87133f4de4ce191f59957b5bffda5e6de70e1ff722b3b099801c599d24d2",
+  "nsh-windows-x86_64.zip" to "1fd76c6694523373cdcc0e7fdc9c9c18d3e8d4e8bd88e7c925d0a51134435be6",
 )
 
 fun verifiedRelease(name: String, sha: String): File {
@@ -52,22 +51,27 @@ fun verifiedRelease(name: String, sha: String): File {
   return archive
 }
 
-val prepareRuntime = tasks.register("prepareNshRuntime") {
-  inputs.property("sdk", nshVersion)
-  outputs.file(runtime)
-  doLast {
-    val file = verifiedRelease("nsh-embed-android.zip",
-      "0ca6a19943dd2a2bbde5deb31962554875a0c6e41e157e8a350dc4931d68b888")
-    ZipFile(file).use { zip ->
-      val aar = runtime.get().asFile
-      aar.parentFile.mkdirs()
-      zip.getInputStream(zip.getEntry("nsh-embed-android/nsh.aar")).use { input ->
-        aar.outputStream().use { input.copyTo(it) }
+fun attachRuntime(name: String, task: String, vararg builds: String) {
+  val runtime = generated.map { it.file(name) }
+  val prepare = tasks.register(task) {
+    inputs.property("sdk", nshVersion)
+    outputs.file(runtime)
+    doLast {
+      val file = verifiedRelease("nsh-embed-android.zip",
+        "9102f125ad1effbe613f8ba07bb566d066819c179c7f1775907211337ca4e2c8")
+      ZipFile(file).use { zip ->
+        val aar = runtime.get().asFile
+        aar.parentFile.mkdirs()
+        zip.getInputStream(zip.getEntry("nsh-embed-android/$name")).use { input ->
+          aar.outputStream().use { input.copyTo(it) }
+        }
       }
     }
   }
+  builds.forEach { dependencies.add("${it}Implementation", files(runtime).builtBy(prepare)) }
 }
-dependencies.add("implementation", files(runtime).builtBy(prepareRuntime))
+attachRuntime("nsh.aar", "prepareNshRuntime", "debug", "release")
+attachRuntime("nsh-dev.aar", "prepareNshDevRuntime", "live")
 
 // The normal Gradle entry point also works on a clean machine. An explicit
 // NSH_CLI can point at a preinstalled CLI in offline build environments.
@@ -102,7 +106,7 @@ val prepareCli = tasks.register<Sync>("prepareNshCli") {
 }
 
 val stage = tasks.register<Sync>("stageNshApp") {
-  from(app.resolve("embedded"))
+  from(app.resolve("embedded/nsh.json"))
   from(app.resolve("Android.tsx"))
   from(app.resolve("src")) { into("src") }
   into(generated.map { it.dir("project") })
@@ -125,14 +129,15 @@ val assets = tasks.register<Sync>("bundleNshAssets") {
   }
   into(generated.map { it.dir("assets/nsh") })
 }
-tasks.named("preBuild").configure { dependsOn(prepareRuntime, assets) }
+tasks.matching { it.name in setOf("preDebugBuild", "preReleaseBuild") }
+  .configureEach { dependsOn(assets) }
 
 // Test the same entry and capability manifest the APK uses. No device, Rust
 // extension or cloud credentials are needed for the Android headless runner.
 val testProject = generated.map { it.dir("host-tests") }
 val stageTests = tasks.register<Sync>("stageNshHostTests") {
   from(stage) { include("nsh.json", "Android.tsx", "src/**") }
-  from(app.resolve("Android.test.tsx"), app.resolve("tsconfig.json"))
+  from(app.resolve("Android.test.tsx"), app.resolve("Ledger.test.ts"), app.resolve("tsconfig.json"))
   into(testProject)
 }
 val checkTypes = tasks.register<Exec>("checkNshHost") {

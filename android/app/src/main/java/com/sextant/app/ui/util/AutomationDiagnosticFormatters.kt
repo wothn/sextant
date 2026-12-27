@@ -1,31 +1,10 @@
 package com.sextant.app.ui.util
 
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
-
-fun diagnosticTimestampLabel(timestamp: Long): String =
-  SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.CHINA).format(Date(timestamp))
-
 fun diagnosticChannelLabel(channel: String): String = when (channel) {
   "notification" -> "通知"
   "page" -> "页面"
   "worker" -> "记账任务"
   else -> "服务"
-}
-
-fun diagnosticStageLabel(stage: String): String = when (stage) {
-  "service" -> "服务状态"
-  "receive" -> "接收"
-  "capture" -> "捕获"
-  "queue" -> "调度"
-  "process" -> "处理"
-  "parse" -> "解析"
-  "post" -> "入账"
-  "scan" -> "页面扫描"
-  "retry" -> "重试"
-  "undo" -> "撤销"
-  else -> stage
 }
 
 fun diagnosticReasonLabel(reason: String): String = when (reason) {

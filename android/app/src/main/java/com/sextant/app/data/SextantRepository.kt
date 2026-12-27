@@ -14,9 +14,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
-/** 账本读写入口。成功写入递增版本；界面按当前页面重新读取一致的数据库快照。 */
-enum class StateProjection { All, Ledger, Analytics, Plans, Settings }
-
+/** Room 账本读写入口。成功写入递增版本，供 NSH 宿主和桌面小组件刷新。 */
 class SextantRepository(context: Context) {
   private val appContext = context.applicationContext
   internal val database = SextantDatabase.get(context)
@@ -45,15 +43,15 @@ class SextantRepository(context: Context) {
       val recent = transactionItems(database.transactionDao().recentSpending(now + 1, 3), categories, methods)
       val date = now.toLocalDate()
       val weeklyTrend = if (includeWeeklyTrend) {
-        val week = AnalysisWindow(AnalysisPeriod.Week, date)
-        val filter = week.filter.copy(rangeEnd = end, type = TransactionType.Expense)
-        expenseTrend(listTransactions(categories, methods, filter), week)
+        val monday = date.minusDays(date.dayOfWeek.value - 1L)
+        val filter = LedgerFilter(monday.toStartOfDayMillis(), end, type = TransactionType.Expense)
+        widgetTrend(monday, listTransactions(categories, methods, filter))
       } else emptyList()
       WidgetSnapshot(
         updatedAt = now,
-        todaySummary = LedgerCalculations.summarize(today),
-        todayCount = monthSpending(today).size,
-        monthSummary = LedgerCalculations.summarize(month),
+        todaySummary = today.widgetSummary(),
+        todayCount = today.count { it.isSpending },
+        monthSummary = month.widgetSummary(),
         monthlyBudgetCents = monthlyBudget(LedgerFilter.forMonth(now).rangeStart),
         recent = recent,
         upcoming = upcomingWidgetCharges(listRecurringExpenses(), date),
@@ -61,138 +59,6 @@ class SextantRepository(context: Context) {
         weeklyTrend = weeklyTrend,
       )
     }
-  }
-
-  suspend fun loadState(
-    filter: LedgerFilter = LedgerFilter.allTime(),
-    projection: StateProjection = StateProjection.All,
-    analysisPeriod: AnalysisPeriod = AnalysisPeriod.Month,
-  ): AppState = withContext(Dispatchers.Default) {
-    database.withTransaction { loadSnapshot(filter, projection, analysisPeriod) }
-  }
-
-  private suspend fun loadSnapshot(filter: LedgerFilter, projection: StateProjection, analysisPeriod: AnalysisPeriod): AppState {
-    val categories = listCategories()
-    val allPaymentMethods = listPaymentMethods()
-    val paymentMethods = allPaymentMethods.filter { it.isActive }
-    if (projection == StateProjection.Settings) return AppState(
-      categories = categories,
-      paymentMethods = paymentMethods,
-      allPaymentMethods = allPaymentMethods,
-      automationSettings = automationStore.loadSettings(),
-      automationEvents = automationStore.listRecentEvents(),
-      merchantCategoryRules = listMerchantCategoryRules(),
-    )
-    if (projection == StateProjection.Plans) {
-      val month = LedgerFilter.currentMonth()
-      val rows = listTransactions(categories, allPaymentMethods, month)
-      return AppState(
-        categories = categories,
-        paymentMethods = paymentMethods,
-        allPaymentMethods = allPaymentMethods,
-        monthSummary = LedgerCalculations.summarize(rows),
-        budgets = budgetProgress(categories, rows, month.rangeStart),
-        monthlyBudgetCents = monthlyBudget(month.rangeStart),
-        recurringExpenses = listRecurringExpenses(),
-      )
-    }
-    if (projection == StateProjection.Analytics) {
-      val today = java.time.LocalDate.now()
-      val window = AnalysisWindow(analysisPeriod, if (filter.isAllTime) today else filter.rangeStart.toLocalDate())
-      val rows = listTransactions(categories, allPaymentMethods, window.filter)
-      val comparison = window.comparison(today)
-      val comparisonRows = if (comparison?.days == null) rows else rows.filter {
-        it.transaction.transactionDate < comparison.current.rangeEnd
-      }
-      val previousRows = comparison?.let { listTransactions(categories, allPaymentMethods, it.previous) }.orEmpty()
-      val summary = LedgerCalculations.summarize(rows)
-      fun breakdown(metric: AnalysisMetric): List<CategoryBreakdown> {
-        val previous = LedgerCalculations.breakdown(previousRows.filter(metric::includes), categories)
-          .associateBy { it.categoryName }
-        val comparable = if (comparison?.days != null) {
-          LedgerCalculations.breakdown(comparisonRows.filter(metric::includes), categories).associateBy { it.categoryName }
-        } else null
-        return LedgerCalculations.breakdown(rows.filter(metric::includes), categories).map { category ->
-          category.copy(
-            previousAmountCents = previous[category.categoryName]?.amountCents ?: 0L,
-            comparisonAmountCents = comparable?.let { it[category.categoryName]?.amountCents ?: 0L } ?: category.amountCents,
-          )
-        }
-      }
-      return AppState(
-        categories = categories, paymentMethods = paymentMethods, allPaymentMethods = allPaymentMethods,
-        monthSummary = summary,
-        analysisTransactions = rows,
-        categoryBreakdown = breakdown(AnalysisMetric.Expense),
-        analysisReport = AnalysisReport(summary, LedgerCalculations.summarize(previousRows), expenseTrend(rows, window),
-          incomeTrend = expenseTrend(rows, window, AnalysisMetric.Income),
-          incomeBreakdown = breakdown(AnalysisMetric.Income),
-          period = analysisPeriod,
-          comparisonSummary = comparison?.let {
-            if (it.days == null) summary else LedgerCalculations.summarize(comparisonRows)
-          },
-          comparisonDays = comparison?.days,
-        ),
-      )
-    }
-    val transactions = listTransactions(categories, allPaymentMethods, filter)
-    val (todayStart, todayEnd) = todayRange()
-    val todayTransactions = listTransactions(
-      categories,
-      allPaymentMethods,
-      LedgerFilter(rangeStart = todayStart, rangeEnd = todayEnd),
-    )
-    val monthStart = filter.anchorMonthStart
-    val monthEnd = monthRangeOf(monthStart).second
-    val groups = transactions.groupByDay()
-    val analysisTransactions = listTransactions(
-      categories,
-      allPaymentMethods,
-      LedgerFilter(rangeStart = monthStart, rangeEnd = monthEnd),
-    )
-    if (projection == StateProjection.Ledger) return AppState(
-      categories = categories,
-      paymentMethods = paymentMethods,
-      allPaymentMethods = allPaymentMethods,
-      transactions = transactions,
-      groups = groups,
-      todaySummary = LedgerCalculations.summarize(todayTransactions),
-      rangeSummary = LedgerCalculations.summarize(transactions),
-      monthSummary = LedgerCalculations.summarize(analysisTransactions),
-      monthlyBudgetCents = monthlyBudget(monthStart),
-    )
-    val previousMonthStart = monthRangeOf(monthStart - 1).first
-    val previousTransactions = listTransactions(
-      categories,
-      allPaymentMethods,
-      LedgerFilter(rangeStart = previousMonthStart, rangeEnd = monthStart),
-    )
-    val currentBreakdown = LedgerCalculations.breakdown(monthSpending(analysisTransactions), categories)
-    val previousBreakdown = LedgerCalculations.breakdown(monthSpending(previousTransactions), categories)
-      .associateBy { it.categoryName }
-    val analysisSummary = LedgerCalculations.summarize(analysisTransactions)
-
-    return AppState(
-      categories = categories,
-      paymentMethods = paymentMethods,
-      allPaymentMethods = allPaymentMethods,
-      transactions = transactions,
-      groups = groups,
-      todaySummary = LedgerCalculations.summarize(todayTransactions),
-      rangeSummary = LedgerCalculations.summarize(transactions),
-      monthSummary = analysisSummary,
-      categoryBreakdown = currentBreakdown.map { it.copy(previousAmountCents = previousBreakdown[it.categoryName]?.amountCents ?: 0) },
-      analysisTransactions = analysisTransactions,
-      budgets = budgetProgress(categories, analysisTransactions, monthStart),
-      monthlyBudgetCents = monthlyBudget(monthStart),
-      recurringExpenses = if (projection == StateProjection.All) listRecurringExpenses() else emptyList(),
-      previousMonthSummary = LedgerCalculations.summarize(previousTransactions),
-      dailySpending = LedgerCalculations.dailySpending(analysisTransactions, monthStart),
-      projectedExpenseCents = LedgerCalculations.projectedExpense(analysisSummary.expenseCents, monthStart),
-      automationSettings = if (projection == StateProjection.All) automationStore.loadSettings() else AutomationSettings(),
-      automationEvents = if (projection == StateProjection.All) automationStore.listRecentEvents() else emptyList(),
-      merchantCategoryRules = if (projection == StateProjection.All) listMerchantCategoryRules() else emptyList(),
-    )
   }
 
   suspend fun setMonthlyBudget(amountCents: Long, scope: BudgetScope = BudgetScope.FromThisMonth) {
@@ -303,9 +169,6 @@ class SextantRepository(context: Context) {
     notifyChanged()
   }
 
-  suspend fun listMerchantCategoryRules(): List<MerchantCategoryRule> =
-    database.merchantCategoryRuleDao().listAll().map { MerchantCategoryRule(it.merchantKey, it.merchantName, it.categoryId) }
-
   private suspend fun saveMerchantCategoryRule(merchantName: String, categoryId: String?) {
     require(normalizeMerchant(merchantName).isNotBlank()) { "商户名称不能为空" }
     require(database.categoryDao().listActive().any { it.id == categoryId && it.type == TransactionType.Expense }) { "请选择有效的支出分类" }
@@ -332,29 +195,6 @@ class SextantRepository(context: Context) {
       require(expectedUpdatedAt == null || row.updatedAt == expectedUpdatedAt) { "这笔记录已被修改，请刷新后重试" }
       database.transactionDao().deleteById(id)
     }
-    notifyChanged()
-  }
-
-  /** 删除后的撤销：把原记录按原 id 写回，统计和详情会立刻恢复。 */
-  suspend fun restoreTransaction(transaction: Transaction) {
-    database.transactionDao().insert(
-      TransactionEntity(
-        id = transaction.id,
-        categoryId = transaction.categoryId,
-        paymentMethodId = transaction.paymentMethodId,
-        amountCents = transaction.amountCents,
-        type = transaction.type,
-        description = transaction.description,
-        transactionDate = transaction.transactionDate,
-        createdAt = transaction.createdAt,
-        updatedAt = transaction.updatedAt,
-        entryOrigin = transaction.entryOrigin,
-        automationKind = transaction.automationKind,
-        sourceEventId = null,
-        isUserEdited = transaction.isUserEdited,
-        merchantName = transaction.merchantName,
-      ),
-    )
     notifyChanged()
   }
 
@@ -713,23 +553,6 @@ class SextantRepository(context: Context) {
     }
   }
 
-  private suspend fun budgetProgress(
-    categories: List<Category>,
-    transactions: List<TransactionListItem>,
-    monthStart: Long,
-  ): List<BudgetProgress> {
-    val categoryById = categories.associateBy { it.id }
-    return database.budgetRuleDao().listAll().effectiveBudgets(monthStart).mapNotNull { (categoryId, amountCents) ->
-      // 已归档分类的预算不再出现在页面上：分类列表里没有它，说明它已经停用。
-      val category = categoryById[categoryId] ?: return@mapNotNull null
-      val budgetCategoryIds = category.childInclusiveIds(categories)
-      val spent = transactions
-        .filter { it.transaction.categoryId in budgetCategoryIds && it.transaction.type == TransactionType.Expense }
-        .sumOf { it.transaction.amountCents }
-      BudgetProgress(category.displayName(categoryById), category.color, amountCents, spent, category.id)
-    }
-  }
-
   private suspend fun monthlyBudget(monthStart: Long): Long? =
     database.budgetRuleDao().listAll().effectiveBudgets(monthStart)[""]
 
@@ -759,24 +582,10 @@ class SextantRepository(context: Context) {
     }
 }
 
-/** 计入支出结构的流水：支出，且分类计入支出。 */
-private fun monthSpending(items: List<TransactionListItem>): List<TransactionListItem> =
-  items.filter { it.transaction.type == TransactionType.Expense && it.includeInSpending }
-
 private fun Category.displayName(categoryById: Map<String, Category>): String {
   val parentName = parentCategoryId?.let(categoryById::get)?.name
   return if (parentName == null) name else "$parentName / $name"
 }
-
-private fun Category.childInclusiveIds(categories: List<Category>): Set<String> {
-  return categories.filter { it.parentCategoryId == id }.mapTo(mutableSetOf(id)) { it.id }
-}
-
-private fun List<TransactionListItem>.groupByDay(): List<DailyTransactionGroup> =
-  // 按「本地时区当天零点」分组：跨年但同月同日的流水不会被并到一起，
-  // 分组结果也不再依赖展示文案，日期头怎么写由 UI 层决定。
-  groupBy { it.transaction.transactionDate.toLocalDate().toStartOfDayMillis() }
-    .map { (dayStartMillis, items) -> DailyTransactionGroup(dayStartMillis, items) }
 
 internal const val MAX_PAYMENT_METHOD_NAME_LENGTH = 40
 internal const val MAX_RECURRING_NAME_LENGTH = 20

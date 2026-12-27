@@ -1,44 +1,20 @@
 package com.sextant.app.agent
 
-import ai.koog.http.client.KoogHttpClient
-import ai.koog.http.client.ktor.KtorKoogHttpClient
-import ai.koog.prompt.executor.clients.deepseek.DeepSeekLLMClient
-import ai.koog.prompt.executor.clients.deepseek.DeepSeekModels
-import ai.koog.prompt.executor.llms.MultiLLMPromptExecutor
-import ai.koog.prompt.executor.model.PromptExecutor
-import ai.koog.prompt.message.Message
-import ai.koog.prompt.params.LLMParams
 import com.sextant.app.data.AgentReasoning
 import com.sextant.app.data.AgentCatalogModel
+import com.sextant.app.data.AgentSettings
+import com.sextant.app.data.AgentWebMode
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
-import io.ktor.client.request.bearerAuth
-import io.ktor.client.request.get
-import io.ktor.client.statement.bodyAsText
+import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.request.*
+import io.ktor.client.statement.*
+import io.ktor.http.ContentType
+import io.ktor.http.contentType
+import io.ktor.utils.io.*
 import java.io.Closeable
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
-
-internal fun deepSeekChatParams(reasoning: AgentReasoning): LLMParams {
-  val effort = when (reasoning) {
-    AgentReasoning.LOW -> "low"
-    AgentReasoning.HIGH -> "high"
-    AgentReasoning.MAX -> "max"
-    AgentReasoning.DEFAULT, AgentReasoning.DISABLED -> null
-  }
-  return LLMParams(
-    maxTokens = 4096,
-    additionalProperties = buildMap {
-      if (reasoning != AgentReasoning.DEFAULT) {
-        put("thinking", buildJsonObject { put("type", if (effort == null) "disabled" else "enabled") })
-      }
-      effort?.let { put("reasoning_effort", JsonPrimitive(it)) }
-    },
-  )
-}
+import kotlinx.serialization.json.*
 
 private val modelCatalogJson = Json { ignoreUnknownKeys = true }
 
@@ -56,46 +32,93 @@ internal suspend fun fetchDeepSeekModelCatalog(apiKey: String): List<AgentCatalo
 @kotlinx.serialization.Serializable
 private data class DeepSeekModelCatalog(val data: List<AgentCatalogModel>)
 
-/** 模型能力与客户端生命周期集中在供应商适配层。 */
-internal interface AgentModelConnection : Closeable {
-  val executor: PromptExecutor
-  val standaloneWeb: DeepSeekStandaloneWeb? get() = null
-  fun configureExtensions(documentIds: Map<String, String>, onWebActivity: suspend (String) -> Unit) = Unit
-  fun prepareRequest(messages: List<Message>) = Unit
-  fun completeResponse(message: Message.Assistant): Message.Assistant = message
-}
+internal fun connectModel(settings: AgentSettings) =
+  AgentModelAccess(settings.apiKey, standaloneSearch = settings.webMode == AgentWebMode.STANDALONE)
 
 internal class AgentModelAccess(
-  apiKey: String,
-  private val http: HttpClient = HttpClient(OkHttp),
-  logWebTools: Boolean = false,
+  private val apiKey: String,
+  private val http: HttpClient = HttpClient(OkHttp) {
+    followRedirects = false
+    install(HttpTimeout) {
+      connectTimeoutMillis = 30_000
+      socketTimeoutMillis = 180_000
+    }
+  },
   standaloneSearch: Boolean = false,
-) : AgentModelConnection {
-  override val standaloneWeb = if (standaloneSearch) DeepSeekStandaloneWeb(apiKey, http) else null
-  private val extensions = DeepSeekChatExtensions(logWebTools, builtInWeb = !standaloneSearch)
-  private val factory = KtorKoogHttpClient.Factory(http)
-  val client = DeepSeekLLMClient(apiKey = apiKey, httpClientFactory = object : KoogHttpClient.Factory {
-    override fun create(
-      clientName: String, baseUrl: String, headers: Map<String, String>, queryParameters: Map<String, String>,
-      requestTimeoutMillis: Long, connectTimeoutMillis: Long, socketTimeoutMillis: Long, json: Json,
-    ): KoogHttpClient = extensions.wrap(factory.create(clientName, baseUrl, headers, queryParameters,
-      requestTimeoutMillis, connectTimeoutMillis, socketTimeoutMillis, json))
-  })
-  override val executor = MultiLLMPromptExecutor(client)
+) : Closeable {
+  val standaloneWeb = if (standaloneSearch) DeepSeekStandaloneWeb(apiKey, http) else null
+  private val extensions = DeepSeekChatExtensions(builtInWeb = !standaloneSearch)
 
-  override fun configureExtensions(documentIds: Map<String, String>, onWebActivity: suspend (String) -> Unit) {
+  fun configureExtensions(documentIds: Map<String, String>, onWebActivity: suspend (String) -> Unit) {
     extensions.documentIds = documentIds
     extensions.onWebActivity = onWebActivity
   }
 
-  override fun prepareRequest(messages: List<Message>) = extensions.prepare(messages)
-  override fun completeResponse(message: Message.Assistant) = extensions.decorate(message)
-  override fun close() { try { executor.close() } finally { http.close() } }
+  private suspend fun request(body: JsonObject) = http.preparePost("https://api.deepseek.com/chat/completions") {
+    bearerAuth(apiKey)
+    contentType(ContentType.Application.Json)
+    setBody(body.toString())
+  }
+
+  suspend fun title(model: String, messages: List<JsonObject>): String = request(buildJsonObject {
+    put("model", model)
+    put("messages", JsonArray(messages))
+    put("max_tokens", 80)
+    putJsonObject("thinking") { put("type", "disabled") }
+  }).execute { response ->
+    check(response.status.value == 200) { "标题生成失败" }
+    val choice = Json.parseToJsonElement(response.bodyAsText()).jsonObject.getValue("choices").jsonArray.first().jsonObject
+    choice.getValue("message").jsonObject.textField("content").orEmpty()
+  }
+
+  suspend fun stream(
+    model: String, messages: List<JsonObject>, tools: List<JsonObject>,
+    reasoning: AgentReasoning = AgentReasoning.DEFAULT, trace: AgentTraceRecorder? = null,
+  ): JsonObject {
+    val extended = supportsExtendedChat(model)
+    val body = buildJsonObject {
+      put("model", model)
+      put("stream", true)
+      put("max_tokens", 4096)
+      putJsonArray("messages") {
+        messages.forEach { message ->
+          val fields = when (message.textField("role")) {
+            "tool" -> message - "name" - "isError"
+            "assistant" -> if (extended) message else message - "server_tool_calls" - "annotations"
+            else -> message
+          }
+          add(JsonObject(fields))
+        }
+      }
+      if (tools.isNotEmpty()) putJsonArray("tools") {
+        tools.forEach { tool -> addJsonObject { put("type", "function"); put("function", tool) } }
+      }
+      if (reasoning != AgentReasoning.DEFAULT) {
+        val enabled = reasoning != AgentReasoning.DISABLED
+        putJsonObject("thinking") { put("type", if (enabled) "enabled" else "disabled") }
+        if (enabled) put("reasoning_effort", reasoning.name.lowercase())
+      }
+    }
+    val outgoing = if (extended) extensions.extendRequest(body) else body
+    return request(outgoing).execute { response ->
+      check(response.status.value == 200) { "DeepSeek HTTP ${response.status.value}" }
+      val channel = response.bodyAsChannel()
+      val reply = DeepSeekStream(trace, extensions.onWebActivity)
+      while (true) {
+        val line = channel.readLine() ?: break
+        if (!line.startsWith("data:")) continue
+        val data = line.substring(5).trim()
+        if (data == "[DONE]") break
+        if (data.isNotEmpty()) reply.accept(Json.parseToJsonElement(data).jsonObject)
+      }
+      reply.finish()
+    }
+  }
+
+  override fun close() = http.close()
 
   companion object {
     fun supportsImages(model: String): Boolean = model != "deepseek-v4-pro"
     fun supportsExtendedChat(model: String): Boolean = model == "deepseek-flash"
-    fun model(id: String, withImages: Boolean = false) =
-      (if (withImages) DeepSeekModels.DeepSeekV4FlashVisionExp else DeepSeekModels.DeepSeekV4Flash).copy(id = id)
   }
 }

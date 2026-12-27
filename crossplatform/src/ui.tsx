@@ -1,7 +1,7 @@
 import { colorScheme, reduceMotion, safeArea, Scroll, signal, Text, View, windowSize, type JSX, type Signal, type ViewStyle, type KeyboardType } from "nsh";
 import { Input } from "nsh/base";
 import { Icon } from "./icons";
-import type { LedgerState } from "./ledger";
+import type { LedgerState, Option } from "./ledger";
 
 const light = {
   page: "#F2F3F5", ink: "#101113", muted: "#606267", subtle: "#73767D", dim: "#92959C",
@@ -54,6 +54,23 @@ export function Hint(p: { text: string; danger?: boolean }) {
   return <Text style={{ color: p.danger ? palette().negative : palette().muted, fontSize: 13, lineHeight: 20 }}>{p.text}</Text>;
 }
 export function Line() { return <View style={{ height: 0.7, backgroundColor: palette().line }} />; }
+export function OptionList(p: { options: Option[]; selected: string; choose: (value: string) => void }) {
+  const search = signal("");
+  const options = () => p.options.filter(o => (o.label + (o.detail ?? "")).includes(search().trim()));
+  return <>
+    <If when={p.options.length > 9}><Field label="搜索选项" hint="搜索" value={search} hideLabel /></If>
+    <Panel gap={0} style={{ paddingVertical: 5 }}>
+      <Each of={options()} key={o => o.id}>{(o, index) => (
+        <View>
+          <If when={index() && o().icon}><Line /></If>
+          <Cell label={o().label} icon={o().icon} detail={o().detail} selected={o().id === p.selected}
+            press={() => p.choose(o().id)} />
+        </View>
+      )}</Each>
+      <If when={!options().length}><Empty text="没有匹配项" icon="search" /></If>
+    </Panel>
+  </>;
+}
 export function Meter(p: { ratio: number; height?: number }) {
   const fraction = () => Math.max(0, Math.min(p.ratio, 1));
   return <View role="progressbar" accessibilityValue={{ min: 0, max: 100, now: Math.round(fraction() * 100) }}

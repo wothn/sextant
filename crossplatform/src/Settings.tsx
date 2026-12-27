@@ -90,7 +90,7 @@ export function Backup(props: Props) {
       <Title text="本机账本" sub={`${s.book().transactions.length} 笔流水  ·  ${s.book().recurringExpenses.length} 项周期支出`} />
       <Hint text="备份包含流水、分类、支付来源、预算、周期支出、商户规则与部分偏好。助手密钥、对话与自动记账授权不会导出。" />
       <Hint text="备份文件是明文，请妥善保管。" />
-      <If when={s.platform.saveFile}><Hint text="桌面版备份可以保存到用户目录下的 Downloads 文件夹。" /></If>
+      <If when={s.platform.saveFile}><Hint text="可在保存窗口选择备份位置，单个备份最大 8 MB。" /></If>
       <If when={!s.native && !s.platform.saveFile}><Hint text="剪贴板中的内容可能被其他应用读取或同步。保存后请清空剪贴板。" /></If>
       <Button label={s.native || s.platform.saveFile ? "导出备份" : "复制备份到剪贴板"} primary icon="backup" press={exportBook} />
     </Panel>

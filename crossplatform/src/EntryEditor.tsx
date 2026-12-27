@@ -1,9 +1,9 @@
 import { computed, Keyboard, signal, Text, View, type Signal } from "nsh";
 import { clockText, dayText, parseTime, plusDays, plusMonths, calendar, weekdays, shortDate } from "./dates";
-import { kinds, money, parseCents, period, type Kind } from "./domain";
+import { calendarAmount, kinds, money, parseCents, period, type Kind } from "./domain";
 import { checkFilter, groupDays, inRange } from "./insights";
-import { emptyFilter, type Entry, type Plan } from "./model";
-import type { LedgerState, Option, QuickDraft } from "./ledger";
+import { emptyFilter, type Entry } from "./model";
+import type { EntryRoute, LedgerState, Option } from "./ledger";
 import { EntryList, MonthPicker } from "./Home";
 import { symbol } from "./icons";
 import { between, Button, Cell, center, Circle, Field, Footer, Hint, Line, numeric, palette, Panel, press, row, Segment, Title } from "./ui";
@@ -14,6 +14,9 @@ export function choose(s: LedgerState, title: string, selected: Signal<string>, 
   s.go({ page: "choice", title, selected: selected(), options, choose: selected.set });
 }
 export function chooseCategory(s: LedgerState, selected: Signal<string>, kind: Kind | "", budget = false, required = false) {
+  choose(s, "选择分类", selected, categoryOptions(s, kind, budget, required));
+}
+export function categoryOptions(s: LedgerState, kind: Kind | "", budget = false, required = false) {
   const cats = s.book().categories.filter(c => c.isActive && (!kind || c.type === kind) && (!budget || c.includeInSpending));
   const options: Option[] = required ? [] : [{ id: "", label: budget ? "总预算" : kind ? "不选分类" : "全部分类" }];
   for (const c of cats.filter(c => !c.parentCategoryId)) {
@@ -23,7 +26,13 @@ export function chooseCategory(s: LedgerState, selected: Signal<string>, kind: K
       options.push({ id: child.id, label: child.name, detail: c.name });
     }
   }
-  choose(s, "选择分类", selected, options);
+  return options;
+}
+export function paymentOptions(s: LedgerState, filter = false): Option[] {
+  return [
+    { id: "", label: filter ? "全部来源" : "未设置" },
+    ...s.book().paymentMethods.filter(i => filter || i.isActive).map(i => ({ id: i.id, label: i.name, icon: "payment" })),
+  ];
 }
 export function Links(p: Props & { kind: Kind | ""; cat: Signal<string>; pay: Signal<string>; filter?: boolean }) {
   return <>
@@ -33,14 +42,12 @@ export function Links(p: Props & { kind: Kind | ""; cat: Signal<string>; pay: Si
       <Line />
     </If>
     <Cell label="支付来源" icon="payment" value={p.s.cat().payment(p.pay()) || (p.filter ? "全部来源" : "未设置")}
-      press={() => choose(p.s, "支付来源", p.pay, [
-        { id: "", label: p.filter ? "全部来源" : "未设置" },
-        ...p.s.book().paymentMethods.filter(i => p.filter || i.isActive).map(i => ({ id: i.id, label: i.name, icon: "payment" })),
-      ])} />
+      press={() => choose(p.s, "支付来源", p.pay, paymentOptions(p.s, p.filter))} />
   </>;
 }
-export function EntryEditor(props: Props & { entry?: Entry; day?: number; plan?: Plan; draft?: QuickDraft; onSaved?: () => void }) {
-  const s = props.s, entry = props.entry, day = props.day, plan = props.plan, draft = props.draft;
+// New entries are disposable until saved. Protect edits to existing records.
+export function createEntryForm(s: LedgerState, route: EntryRoute) {
+  const { entry, day, plan, draft } = route;
   const now = Date.now();
   const date = entry?.transactionDate ?? day ?? now;
   const kind = signal<Kind>(entry?.type ?? draft?.type ?? "expense");
@@ -49,17 +56,20 @@ export function EntryEditor(props: Props & { entry?: Entry; day?: number; plan?:
   const when = signal(dayText(date)), time = signal(clockText(entry?.transactionDate ?? now));
   const cat = signal(entry?.categoryId ?? plan?.categoryId ?? draft?.categoryId ?? "");
   const last = s.setting("last_payment_method_id");
+  const sources = s.book().paymentMethods.filter(m => m.isActive);
+  const wechat = sources.find(m => m.name.trim() === "微信") ?? sources.find(m => m.name.trim() === "微信支付");
   const pay = signal(entry ? entry.paymentMethodId ?? "" : plan?.paymentMethodId ??
-    s.book().paymentMethods.find(m => m.isActive && m.id === last)?.id ?? "");
+    wechat?.id ?? sources.find(m => m.id === last)?.id ?? "");
   const remember = signal(false);
-  s.watchDraft(() => [amount(), kind(), note(), when(), time(), cat(), pay(), remember()]);
+  if (entry) s.watchDraft(() => [amount(), kind(), note(), when(), time(), cat(), pay(), remember()]);
   const eligible = () => !!entry?.merchantName && entry.automationKind === "purchase" && kind() === "expense" && !!cat();
   const message = signal("");
-  const quick = computed(() => s.book().categories.filter(c => !c.parentCategoryId && c.isActive && c.type === kind()).slice(0, 4));
+  const quick = computed(() => s.book().categories.filter(c => !c.parentCategoryId && c.isActive && c.type === kind()));
   function change(value: Kind) {
     if (kind() !== value) { kind.set(value); cat.set(""); remember.set(false); }
   }
   function save() {
+    if (s.busy() || s.top() !== route) return;
     const cents = parseCents(amount());
     if (!cents) { message.set("请输入有效金额，最多两位小数"); return; }
     const date = parseTime(when(), time());
@@ -77,11 +87,19 @@ export function EntryEditor(props: Props & { entry?: Entry; day?: number; plan?:
     Keyboard.dismiss();
     void s.write({ op: entry ? "edit" : "add", entry: next, remember: eligible() && remember() }, () => {
       if (!entry || period(stamp).start !== period(entry.transactionDate).start) s.selectMonth(stamp);
-      props.onSaved?.();
+      route.onSaved?.();
       s.back();
       if (entry || draft || s.tab() !== "home") s.toast(entry ? "已更新流水" : "已记账");
     });
   }
+  return { kind, amount, note, when, time, cat, pay, remember, eligible, message, quick, now, change, save };
+}
+export type EntryForm = ReturnType<typeof createEntryForm>;
+
+export function EntryEditor(props: Props & { route: EntryRoute }) {
+  const s = props.s, entry = props.route.entry;
+  const { kind, amount, note, when, time, cat, pay, remember, eligible, message, quick, now, change, save } =
+    createEntryForm(s, props.route);
   function remove() {
     if (!entry) return;
     s.confirm({ title: "删除这笔流水？", message: shortDate(entry.transactionDate) + " · " +
@@ -95,7 +113,7 @@ export function EntryEditor(props: Props & { entry?: Entry; day?: number; plan?:
       <Field label="备注" id="note" hint="备注（选填）" limit={Math.max(120, entry?.description.length ?? 0)} value={note} hideLabel />
       <If when={kind() !== "transfer"}>
         <View style={{ ...row, flexWrap: "wrap", gap: 6 }}>
-          <Each of={quick()} key={c => c.id}>{c => (
+          <Each of={quick().slice(0, 4)} key={c => c.id}>{c => (
             <Button label={c().name} small primary={cat() === c().id} press={() => cat.set(cat() === c().id ? "" : c().id)} />
           )}</Each>
         </View>
@@ -191,7 +209,7 @@ export function CalendarPage(p: Props & { initial?: number; choose?: (time: numb
     period(date()).end), s.cat()).map(group => [group.day, group])));
   const selected = () => map().get(date());
   function pick(value: number) {
-    if (p.choose) { p.choose(value); s.back(); }
+    if (p.choose) p.choose(value);
     else { date.set(value); s.selectMonth(value); }
   }
   const move = (n: number) => { date.set(plusMonths(date(), n)); if (!p.choose) s.selectMonth(date()); };
@@ -218,8 +236,8 @@ export function CalendarPage(p: Props & { initial?: number; choose?: (time: numb
                 period(day()).start === period(date()).start ? palette().ink : palette().dim }}>{new Date(day()).getDate()}</Text>
               <If when={!p.choose}>
                 <Text style={{ fontSize: 10, numberOfLines: 1, color: date() === day() ? palette().inverse : palette().muted }}>
-                  {map().get(day())?.expense ? "−" + compact(map().get(day())!.expense) :
-                    map().get(day())?.income ? "+" + compact(map().get(day())!.income) : " "}
+                  {map().get(day())?.expense ? "−" + calendarAmount(map().get(day())!.expense) :
+                    map().get(day())?.income ? "+" + calendarAmount(map().get(day())!.income) : " "}
                 </Text>
               </If>
             </View>
@@ -234,8 +252,4 @@ export function CalendarPage(p: Props & { initial?: number; choose?: (time: numb
       <EntryList s={s} flat entries={selected()?.entries ?? []} />
     </If>
   </>;
-}
-function compact(cents: number) {
-  return cents >= 1000000 ? Math.round(cents / 100000) / 10 + "万" :
-    cents >= 100000 ? Math.round(cents / 10000) / 10 + "千" : String(cents / 100);
 }

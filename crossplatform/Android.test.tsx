@@ -1,5 +1,6 @@
 import { expect, open, test, type App } from "nsh/test";
 import { blankBook, type Book, type Entry } from "./src/model";
+import { clockText } from "./src/dates";
 
 const now = Date.now();
 const lunch: Entry = { id: "lunch", type: "expense", amountCents: 1680, description: "午餐", categoryId: null,
@@ -16,21 +17,135 @@ function sent(app: App, op: string) {
 
 // Run the production Android entry in NSH. Only Room and the OS service endpoints
 // are substituted here. None of these tests need a phone, network or API key.
-async function android(options: { book?: Book; time?: number; system?: (req: Request) => unknown; agent?: (req: Request) => unknown } = {}) {
-  const app = await open("./Android.tsx", { clock: options.time ? { time: options.time } : undefined, host: {
+async function android(options: { book?: Book; read?: () => Book; time?: number; reducedMotion?: boolean; write?: (req: Request) => unknown;
+  system?: (req: Request) => unknown; agent?: (req: Request) => unknown } = {}) {
+  const app = await open("./Android.tsx", { reducedMotion: options.reducedMotion,
+    clock: options.time ? { time: options.time } : undefined, host: {
     params: { version: "0.0.1-test", theme: "system" },
     handlers: {
       ledger: (data: unknown) => {
-        if (request(data).op === "read") return JSON.stringify(options.book ?? blankBook());
+        if (request(data).op === "read") return JSON.stringify(options.read?.() ?? options.book ?? blankBook());
+        if (options.write) return options.write(request(data));
         throw new Error("本次操作不应修改账本");
       },
       system: (data: unknown) => options.system?.(request(data)) ?? null,
       agent: (data: unknown) => options.agent?.(request(data)) ?? null,
     },
   } });
-  await app.waitFor("记一笔");
+  await app.waitUntil(() => app.shows("记一笔") || app.shows("账本未打开"));
   return app;
 }
+
+test("首次读失败不展示空账本，后续刷新失败保留已有数据，重试后清除错误", async () => {
+  let fail = true;
+  const book = blankBook();
+  book.transactions = [lunch];
+  const app = await android({ read: () => {
+    if (fail) throw new Error("暂时无法读取");
+    return book;
+  } });
+  await app.waitFor("账本未打开");
+  expect(app.shows("这个月还没有记录")).toBe(false);
+  expect(app.shows("记一笔")).toBe(false);
+  fail = false;
+  await app.press("重试");
+  await app.waitFor("午餐");
+  fail = true;
+  await app.host.send("changed");
+  await app.waitFor("暂时无法读取");
+  expect(app.shows("午餐")).toBe(true);
+  book.transactions = [];
+  fail = false;
+  await app.press("重试");
+  await app.waitFor("这个月还没有记录");
+  expect(app.shows("暂时无法读取")).toBe(false);
+  expect(app.shows("午餐")).toBe(false);
+});
+
+test("保存成功后读取失败只重读账本，不重复写入", async () => {
+  let fail = false;
+  const book = blankBook();
+  const app = await android({ read: () => {
+    if (fail) throw new Error("暂时无法读取");
+    return book;
+  }, write: req => {
+    book.transactions = [req.entry as Entry];
+    fail = true;
+    return null;
+  } });
+  await app.press("记一笔");
+  await app.press("key-9");
+  await app.press("key-save");
+  await app.waitFor("更改已保存，刷新失败，请重新加载账本");
+  expect(sent(app, "add").length).toBe(1);
+  fail = false;
+  await app.press("重试");
+  await app.waitFor("¥9.00");
+  expect(sent(app, "add").length).toBe(1);
+});
+
+test("明细分类和自动录入标签不被金额挤掉，大类、时间、来源和备注共用整行", async () => {
+  const book = blankBook();
+  const meal = { id: "meal", name: "餐饮", type: "expense" as const, parentCategoryId: null,
+    includeInSpending: true, isActive: true, isBuiltIn: true, color: 0, createdAt: now };
+  book.categories.push(meal, { ...meal, id: "coffee", name: "奶茶咖啡", parentCategoryId: meal.id });
+  book.categories.push({ ...meal, id: "invest", name: "投资" },
+    { ...meal, id: "fund", name: "基金", parentCategoryId: "invest", includeInSpending: false });
+  book.paymentMethods.push({ id: "alipay", name: "支付宝", isActive: true, isBuiltIn: true, color: 0, createdAt: now });
+  const company = "某某餐饮连锁经营管理有限公司第一分公司";
+  book.transactions = [
+    { ...lunch, id: "fund", categoryId: "fund", paymentMethodId: "alipay", description: "中证a500",
+      amountCents: 200000, entryOrigin: "accessibility" },
+    { ...lunch, categoryId: "coffee", description: company, entryOrigin: "notification" },
+    { ...lunch, id: "manual", categoryId: "meal", description: "朋友聚餐", amountCents: 3500 },
+    { ...lunch, id: "unknown", description: " ", merchantName: "小卖部" },
+    { ...lunch, id: "transfer", type: "transfer", description: "转入零钱" },
+  ];
+  const app = await android({ book });
+  await app.setViewport(320, 1000);
+  const time = clockText(now);
+  const coffee = "餐饮 · " + time + " · " + company;
+  await app.waitFor(coffee);
+  const layout = (id: string, text: string) => app.layout("id:entry-" + id + " >> " + text)!;
+  const note = layout("lunch", coffee), manual = layout("manual", time + " · 朋友聚餐");
+  expect(layout("lunch", "奶茶咖啡").y < note.y).toBe(true);
+  expect(layout("manual", "餐饮").y < manual.y).toBe(true);
+  expect(Math.abs(note.height - manual.height) <= 1).toBe(true);
+  expect(layout("unknown", "小卖部").y < layout("unknown", "未分类 · " + time).y).toBe(true);
+  expect(layout("transfer", "转账").y < layout("transfer", time + " · 转入零钱").y).toBe(true);
+  await app.setViewport(600, 1000);
+  const naturalTitle = layout("fund", "基金"), naturalBadge = layout("fund", "自动录入");
+  for (const width of [320, 360, 412]) {
+    await app.setViewport(width, 1000);
+    const title = layout("fund", "基金"), badge = layout("fund", "自动录入");
+    const amount = layout("fund", "−2,000.00");
+    const subtitle = layout("fund", "投资 · " + time + " · 支付宝 · 中证a500");
+    expect(title.width >= naturalTitle.width - 1 && title.x + title.width <= badge.x).toBe(true);
+    expect(badge.width >= naturalBadge.width - 1 && badge.x + badge.width < amount.x).toBe(true);
+    expect(Math.abs(title.y - badge.y) < 6 && Math.abs(title.y - amount.y) < 6).toBe(true);
+    expect(subtitle.y >= amount.y + amount.height && subtitle.x === title.x).toBe(true);
+    expect(Math.abs(subtitle.x + subtitle.width - amount.x - amount.width) <= 1).toBe(true);
+  }
+});
+
+test("分析明细默认按金额排序，同金额按时间倒序，切换时间后不遗漏流水", async () => {
+  const book = blankBook();
+  const time = new Date(2026, 9, 4, 12).getTime();
+  book.transactions = [
+    { ...lunch, id: "old", description: "早餐", transactionDate: time - 1000 },
+    { ...lunch, id: "large", description: "车票", transactionDate: time - 2000, amountCents: 5000 },
+    { ...lunch, transactionDate: time },
+  ];
+  const app = await android({ book, time });
+  await app.press("分析");
+  await app.waitFor("查看流水");
+  await app.press("查看流水");
+  await app.waitFor("3 笔");
+  const titles = () => app.texts().filter(t => ["午餐", "早餐", "车票"].includes(t));
+  expect(titles()).toEqual(["车票", "午餐", "早餐"]);
+  await app.press("时间");
+  expect(titles()).toEqual(["午餐", "早餐", "车票"]);
+});
 
 test("概览突出今日支出，月度汇总和预算不跟着变，历史月份保留月支出", async () => {
   const date = new Date(now), yyyy = date.getFullYear(), mm = date.getMonth();
@@ -95,20 +210,69 @@ test("跨日后回到前台只更新今日数字，月末跨月后月度统计�
   expect(app.texts().includes("¥16.80")).toBe(false);
 });
 
+test("点按时玻璃只浮起一次，快速反向继续滑动，横竖屏切换时立即归位", async () => {
+  const app = await android({ time: now });
+  await app.setViewport(411, 914);
+  const clock = app.clock!;
+  clock.pause();
+  const phase = () => ["rest", "tap", "drag"].filter(mode => app.layout("dock-" + mode));
+  expect(phase()).toEqual(["rest"]);
+  // Keep the resting tint and the moving lens on a single surface.
+  expect(!!app.layout("dock-indicator")).toBe(false);
+  expect(app.layout("dock")?.height).toBe(70);
+  await app.press("设置");
+  expect(app.accessibility("tab-settings")?.selected).toBe(true);
+  expect(!!app.layout("dock-indicator")).toBe(false);
+  for (let i = 0; i < 5; i++) {
+    await clock.runFor(34);
+    expect(phase()).toEqual(["tap"]);
+    expect(!!app.layout("dock-indicator")).toBe(false);
+    expect(app.accessibility("tab-settings")?.pressed).toBe("false");
+  }
+  await app.press("概览");
+  expect(app.accessibility("tab-home")?.selected).toBe(true);
+  for (let i = 0; i < 10; i++) {
+    await clock.runFor(38);
+    expect(phase()).toEqual(["tap"]);
+  }
+  await clock.runFor(100);
+  expect(phase()).toEqual(["rest"]);
+  await app.press("分析");
+  await clock.runFor(135);
+  expect(phase()).toEqual(["tap"]);
+  await clock.runFor(230);
+  expect(phase()).toEqual(["rest"]);
+  await app.press("设置");
+  await clock.runFor(120);
+  await app.setViewport(914, 411);
+  expect(phase()).toEqual(["rest"]);
+  expect(!!app.layout("dock-indicator")).toBe(false);
+  expect(app.layout("dock")?.width).toBe(70);
+  expect(app.accessibility("tab-settings")?.selected).toBe(true);
+  await app.press("概览");
+  await clock.runFor(160);
+  expect(phase()).toEqual(["tap"]);
+  await app.setLifecycle("background");
+  await app.setLifecycle("active");
+  expect(phase()).toEqual(["rest"]);
+  expect(!!app.layout("dock-indicator")).toBe(false);
+  expect(app.accessibility("tab-home")?.selected).toBe(true);
+});
+
 test("按住横拖只预览目标，松手切页，越过边界或反向仍能定位", async () => {
   const app = await android();
   await app.setViewport(390, 844);
   await app.waitFor("收支明细");
-  const idle = app.viewStyle("dock-glass")?.backgroundColor;
+  expect(!!app.layout("dock-rest")).toBe(true);
   await app.dragAndHold("tab-home", "tab-plans", { hold: 550 });
   expect(app.shows("收支明细")).toBe(true);
   expect(app.accessibility("tab-home")?.selected).toBe(true);
   expect(app.accessibility("tab-plans")?.pressed).toBe("true");
-  expect(app.viewStyle("dock-glass")?.backgroundColor === idle).toBe(false);
+  expect(!!app.layout("dock-drag")).toBe(true);
   await app.drop();
   await app.waitFor("周期支出");
   expect(app.accessibility("tab-plans")?.selected).toBe(true);
-  expect(app.viewStyle("dock-glass")?.backgroundColor).toBe(idle);
+  await app.waitUntil(() => !!app.layout("dock-rest"));
   await app.drag("tab-plans", { x: 240 });
   await app.waitFor("备份与恢复");
   await app.drag("tab-settings", "tab-analytics", { hold: 10 });
@@ -117,14 +281,64 @@ test("按住横拖只预览目标，松手切页，越过边界或反向仍能�
   await app.waitFor("今日支出");
 });
 
+test("加号在中间，拖到加号会复位，越过加号选中标签，只有点按才记账", async () => {
+  const app = await android();
+  await app.setViewport(390, 844);
+  await app.waitFor("点中间的「＋」记下第一笔");
+  await app.dragAndHold("tab-home", "记一笔");
+  expect(app.accessibility("tab-home")?.selected).toBe(true);
+  expect(app.shows("保存")).toBe(false);
+  await app.drop();
+  expect(app.shows("今日支出")).toBe(true);
+  await app.drag("tab-analytics", "tab-plans");
+  await app.waitFor("周期支出");
+  await app.drag("tab-plans", "记一笔");
+  expect(app.accessibility("tab-plans")?.selected).toBe(true);
+  expect(app.shows("保存")).toBe(false);
+  await app.press("记一笔");
+  await app.waitFor("保存");
+});
+
+test("减少动态效果时保持五个独立的触控区域，支持横竖屏拖动", async () => {
+  const app = await android({ reducedMotion: true });
+  for (const [w, h] of [[320, 640], [914, 411]]) {
+    await app.setViewport(w, h);
+    const slots = ["tab-home", "tab-analytics", "记一笔", "tab-plans", "tab-settings"].map(id => app.layout(id)!);
+    for (let i = 0; i < slots.length; i++) {
+      const box = slots[i], prior = slots[i - 1];
+      expect(Math.min(box.height, box.width) >= 48).toBe(true);
+      expect(box.clipped || box.hidden).toBe(false);
+      if (prior) expect(w > h ? prior.y + prior.height <= box.y + 1 : prior.x + prior.width <= box.x + 1).toBe(true);
+    }
+    const middle = slots[2];
+    const bar = app.layout("dock")!;
+    expect(Math.abs(middle.x + middle.width / 2 - bar.x - bar.width / 2) < 1).toBe(true);
+    expect(Math.abs(middle.y + middle.height / 2 - bar.y - bar.height / 2) < 1).toBe(true);
+    await app.press("设置");
+    expect(!!app.layout("dock-rest")).toBe(true);
+    expect(!!app.layout("dock-glass")).toBe(true);
+    await app.press("概览");
+    const idle = app.viewStyle("dock-glass")!.backgroundColor;
+    await app.dragAndHold("tab-home", "tab-analytics");
+    expect(app.viewStyle("dock-glass")!.backgroundColor === idle).toBe(false);
+    await app.drop();
+    expect(app.viewStyle("dock-glass")!.backgroundColor).toBe(idle);
+    await app.press("概览");
+    await app.drag("tab-home", "tab-settings");
+    await app.waitFor("备份与恢复");
+    await app.drag("tab-settings", "tab-home");
+    await app.waitFor("今日支出");
+  }
+});
+
 test("按住玻璃选中项时系统取消手势，滑块回到当前页面", async () => {
   const app = await android();
-  const idle = app.viewStyle("dock-glass")?.backgroundColor;
+  expect(!!app.layout("dock-rest")).toBe(true);
   await app.touch([{ id: 1, actions: [{ type: "down", target: "tab-home" }, { type: "pause", duration: 220 }] }]);
   await app.waitUntil(() => app.accessibility("tab-home")?.pressed === "true");
-  expect(app.viewStyle("dock-glass")?.backgroundColor === idle).toBe(false);
+  expect(!!app.layout("dock-drag")).toBe(true);
   await app.touch([{ id: 1, actions: [{ type: "cancel" }] }]);
-  expect(app.viewStyle("dock-glass")?.backgroundColor).toBe(idle);
+  await app.waitUntil(() => !!app.layout("dock-rest"));
   expect(app.accessibility("tab-home")?.selected).toBe(true);
   await app.press("分析");
   await app.waitFor("查看流水");
@@ -144,6 +358,27 @@ test("滑离导航取消选中，窄屏和横屏使用实际标签间距", async
   await app.waitFor("今日支出");
   await app.press("记一笔");
   await app.waitFor("保存");
+});
+
+test("斜向拖动只牵动玻璃，标签位置不变，偏离太远时横竖屏都能取消", async () => {
+  const app = await android();
+  for (const [w, h] of [[411, 914], [914, 411]]) {
+    await app.setViewport(w, h);
+    const home = app.layout("tab-home")!, target = app.layout("tab-analytics")!;
+    const along = { x: target.x - home.x, y: target.y - home.y };
+    const diagonal = (d: number) => w > h ? { ...along, x: d } : { ...along, y: -d };
+    await app.dragAndHold("tab-home", diagonal(36));
+    expect(app.layout("tab-analytics")?.x).toBe(target.x);
+    expect(app.layout("tab-analytics")?.y).toBe(target.y);
+    expect(app.accessibility("tab-analytics")?.pressed).toBe("true");
+    expect(app.accessibility("tab-home")?.selected).toBe(true);
+    await app.drop();
+    await app.waitFor("查看流水");
+    await app.press("概览");
+    await app.drag("tab-home", diagonal(80));
+    expect(app.accessibility("tab-home")?.selected).toBe(true);
+    expect(app.accessibility("tab-analytics")?.pressed).toBe("false");
+  }
 });
 
 test("手势中途回到后台或旋转屏幕，玻璃预览复位且不误切页", async () => {
@@ -242,15 +477,395 @@ test("宽屏侧栏可以切页，旋转和明暗切换都保留记账草稿", as
   await app.setViewport(360, 740);
   expect(app.value("amount")).toBe("6.80");
   await app.back();
-  await app.waitFor("放弃这笔记录？");
+  await app.waitUntil(() => !app.layout("entry-sheet"));
+  expect(app.shows("放弃这笔记录？")).toBe(false);
   await app.setViewport(850, 370);
-  await app.press("放弃");
   await app.waitFor("新增周期支出");
   await app.press("设置");
   await app.waitFor("备份与恢复");
   await app.setViewport(320, 625);
   await app.press("概览");
   await app.waitFor("收支明细");
+});
+
+test("新增面板下滑或返回直接丢弃，编辑已有流水仍需确认", async () => {
+  const app = await android({ book: { ...blankBook(), transactions: [lunch] } });
+  await app.press("记一笔");
+  await app.press("key-5");
+  await app.type("note", "临时");
+  await app.drag("entry-grip", { y: 320 });
+  await app.waitUntil(() => !app.layout("entry-sheet"));
+  expect(app.shows("放弃这笔记录？")).toBe(false);
+  await app.press("记一笔");
+  expect(app.value("amount")).toBe("");
+  expect(app.value("note")).toBe("");
+  await app.press("key-6");
+  await app.host.send("navigate", { destination: "transaction", id: lunch.id });
+  await app.waitFor("编辑流水");
+  expect(app.value("amount")).toBe("16.80");
+  expect(!!app.layout("entry-keypad")).toBe(false);
+  await app.type("note", "加菜");
+  await app.back();
+  await app.waitFor("放弃这笔记录？");
+  await app.back();
+  expect(app.value("note")?.includes("加菜")).toBe(true);
+  expect(sent(app, "add").length + sent(app, "edit").length).toBe(0);
+});
+
+test("面板收起动画期间从小组件再次记账，金额和备注均清空", async () => {
+  const app = await android({ time: now });
+  const clock = app.clock!;
+  clock.pause();
+  await app.press("记一笔");
+  await clock.runFor(500);
+  await app.press("key-1");
+  await app.type("note", "不要保存");
+  await app.back();
+  await clock.runFor(100);
+  await app.host.send("navigate", { destination: "entry" });
+  await clock.runFor(500);
+  expect(app.value("amount")).toBe("");
+  expect(app.value("note")).toBe("");
+  expect(sent(app, "add").length).toBe(0);
+});
+
+test("窄屏和横屏保留大按键，输入法接替数字键盘，收起后保留金额和备注", async () => {
+  const app = await android({ reducedMotion: true });
+  await app.press("记一笔");
+  await app.press("key-7");
+  for (const [w, h, ime] of [[320, 625, 280], [390, 844, 330], [914, 411, 200]]) {
+    await app.setViewport(w, h);
+    const panel = app.layout("entry-sheet")!;
+    expect(panel.y > 0 && panel.y + panel.height <= h).toBe(true);
+    for (const id of ["key-1", "key-0", "key-save", "key-delete", "key-clear"]) {
+      const key = app.layout(id)!;
+      expect(!key.clipped && !key.hidden && Math.min(key.width, key.height) >= 48).toBe(true);
+      expect(key.y + key.height <= h && key.x + key.width <= w).toBe(true);
+    }
+    await app.setKeyboardHeight(ime);
+    expect(!!app.layout("entry-keypad")).toBe(false);
+    const field = app.layout("note")!, button = app.layout("收起键盘")!;
+    expect(!field.clipped && field.y + field.height <= button.y).toBe(true);
+    expect(button.y + button.height < h - ime).toBe(true);
+    await app.setKeyboardHeight(0);
+    expect(app.value("amount")).toBe("7");
+  }
+  await app.type("note", "宽屏输入");
+  await app.setViewport(360, 740);
+  expect(app.value("note")).toBe("宽屏输入");
+});
+
+test("面板键盘只录入两位小数，改日期时间、分类和支付来源后仅保存一笔", async () => {
+  const book = blankBook();
+  book.categories = ["餐饮", "交通", "购物", "住房", "咖啡"].map((name, id) => ({
+    id: String(id), name, type: "expense", parentCategoryId: null, includeInSpending: true,
+    isActive: true, isBuiltIn: false, color: 0, createdAt: now,
+  }));
+  book.paymentMethods = [{ id: "card", name: "储蓄卡", isActive: true, isBuiltIn: false, color: 0, createdAt: now }];
+  book.transactions = [{ ...lunch, categoryId: "4" }];
+  const app = await android({ book, reducedMotion: true, write: req => {
+    if (req.op !== "add") throw new Error("意外写入");
+    book.transactions.push(req.entry as Entry);
+    return null;
+  } });
+  await app.press("记一笔");
+  await app.press("id:entry-sheet >> 咖啡");
+  await app.press("收入");
+  expect(!!app.layout("id:entry-sheet >> 咖啡")).toBe(false);
+  await app.press("支出");
+  await app.press("餐饮");
+  for (const key of ["0", "1", "8", ".", ".", "5", "0", "8"]) await app.press("key-" + key);
+  expect(app.value("amount")).toBe("18.50");
+  await app.press("key-delete");
+  expect(app.value("amount")).toBe("18.5");
+  await app.press("支付来源");
+  await app.press("储蓄卡");
+  await app.press("选择日期");
+  await app.clear("time");
+  await app.type("time", "0945");
+  await app.press("昨天");
+  await app.type("note", "早餐");
+  expect(sent(app, "add").length).toBe(0);
+  await app.press("key-save");
+  await app.waitUntil(() => !app.layout("entry-sheet"));
+  expect(sent(app, "add").length).toBe(1);
+  const entry = sent(app, "add")[0].entry as Entry;
+  expect([entry.amountCents, entry.categoryId, entry.paymentMethodId, entry.description]).toEqual([1850, "0", "card", "早餐"]);
+  const date = new Date(now);
+  date.setDate(date.getDate() - 1);
+  date.setHours(9, 45, 0, 0);
+  expect(entry.transactionDate).toBe(date.getTime());
+});
+
+function pickerBook() {
+  const book = blankBook();
+  const category = (id: string, name: string, parentCategoryId: string | null = null, isActive = true) => ({
+    name, id, parentCategoryId, isActive, type: "expense" as const, color: 0, createdAt: now, isBuiltIn: true, includeInSpending: true,
+  });
+  book.categories = [
+    category("food", "餐饮"), category("drink", "奶茶咖啡", "food"), category("eat", "日常用餐", "food"),
+    category("travel", "交通"), category("taxi", "打车", "travel"), category("subway", "公交地铁", "travel"),
+    category("old", "已停用", "travel", false), category("shop", "购物"), category("living", "住房"),
+    category("edu", "学习成长"), category("reading", "书籍资料", "edu"), category("custom", "自定义分类"),
+  ];
+  book.paymentMethods = ["支付宝", "微信"].map((name, i) => ({
+    id: String(i), name, isActive: true, isBuiltIn: true, color: 0, createdAt: now,
+  }));
+  book.settings = [{ key: "last_payment_method_id", value: "0" }];
+  return book;
+}
+
+test("快捷分类只展开当前大类，切换不会带入上次的子类，数字键盘保持原位", async () => {
+  const book = pickerBook();
+  const app = await android({ book, reducedMotion: true, write: () => null });
+  await app.press("记一笔");
+  await app.press("key-6");
+  const keypad = app.layout("entry-keypad")!;
+  await app.press("餐饮");
+  await app.press("奶茶咖啡");
+  expect(app.texts()).toContain("餐饮 · 奶茶咖啡");
+  expect(app.shows("打车")).toBe(false);
+  await app.press("交通");
+  expect(app.shows("奶茶咖啡")).toBe(false);
+  expect(app.shows("已停用")).toBe(false);
+  await app.press("打车");
+  expect(app.texts()).toContain("交通 · 打车");
+  expect(app.layout("entry-keypad")!.y).toBe(keypad.y);
+  await app.press("key-save");
+  await app.waitUntil(() => !app.layout("entry-sheet"));
+  const saved = sent(app, "add")[0].entry as Entry;
+  expect([saved.categoryId, saved.paymentMethodId]).toEqual(["taxi", "1"]);
+});
+
+test("左右拖动只浏览大类，全部固定且不会误改选择或关闭面板", async () => {
+  const book = pickerBook();
+  const app = await android({ book, reducedMotion: true, write: () => null });
+  await app.setViewport(360, 740);
+  await app.press("记一笔");
+  await app.press("key-8");
+  await app.press("餐饮");
+  await app.press("奶茶咖啡");
+  const all = app.layout("分类")!, panel = app.layout("entry-sheet")!;
+  expect(app.layout("自定义分类")!.clipped).toBe(true);
+  await app.drag("购物", { x: -165, y: 12 });
+  expect(app.layout("餐饮")!.clipped).toBe(true);
+  expect(app.layout("自定义分类")!.clipped).toBe(false);
+  expect(app.layout("分类")!.x).toBe(all.x);
+  expect(app.layout("entry-sheet")!.y).toBe(panel.y);
+  expect(app.texts()).toContain("餐饮 · 奶茶咖啡");
+  await app.drag("学习成长", { x: 180 });
+  expect(app.layout("餐饮")!.clipped).toBe(false);
+  expect(app.layout("分类")!.x).toBe(all.x);
+  await app.press("key-save");
+  await app.waitUntil(() => !app.layout("entry-sheet"));
+  const entry = sent(app, "add")[0].entry as Entry;
+  expect([entry.categoryId, entry.amountCents]).toEqual(["drink", 800]);
+});
+
+test("从全部选中屏外大类后定位到选项，旋转时保留选择，收支切换重置位置", async () => {
+  const book = pickerBook();
+  book.categories.push({ ...book.categories[0], id: "wages", name: "工资", type: "income" });
+  const app = await android({ book, reducedMotion: true });
+  await app.setViewport(320, 625);
+  await app.press("记一笔");
+  expect(app.layout("学习成长")!.clipped).toBe(true);
+  await app.press("分类");
+  await app.press("group-edu");
+  await app.press("书籍资料");
+  for (const [w, h] of [[320, 625], [914, 411], [360, 740]]) {
+    await app.setViewport(w, h);
+    const selected = app.layout("学习成长")!;
+    expect(!selected.clipped && selected.x + selected.width <= app.layout("分类")!.x).toBe(true);
+    expect(app.texts()).toContain("学习成长 · 书籍资料");
+  }
+  await app.press("收入");
+  const x = app.layout("工资")!.x;
+  await app.drag("工资", { x: -100 });
+  expect(app.layout("工资")!.x).toBe(x);
+  expect(app.shows("书籍资料")).toBe(false);
+  await app.press("支出");
+  expect(app.layout("餐饮")!.clipped).toBe(false);
+  expect(!!app.layout("entry-subcategories")).toBe(false);
+  await app.drag("entry-grip", { y: 360 });
+  await app.waitUntil(() => !app.layout("entry-sheet"));
+  expect(sent(app, "add").length).toBe(0);
+});
+
+test("子类横滑和大类横滑互不带动，金额与子类选择保持不变", async () => {
+  const book = pickerBook();
+  for (let i = 0; i < 8; i++) book.categories.push({ ...book.categories[1], id: "dish" + i, name: "自定义餐饮" + i });
+  const app = await android({ book, reducedMotion: true });
+  await app.setViewport(360, 740);
+  await app.press("记一笔");
+  await app.press("key-3");
+  await app.press("餐饮");
+  await app.press("奶茶咖啡");
+  const x = app.layout("餐饮")!.x;
+  const start = app.layout("日常用餐")!.x;
+  await app.drag("自定义餐饮0", { x: -148, y: 7 });
+  const moved = app.layout("日常用餐")!.x;
+  expect(moved < start - 50).toBe(true);
+  expect(app.layout("餐饮")!.x).toBe(x);
+  await app.drag("购物", { x: -154 });
+  expect(app.layout("日常用餐")!.x).toBe(moved);
+  expect(app.value("amount")).toBe("3");
+  expect(app.texts()).toContain("餐饮 · 奶茶咖啡");
+});
+
+test("全部分类按大类浏览，跨组搜索后仍可返回修改或仅选择大类", async () => {
+  const app = await android({ book: pickerBook(), reducedMotion: true, write: () => null });
+  await app.press("记一笔");
+  await app.press("key-2");
+  await app.press("分类");
+  await app.press("group-travel");
+  expect(app.shows("打车")).toBe(true);
+  expect(app.shows("奶茶咖啡")).toBe(false);
+  expect(app.shows("已停用")).toBe(false);
+  await app.type("搜索选项", "书籍");
+  expect(app.shows("学习成长")).toBe(true);
+  expect(app.shows("打车")).toBe(false);
+  await app.press("书籍资料");
+  expect(app.texts()).toContain("学习成长 · 书籍资料");
+  await app.press("分类");
+  expect(app.shows("书籍资料")).toBe(true);
+  await app.press("group-food");
+  await app.press("pick-root-food");
+  expect(app.value("amount")).toBe("2");
+  await app.press("key-save");
+  await app.waitUntil(() => !app.layout("entry-sheet"));
+  expect((sent(app, "add")[0].entry as Entry).categoryId).toBe("food");
+});
+
+test("多分类横屏搜索时首个匹配就在键盘上方，选到末尾的大类也能直接找回", async () => {
+  const book = pickerBook();
+  for (let i = 0; i < 3; i++) book.categories.push({ ...book.categories[1], id: "extra" + i, name: "子类" + i });
+  for (let i = 0; i < 30; i++) {
+    book.categories.push({ ...book.categories[0], id: "group" + i, name: "自定义大类" + i });
+    book.categories.push({ ...book.categories[1], id: "leaf" + i, name: "自定义小类" + i, parentCategoryId: "group" + i });
+  }
+  const app = await android({ book, reducedMotion: true });
+  await app.setViewport(914, 411);
+  await app.press("记一笔");
+  await app.press("分类");
+  const last = app.layout("pick-child-extra2")!;
+  expect(!last.clipped && last.y === app.layout("pick-child-drink")!.y).toBe(true);
+  await app.setViewport(740, 340);
+  await app.type("搜索选项", "自定义小类29");
+  await app.setKeyboardHeight(162);
+  const match = app.layout("pick-child-leaf29")!;
+  expect(!match.clipped && match.y + match.height <= 340 - 162).toBe(true);
+  await app.press("pick-child-leaf29");
+  await app.setKeyboardHeight(0);
+  await app.setViewport(411, 914);
+  expect(app.shows("自定义小类29")).toBe(true);
+  await app.press("分类");
+  expect(app.layout("group-group29")!.clipped).toBe(false);
+  expect(app.shows("自定义小类29")).toBe(true);
+  await app.press("不选分类");
+  expect(!!app.layout("entry-subcategories")).toBe(false);
+  expect(sent(app, "add").length).toBe(0);
+});
+
+test("日期和时分跟随补记时间，备注独占一行且不覆盖其他字段", async () => {
+  const app = await android({ book: pickerBook(), reducedMotion: true, time: now });
+  await app.press("记一笔");
+  expect(app.shows("微信")).toBe(true);
+  await app.press("选择日期");
+  await app.clear("time");
+  await app.type("time", "0815");
+  await app.press("昨天");
+  const yesterday = new Date(now);
+  yesterday.setDate(yesterday.getDate() - 1);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const day = [yesterday.getFullYear(), pad(yesterday.getMonth() + 1), pad(yesterday.getDate())].join("-");
+  expect(app.texts().some(t => t.includes(day) && t.includes("08:15"))).toBe(true);
+  await app.press("餐饮");
+  await app.type("note", "与朋友吃饭后去超市采购");
+  for (const [width, height] of [[411,914],[360,740],[320,625],[914,411],[740,340]]) {
+    await app.setViewport(width, height);
+    const date = app.layout("entry-date")!, pay = app.layout("entry-payment")!, note = app.layout("note")!;
+    expect(date.y + date.height <= note.y && pay.y + pay.height <= note.y).toBe(true);
+    expect(!note.clipped && !date.clipped && !pay.clipped && note.width > date.width).toBe(true);
+  }
+  await app.press("清空备注");
+  expect(app.value("note")).toBe("");
+  expect(app.shows("微信")).toBe(true);
+});
+
+test("微信停用后回退到可用来源，编辑已有记录不覆盖来源", async () => {
+  const book = pickerBook();
+  book.paymentMethods[1].isActive = false;
+  const app = await android({ book, reducedMotion: true, write: () => null });
+  await app.press("记一笔");
+  expect(app.shows("支付宝")).toBe(true);
+  await app.press("key-3");
+  await app.press("key-save");
+  await app.waitUntil(() => !app.layout("entry-sheet"));
+  expect((sent(app, "add")[0].entry as Entry).paymentMethodId).toBe("0");
+  book.paymentMethods[1].isActive = true;
+  book.transactions = [{ ...lunch, paymentMethodId: null }];
+  await app.host.send("navigate", { destination: "transaction", id: lunch.id });
+  await app.waitFor("编辑流水");
+  await app.type("note", "加菜");
+  await app.press("保存");
+  await app.waitUntil(() => sent(app, "edit").length > 0);
+  expect((sent(app, "edit")[0].entry as Entry).paymentMethodId).toBe(null);
+});
+
+test("写入失败时保留输入，重试成功只入账一次", async () => {
+  const book = blankBook();
+  let retry = false;
+  const app = await android({ book, write: req => {
+    if (!retry) throw new Error("写入中断");
+    book.transactions.push(req.entry as Entry);
+    return null;
+  } });
+  await app.press("记一笔");
+  await app.press("key-9");
+  await app.press("key-save");
+  await app.waitFor("写入中断");
+  expect(app.value("amount")).toBe("9");
+  retry = true;
+  await app.press("key-save");
+  await app.waitFor("¥9.00");
+  expect(book.transactions.length).toBe(1);
+  expect(book.transactions[0].amountCents).toBe(900);
+  expect(app.shows("写入中断")).toBe(false);
+});
+
+test("放弃失败的草稿会清理错误提示", async () => {
+  const app = await android({ write: () => { throw new Error("暂时无法写入"); } });
+  await app.press("记一笔");
+  await app.press("key-9");
+  await app.press("key-00");
+  await app.press("key-save");
+  await app.waitFor("暂时无法写入");
+  expect(app.value("amount")).toBe("900");
+  await app.press("key-clear");
+  expect(app.value("amount")).toBe("");
+  await app.back();
+  await app.waitUntil(() => !app.layout("entry-sheet"));
+  expect(app.shows("暂时无法写入")).toBe(false);
+});
+
+test("仅授权不算运行，支付页面可单独识别，停用全部支付应用后停止运行", async () => {
+  const settings = { enabled: true, wechatEnabled: true, alipayEnabled: false, paymentPageEnabled: false };
+  const state = { settings, connected: false, authorized: true, pageAuthorized: true, results: true,
+    count: 0, events: [], diagnostics: [] };
+  const app = await android({ system: msg => msg.op === "automation" ? state : null });
+  await app.press("设置");
+  await app.press("自动记账");
+  await app.waitFor("未连接");
+  expect(app.shows("请检查支付应用和系统授权")).toBe(true);
+  settings.paymentPageEnabled = true;
+  await app.host.send("automationChanged");
+  await app.waitFor("运行中");
+  state.connected = true;
+  settings.wechatEnabled = false;
+  await app.host.send("automationChanged");
+  await app.waitFor("监听中");
+  expect(app.shows("运行中")).toBe(false);
+  expect(app.shows("请检查支付应用和系统授权")).toBe(true);
 });
 
 test("自动记账从宿主读取授权状态，保存支付内容之前需要确认", async () => {
@@ -276,6 +891,189 @@ test("自动记账从宿主读取授权状态，保存支付内容之前需要�
   await app.press("记录支付内容");
   await app.press("开始记录");
   expect(sent(app, "setAutomation").at(-1)).toEqual({ op: "setAutomation", key: "diagnosticContentEnabled", value: true });
+});
+
+test("助手展开附件或收到迟到的提交回执时保留新输入", async () => {
+  const state = { id: "draft", running: false, ready: true, total: 0, steps: [], drafts: [], documents: [], images: [],
+    messages: [], stream: "", suggestions: [], input: "今天支出" };
+  const app = await android({ agent: msg => {
+    if (msg.op === "state") return state;
+    if (msg.op === "preferences") return { configured: true, model: "local-test", servers: [], skills: [] };
+  } });
+  await app.press("六分仪助手");
+  await app.waitFor("发送");
+  await app.press("添加附件或工具");
+  await app.waitFor("拍照");
+  expect(app.value("composer")).toBe("今天支出");
+  await app.press("添加附件或工具");
+  await app.press("发送");
+  expect(sent(app, "send")[0].text).toBe("今天支出");
+  await app.clear("composer");
+  await app.type("composer", "下个月的预算");
+  expect(app.value("composer")).toBe("下个月的预算");
+  await app.host.send("agentAccepted", "今天支出");
+  expect(app.value("composer")).toBe("下个月的预算");
+  expect(sent(app, "send").length).toBe(1);
+  await app.press("发送");
+  await app.host.send("agentAccepted", "下个月的预算");
+  expect(app.value("composer")).toBe("");
+});
+
+test("助手未配置模型时按商户查本机流水，不触发发送或写入", async () => {
+  const book = blankBook();
+  book.transactions = [{ ...lunch, merchantName: "Corner Cafe" }, { ...lunch, id: "other", description: "晚餐" }];
+  const app = await android({ book, agent: msg => {
+    if (msg.op === "state") return { id: "one", ready: true, running: false, total: 0, steps: [], drafts: [],
+      documents: [], images: [], messages: [], stream: "", suggestions: [], input: "" };
+    if (msg.op === "preferences") return { configured: false, servers: [], skills: [] };
+  } });
+  await app.press("六分仪助手");
+  await app.waitFor("本机查账与记账");
+  await app.type("composer", "cafe");
+  await app.press("查流水");
+  await app.waitFor("查流水 · cafe");
+  expect(app.shows("午餐")).toBe(true);
+  expect(app.shows("晚餐")).toBe(false);
+  expect(sent(app, "send").length).toBe(0);
+});
+
+test("助手引用保留追问，取消编辑恢复原草稿且不发送", async () => {
+  const base = { images: [], documents: [], parts: [], drafts: [], sources: [], details: [], reports: [] };
+  const state = { id: "first", ready: true, running: false, total: 2, steps: [], drafts: [], documents: [], images: [],
+    lastUser: "q", messages: [{ ...base, id: "q", role: "user", text: "查账" },
+      { ...base, id: "a", role: "assistant", text: "餐饮 200\n交通 100" }], stream: "", suggestions: [], input: "与上月比呢" };
+  const app = await android({ agent: msg => {
+    if (msg.op === "state") return state;
+    if (msg.op === "preferences") return { configured: true, servers: [], skills: [] };
+  } });
+  await app.press("六分仪助手");
+  await app.waitFor("引用");
+  await app.press("引用");
+  const draft = "> 餐饮 200\n> 交通 100\n\n与上月比呢";
+  expect(app.value("composer")).toBe(draft);
+  await app.press("编辑重发");
+  expect(app.value("composer")).toBe("查账");
+  await app.type("composer", "本月");
+  await app.press("取消编辑");
+  expect(app.value("composer")).toBe(draft);
+  expect(sent(app, "send").length).toBe(0);
+  await app.press("发送");
+  expect(sent(app, "send")[0].text).toBe(draft);
+});
+
+test("助手清空搜索后忽略迟到的搜索结果", async () => {
+  const item = { id: "first", title: "全部对话中的记录", time: now, preview: "记录" };
+  let finish: (() => void) | undefined;
+  const app = await android({ agent: msg => {
+    if (msg.op === "state") return { id: "first", ready: true, running: false, total: 0, steps: [], drafts: [],
+      documents: [], images: [], messages: [], stream: "", suggestions: [], input: "" };
+    if (msg.op === "preferences") return { configured: true, servers: [], skills: [] };
+    if (msg.op === "history") return msg.query ? new Promise(resolve => {
+      finish = () => resolve([{ ...item, title: "过期结果" }]);
+    }) : [item];
+  } });
+  await app.press("六分仪助手");
+  await app.press("历史对话");
+  await app.waitFor(item.title);
+  await app.type("搜索对话", "旧关键词");
+  await app.waitUntil(() => !!finish);
+  await app.press("清空搜索");
+  await app.waitFor(item.title);
+  finish!();
+  await app.press("管理");
+  await app.waitFor("重命名");
+  expect(app.shows(item.title)).toBe(true);
+  expect(app.shows("过期结果")).toBe(false);
+});
+
+test("单条历史也能搜索正文、置顶、改名、归档和恢复", async () => {
+  const item = { id: "one", title: "上月账本", time: now, preview: "记录", pinned: false, archived: false };
+  const app = await android({ agent: msg => {
+    if (msg.op === "state") return { id: "one", ready: true, running: false, total: 0, steps: [], drafts: [],
+      documents: [], images: [], messages: [], stream: "", suggestions: [], input: "" };
+    if (msg.op === "preferences") return { configured: true, servers: [], skills: [] };
+    if (msg.op === "history") return [{ ...item, preview: msg.query === "咖啡" ? "早上的咖啡" : "记录" }];
+    if (msg.op === "pin") item.pinned = !!msg.enabled;
+    if (msg.op === "archive") item.archived = !!msg.enabled;
+    if (msg.op === "rename") item.title = String(msg.title);
+  } });
+  await app.press("六分仪助手");
+  await app.press("历史对话");
+  await app.waitFor("上月账本");
+  await app.press("管理");
+  await app.press("置顶");
+  await app.waitFor("管理");
+  await app.press("管理");
+  await app.waitFor("取消置顶");
+  await app.press("重命名");
+  await app.clear("对话名称");
+  await app.type("对话名称", "旅行开销");
+  await app.press("保存名称");
+  await app.waitFor("旅行开销");
+  await app.press("管理");
+  await app.press("归档");
+  await app.waitFor("还没有历史对话");
+  await app.type("搜索对话", "咖啡");
+  await app.waitFor("旅行开销");
+  expect(sent(app, "history").at(-1)?.query).toBe("咖啡");
+  await app.press("清空搜索");
+  await app.press("已归档");
+  await app.waitFor("管理");
+  await app.press("管理");
+  await app.press("取消归档");
+  await app.waitFor("还没有归档对话");
+  expect(sent(app, "archive")).toEqual([{ op: "archive", id: "one", enabled: true }, { op: "archive", id: "one", enabled: false }]);
+  expect(sent(app, "open").length).toBe(0);
+});
+
+test("回复中切换下一个模型，追加指令和排队发送都不会中断或批准工具", async () => {
+  const config = { configured: true, model: "deepseek-flash", models: ["deepseek-flash", "deepseek-v4-pro"],
+    servers: [], skills: [] };
+  const queue: { id: string; text: string; model: string; active: boolean; steer: boolean }[] = [];
+  const state = { id: "conversation", runId: "run", ready: true, running: true, total: 1, steps: [], drafts: [],
+    activeModel: "deepseek-flash", queue, images: [], documents: [], stream: "", suggestions: [], input: "",
+    messages: [], approval: { id: "approval", title: "远程工具", text: "需要授权" } };
+  const app = await android({ agent: msg => {
+    if (msg.op === "state") return state;
+    if (msg.op === "preferences") return config;
+    if (msg.op === "selectModel") { config.model = String(msg.model); return config; }
+    if (msg.op === "send") queue.push({ id: "item-" + queue.length, text: String(msg.text), active: true,
+      model: msg.mode === "steer" ? state.activeModel : config.model, steer: msg.mode === "steer" });
+    if (msg.op === "removeQueued") queue.splice(queue.findIndex(item => item.id === msg.id), 1);
+  } });
+  await app.press("六分仪助手");
+  await app.waitFor("仅允许这次");
+  await app.press("切换模型");
+  await app.waitFor("deepseek-v4-pro");
+  await app.press("deepseek-v4-pro");
+  await app.waitFor("停止任务");
+  expect(sent(app, "selectModel")).toEqual([{ op: "selectModel", model: "deepseek-v4-pro" }]);
+  await app.type("composer", "排除房租");
+  await app.press("追加指令");
+  expect(sent(app, "send")[0]).toEqual({ op: "send", id: "conversation", mode: "steer", text: "排除房租", runId: "run" });
+  await app.host.send("agentAccepted", "排除房租");
+  await app.host.send("agentChanged");
+  await app.type("composer", "下月预算");
+  await app.press("排队发送");
+  expect(sent(app, "send")[1]).toEqual({ op: "send", id: "conversation", mode: "queue", text: "下月预算", runId: "run" });
+  await app.host.send("agentAccepted", "下月预算");
+  await app.host.send("agentChanged");
+  await app.waitFor("队列 · 2");
+  await app.press("队列 · 2");
+  await app.waitFor("待追加 · deepseek-flash");
+  await app.waitFor("排队中 · deepseek-v4-pro");
+  await app.press("移出队列 · 排除房租");
+  await app.host.send("agentChanged");
+  await app.waitFor("收起 · 1");
+  expect(sent(app, "removeQueued")[0].id).toBe("item-0");
+  state.running = false;
+  queue[0].active = false;
+  await app.host.send("agentChanged");
+  await app.waitFor("按顺序继续发送");
+  await app.press("按顺序继续发送");
+  expect(sent(app, "resumeQueue")[0].id).toBe("item-1");
+  expect(sent(app, "stop").length).toBe(0);
+  expect(sent(app, "approve").length).toBe(0);
 });
 
 test("助手只能在点按后批准当前请求，查看对话不会自动授权", async () => {

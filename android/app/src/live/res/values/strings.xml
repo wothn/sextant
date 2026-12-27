@@ -1,0 +1,5 @@
+<resources>
+  <string name="app_name">Sextant 开发版</string>
+  <string name="automation_listener_name">Sextant 开发版自动记账</string>
+  <string name="payment_page_service_name">Sextant 开发版支付页面识别</string>
+</resources>

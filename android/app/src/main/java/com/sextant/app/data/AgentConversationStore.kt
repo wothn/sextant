@@ -27,6 +27,7 @@ data class AgentMessage(val id: String, val role: String, val text: String, val 
   val referencedSkills: List<AgentSkillContent> = emptyList(),
   val sticker: String? = null,
   val stickerIndex: Int = 0,
+  val model: String? = null,
 ) {
   internal fun selectedMcpServers() = if (useMcp && mcpServerEndpoints.isEmpty()) {
     mapOf(LEGACY_MCP_SERVER_ID to requireNotNull(mcpEndpoint))
@@ -122,7 +123,13 @@ data class AgentTurnTranscript(
 )
 
 @Serializable
+data class QueuedInput(
+  val id: String, val text: String, val model: String, val owner: String, val steer: Boolean,
+)
+
+@Serializable
 data class AgentConversation(
+  val queue: List<QueuedInput> = emptyList(),
   val temporaryMemory: Boolean = false,
   val messages: List<AgentMessage> = emptyList(),
   val drafts: List<AgentDraft> = emptyList(),
@@ -141,7 +148,8 @@ data class AgentConversation(
   fun ownsRun(run: String, attempt: String?): Boolean = runId == run && attemptId == attempt && running
 }
 
-data class AgentConversationSummary(val id: String, val title: String, val preview: String, val updatedAt: Long)
+data class AgentConversationSummary(val id: String, val title: String, val preview: String, val updatedAt: Long,
+  val pinned: Boolean = false, val archived: Boolean = false)
 
 @Serializable
 private data class SavedAgentConversation(
@@ -149,21 +157,25 @@ private data class SavedAgentConversation(
   val updatedAt: Long,
   val conversation: AgentConversation = AgentConversation(),
   val title: String? = null,
+  val pinned: Boolean = false,
+  val archived: Boolean = false,
 )
 
 @Serializable
 private data class AgentConversationArchive(val activeId: String, val conversations: List<SavedAgentConversation>)
 
 @Serializable
-private data class AgentConversationRef(val id: String, val updatedAt: Long, val title: String?, val revision: String)
+private data class AgentConversationRef(val id: String, val updatedAt: Long, val title: String?, val revision: String,
+  val pinned: Boolean = false, val archived: Boolean = false)
 
 @Serializable
 private data class AgentConversationIndex(val storageVersion: Int, val activeId: String, val conversations: List<AgentConversationRef>)
 
 /** 正文按会话写入不可变版本，原子替换索引作为提交点；失败时保留旧版本。 */
-class AgentConversationStore(context: Context, fileName: String = "agent-conversation.json") {
-  private val file = AgentAtomicFile(File(context.noBackupFilesDir, fileName))
-  private val directory = File(context.noBackupFilesDir, "$fileName.sessions")
+class AgentConversationStore internal constructor(root: File, fileName: String) {
+  constructor(context: Context, fileName: String = "agent-conversation.json") : this(context.noBackupFilesDir, fileName)
+  private val file = AgentAtomicFile(File(root, fileName))
+  private val directory = File(root, "$fileName.sessions")
   private var revisions = emptyMap<String, String>()
   private var persistedBodies = emptyMap<String, AgentConversation>()
   private val mutex = Mutex()
@@ -262,18 +274,55 @@ class AgentConversationStore(context: Context, fileName: String = "agent-convers
     }
   }
 
-  /** 标题生成可能晚于会话切换，必须按 ID 回写，且不能覆盖已有标题或改变历史排序。 */
-  suspend fun setTitleIfAbsent(conversationId: String, title: String) {
+  suspend fun searchHistory(query: String): List<AgentConversationSummary> {
+    load()
+    val term = query.trim()
+    if (term.isEmpty()) return history.value
+    val (entries, summaries) = mutex.withLock { requireNotNull(archive).conversations to history.value }
+    return withContext(Dispatchers.Default) {
+      val byId = entries.associateBy { it.id }
+      summaries.mapNotNull { summary ->
+        val messages = byId.getValue(summary.id).conversation.messages
+        val match = messages.asReversed().asSequence().filter { it.role != "receipt" }
+          .flatMap { sequenceOf(it.text) + it.documents.asSequence().map { doc -> doc.name } }
+          .firstOrNull { it.contains(term, ignoreCase = true) }
+        if (match == null) return@mapNotNull summary.takeIf { it.title.contains(term, ignoreCase = true) }
+        val start = (match.indexOf(term, ignoreCase = true) - 20).coerceAtLeast(0)
+        val end = minOf(match.length, start + maxOf(88, term.length + 20))
+        summary.copy(preview = (if (start > 0) "…" else "") +
+          match.substring(start, end).replace('\n', ' ') + if (end < match.length) "…" else "")
+      }
+    }
+  }
+
+  suspend fun rename(id: String, title: String) {
+    val name = title.trim()
+    require(name.length in 1..80) { "请输入 1 至 80 个字符的对话名称" }
+    changeMetadata(id) { it.copy(title = name) }
+  }
+
+  suspend fun pin(id: String, enabled: Boolean) = changeMetadata(id) { it.copy(pinned = enabled) }
+  suspend fun archive(id: String, enabled: Boolean) = changeMetadata(id) { it.copy(archived = enabled) }
+
+  suspend fun setTitleIfAbsent(conversationId: String, title: String) = changeMetadata(conversationId, optional = true) {
+    if (it.title.isNullOrBlank()) it.copy(title = title) else it
+  }
+
+  private suspend fun changeMetadata(id: String, optional: Boolean = false,
+    change: (SavedAgentConversation) -> SavedAgentConversation) {
     load()
     mutex.withLock {
       withContext(Dispatchers.IO) {
         val current = requireNotNull(archive)
-        val target = current.conversations.firstOrNull { it.id == conversationId } ?: return@withContext
-        if (!target.title.isNullOrBlank()) return@withContext
-        val saved = current.copy(conversations = current.conversations.map {
-          if (it.id == conversationId) it.copy(title = title) else it
-        })
-        write(saved)
+        val target = current.conversations.firstOrNull { it.id == id }
+        if (target == null && optional) return@withContext
+        val next = change(requireNotNull(target) { "对话已不存在" })
+        if (next == target) return@withContext
+        val saved = current.copy(conversations = current.conversations.map { if (it.id == id) next else it })
+        // 管理历史时不能顺带把流式展示增量写入正文。
+        write(saved.copy(conversations = saved.conversations.map { entry ->
+          persistedBodies[entry.id]?.let { entry.copy(conversation = it) } ?: entry
+        }))
         publish(saved)
       }
     }
@@ -295,7 +344,7 @@ class AgentConversationStore(context: Context, fileName: String = "agent-convers
           AgentAtomicFile(body).write(json.encodeToString(AgentConversation.serializer(), entry.conversation).toByteArray(Charsets.UTF_8))
           name
         }
-        AgentConversationRef(entry.id, entry.updatedAt, entry.title, revision)
+        AgentConversationRef(entry.id, entry.updatedAt, entry.title, revision, entry.pinned, entry.archived)
       }
       val index = AgentConversationIndex(2, saved.activeId, refs)
       file.write(json.encodeToString(AgentConversationIndex.serializer(), index).toByteArray(Charsets.UTF_8))
@@ -315,7 +364,7 @@ class AgentConversationStore(context: Context, fileName: String = "agent-convers
     val conversations = index.conversations.map { ref ->
       require(Regex("[0-9a-f-]{36}\\.json").matches(ref.revision)) { "无效的对话文件" }
       val body = json.decodeFromString<AgentConversation>(File(directory, ref.revision).readText(Charsets.UTF_8))
-      SavedAgentConversation(ref.id, ref.updatedAt, body, ref.title)
+      SavedAgentConversation(ref.id, ref.updatedAt, body, ref.title, ref.pinned, ref.archived)
     }
     revisions = index.conversations.associate { it.id to it.revision }
     persistedBodies = conversations.associate { it.id to it.conversation }
@@ -331,7 +380,7 @@ class AgentConversationStore(context: Context, fileName: String = "agent-convers
     mutable.value = active.conversation
     mutableActiveId.value = saved.activeId
     mutableHistory.value = saved.conversations.filter { it.conversation != AgentConversation() }
-      .sortedByDescending { it.updatedAt }.map { entry ->
+      .sortedWith(compareByDescending<SavedAgentConversation> { it.pinned }.thenByDescending { it.updatedAt }).map { entry ->
         val messages = entry.conversation.messages
         fun label(message: AgentMessage?): String = message?.text?.takeIf { it.isNotBlank() }?.take(120)
           ?: message?.sticker?.let { "[表情] $it" }
@@ -339,7 +388,7 @@ class AgentConversationStore(context: Context, fileName: String = "agent-convers
           ?: if (message?.images?.isNotEmpty() == true) "[图片]" else "未命名对话"
         val fallbackTitle = label(messages.firstOrNull { it.role == "user" }).take(80)
         AgentConversationSummary(entry.id, entry.title?.takeIf { it.isNotBlank() } ?: fallbackTitle,
-          label(messages.lastOrNull { it.role != "receipt" }), entry.updatedAt)
+          label(messages.lastOrNull { it.role != "receipt" }), entry.updatedAt, entry.pinned, entry.archived)
       }
   }
 }

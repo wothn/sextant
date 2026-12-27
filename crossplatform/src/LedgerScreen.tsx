@@ -5,14 +5,15 @@ import { Dock, tabs } from "./Dock";
 import type { Platform, Preview } from "./model";
 import { Analytics } from "./Analytics";
 import { CalendarPage, EntryEditor, FilterEditor } from "./EntryEditor";
+import { EntrySheet } from "./EntrySheet";
 import { EntryList, Home } from "./Home";
 import { BudgetEditor, PlanEditor, Plans } from "./Plans";
 import { Categories, CategoryEditor, PaymentEditor, Payments, MerchantEditor, Merchants } from "./Management";
 import { About, Appearance, Automation, Backup, Settings, confirmBackup, type Update } from "./Settings";
 import { AgentPage } from "./Agent";
 import { Icon } from "./icons";
-import { between, Button, Cell, center, Circle, Empty, Field, glass, Hint, isDark, Line,
-  PageBody, palette, Panel, row, Segment, sideNavigation, Title } from "./ui";
+import { between, Button, center, Circle, glass, Hint, isDark, OptionList,
+  PageBody, palette, row, Segment, sideNavigation, Title } from "./ui";
 import { money } from "./domain";
 import { sum } from "./insights";
 
@@ -51,25 +52,6 @@ function Header(props: { s: LedgerState; r: Route }) {
   </View>;
 }
 
-function Choice(props: { s: LedgerState; r: Extract<Route,{page:"choice"}> }) {
-  const s = props.s, r = props.r;
-  const search = signal("");
-  const options = computed(() => r.options.filter(o => (o.label + (o.detail ?? "")).includes(search().trim())));
-  return <>
-    <If when={r.options.length > 9}><Field label="搜索选项" hint="搜索" value={search} hideLabel /></If>
-    <Panel gap={0} style={{ paddingVertical: 5 }}>
-      <Each of={options()} key={o => o.id}>{(o, index) => (
-        <View>
-          <If when={index() && o().icon}><Line /></If>
-          <Cell label={o().label} icon={o().icon} detail={o().detail} selected={o().id === r.selected}
-            press={() => { Keyboard.dismiss(); r.choose(o().id); s.back(); }} />
-        </View>
-      )}</Each>
-      <If when={!options().length}><Empty text="没有匹配项" icon="search" /></If>
-    </Panel>
-  </>;
-}
-
 function Detail(props: { s: LedgerState; r: Extract<Route,{page:"detail"}> }) {
   const s = props.s, r = props.r;
   const ids = new Set(r.ids);
@@ -78,7 +60,7 @@ function Detail(props: { s: LedgerState; r: Extract<Route,{page:"detail"}> }) {
     const items = s.book().transactions.filter(e => ids.has(e.id));
     return order() === "time" ? items : items.sort((a,b) => b.amountCents - a.amountCents);
   });
-  const stats = () => sum(entries(), s.cat());
+  const stats = computed(() => sum(entries(), s.cat()));
   return <>
     <Title text={entries().length + " 笔"} sub={`收入 ${money(stats().income)} · 支出 ${money(stats().expense)}`}>
       <Segment options={{ amount: "金额", time: "时间" }} selected={order()} change={order.set} compact />
@@ -98,10 +80,11 @@ function Content(props: { s: LedgerState; r: Route }): JSX.Element {
       <Dock s={s} />
     </>;
     case "form": return r.render();
-    case "entry": return <EntryEditor s={s} entry={r.entry} day={r.day} plan={r.plan} draft={r.draft} onSaved={r.onSaved} />;
-    case "choice": return <Choice s={s} r={r} />;
+    case "entry": return <EntryEditor s={s} route={r} />;
+    case "choice": return <OptionList options={r.options} selected={r.selected}
+      choose={value => { Keyboard.dismiss(); r.choose(value); s.back(); }} />;
     case "calendar": return <CalendarPage s={s} />;
-    case "date": return <CalendarPage s={s} initial={r.initial} choose={r.choose} />;
+    case "date": return <CalendarPage s={s} initial={r.initial} choose={value => { r.choose(value); s.back(); }} />;
     case "filter": return <FilterEditor s={s} />;
     case "budget": return <BudgetEditor s={s} category={r.category} />;
     case "plan": return <PlanEditor s={s} plan={r.plan} />;
@@ -130,7 +113,7 @@ function Shell(props: { s: LedgerState; r: Route }) {
     <View style={{ flex: 1, paddingLeft: r.page === "main" && sideNavigation() ? 88 : 0,
       paddingBottom: r.page === "main" ? 0 : Math.max(0, keyboardFrame().height) }}>
       <Header s={s} r={r} />
-      <If when={s.error()}>
+      <If when={s.error() && !s.sheet()}>
         <View role="alert" style={{ ...between, paddingHorizontal: 22, paddingVertical: 6 }}>
           <View style={{ flex: 1 }}><Hint text={s.error()} danger /></View>
           <Button label="重试" small press={s.refresh} />
@@ -185,6 +168,7 @@ export function LedgerScreen(p: { platform: Platform }) {
         <Shell s={s} r={route} />
       </NavPage>
     )}</NavStack>
+    <EntrySheet s={s} />
     <If when={s.prompt()}>
       <Dialog accessibilityLabel={s.prompt()?.title} accessibilityDescription={s.prompt()?.message}
         statusBar={{ foreground: isDark() ? "light" : "dark" }}

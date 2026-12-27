@@ -1,7 +1,5 @@
 package com.sextant.app.agent
 
-import ai.koog.agents.core.tools.SimpleTool
-import ai.koog.serialization.typeToken
 import com.sextant.app.data.AgentMcpServer
 import java.io.Closeable
 import java.io.IOException
@@ -38,8 +36,8 @@ internal class AgentMcpClients(private val clients: Map<AgentMcpServer, AgentMcp
 
   suspend fun call(args: McpCallArgs): String = client(args.serverId).call(args)
 
-  fun tools(trace: AgentTraceRecorder): List<SimpleTool<*>> = if (!enabled) emptyList() else listOf(
-    object : SimpleTool<McpListArgs>(typeToken<McpListArgs>(), "list_mcp_tools",
+  fun tools(trace: AgentTraceRecorder): List<PiTool<*>> = if (!enabled) emptyList() else listOf(
+    object : PiTool<McpListArgs>(McpListArgs.serializer(), "list_mcp_tools",
       "查看本轮可用的远程 MCP 服务。服务有多个时，不传 serverId 返回服务列表，传入 serverId 读取对应工具和输入 schema。") {
       override suspend fun execute(args: McpListArgs) = trace.tool("list_mcp_tools", "", "正在读取远程工具列表…") {
         toolResult({ "已读取远程工具列表" }) {
@@ -56,7 +54,7 @@ internal class AgentMcpClients(private val clients: Map<AgentMcpServer, AgentMcp
         }
       }
     },
-    object : SimpleTool<McpCallArgs>(typeToken<McpCallArgs>(), "call_mcp_tool",
+    object : PiTool<McpCallArgs>(McpCallArgs.serializer(), "call_mcp_tool",
       "调用本轮目录中的远程工具。服务有多个时必须提供 serverId。用户将逐次确认服务、工具名和发送参数。") {
       override suspend fun execute(args: McpCallArgs) =
         trace.tool("call_mcp_tool", args.name.take(128), "远程工具需要确认…") {

@@ -26,6 +26,7 @@ class MainActivity : ComponentActivity() {
   private lateinit var view: NshView
   private lateinit var services: AndroidServices
   private lateinit var agent: NshAgent
+  private lateinit var refresh: InteractiveRefresh
   private var appearance = ThemePreference.System
 
   override fun onCreate(savedInstanceState: Bundle?) {
@@ -46,8 +47,7 @@ class MainActivity : ComponentActivity() {
         })
       }
     }
-    // Only bytecode packaged in this APK is loaded. The bundle has no network,
-    // filesystem, arbitrary intents or dynamically loaded extensions.
+    // All variants use the same restricted set of host calls.
     check(view.setGrantedCapabilities("""{"host":["ledger","system","agent"],"statusBar":true}"""))
     val ui = getSharedPreferences("sextant_ui", MODE_PRIVATE)
     appearance = ThemePreference.fromStorage(ui.getString("theme_preference", null))
@@ -58,7 +58,12 @@ class MainActivity : ComponentActivity() {
     handle("system", services::call)
     handle("agent", agent::call)
     setContentView(view)
-    view.loadAssetBundle("nsh")
+    refresh = InteractiveRefresh(window)
+    if (BuildConfig.DEBUG && BuildConfig.NSH_DEV_SERVER.isNotEmpty()) {
+      check(view.connectDevServer(BuildConfig.NSH_DEV_SERVER))
+    } else {
+      view.loadAssetBundle("nsh")
+    }
     lifecycleScope.launch {
       app.repository.observeThemeValue().collect {
         val next = ThemePreference.fromStorage(it)
@@ -92,7 +97,12 @@ class MainActivity : ComponentActivity() {
     super.onConfigurationChanged(newConfig)
     // The edge-to-edge configuration callback resets the icon contrast to
     // the system theme on rotation, even with a per-app appearance override.
-    view.post { if (!isDestroyed) applyAppearance() }
+    view.post {
+      if (!isDestroyed) {
+        applyAppearance()
+        refresh.updateDisplay()
+      }
+    }
   }
 
   private fun handle(name: String, handler: suspend (String) -> Any?) {
@@ -156,7 +166,18 @@ class MainActivity : ComponentActivity() {
 
   override fun onResume() {
     super.onResume()
+    refresh.start()
     services.resume()
+  }
+
+  override fun onUserInteraction() {
+    super.onUserInteraction()
+    refresh.interact()
+  }
+
+  override fun onPause() {
+    refresh.stop()
+    super.onPause()
   }
 
   override fun onSaveInstanceState(outState: Bundle) {

@@ -1,5 +1,5 @@
 import { Canvas, computed, signal, Text, View } from "nsh";
-import { money, kinds, period } from "./domain";
+import { money, kinds, period, spendingShare } from "./domain";
 import { move, plusDays, plusMonths } from "./dates";
 import { inRange } from "./insights";
 import type { LedgerState } from "./ledger";
@@ -87,7 +87,7 @@ export function Analytics(props: { s: LedgerState }) {
                   angle += span;
                 });
               }} />
-            <Text style={{ ...numeric, fontSize: 20, color: palette().ink }}>{percent(a().parts[0]?.amount ?? 0, total())}</Text>
+            <Text style={{ ...numeric, fontSize: 20, color: palette().ink }}>{spendingShare(a().parts[0]?.amount ?? 0, total())}</Text>
           </View>
           <View style={{ gap: 5, flex: 1 }}>
             <Hint text="占比最高" />
@@ -101,7 +101,7 @@ export function Analytics(props: { s: LedgerState }) {
             <View style={{ width: 11, height: 11, borderRadius: 6, opacity: shade(index()), backgroundColor: palette().ink }} />
             <View style={{ flex: 1, gap: 3 }}>
               <Text style={{ color: palette().ink, fontSize: 16, fontWeight: "500" }}>{part().name}</Text>
-              <Hint text={percent(part().amount, total()) + " · " + part().rows.length + " 笔"} />
+              <Hint text={spendingShare(part().amount, total()) + " · " + part().rows.length + " 笔"} />
             </View>
             <View style={{ gap: 3, alignItems: "flex-end" }}>
               <Text style={{ ...numeric, color: palette().ink, fontSize: 16 }}>{money(part().amount)}</Text>
@@ -114,5 +114,4 @@ export function Analytics(props: { s: LedgerState }) {
     </If>
   </>;
 }
-function percent(n: number, total: number) { return Math.round(n / Math.max(1, total) * 1000) / 10 + "%"; }
 function shade(index: number) { return [1, 0.72, 0.48, 0.28, 0.86, 0.6, 0.37, 0.18][index % 8]; }

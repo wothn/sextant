@@ -32,6 +32,20 @@ class WidgetSnapshotTest {
     TimeZone.setDefault(originalZone)
   }
 
+  @Test fun crossYearWeekAndSummaryUseTheSameSpendingRules() {
+    val monday = LocalDate.of(2026, 12, 28)
+    val friday = LocalDate.of(2027, 1, 1).toStartOfDayMillis()
+    fun item(type: TransactionType, amount: Long, counted: Boolean = true) = TransactionListItem(
+      Transaction("id-$amount", null, null, amount, type, "", friday, 0, 0), "", 0, "", counted,
+    )
+    val rows = listOf(item(TransactionType.Expense, 100), item(TransactionType.Expense, 200),
+      item(TransactionType.Expense, 400, false), item(TransactionType.Income, 500), item(TransactionType.Transfer, 900))
+    assertEquals(Summary(500, 300), rows.widgetSummary())
+    val trend = widgetTrend(monday, rows)
+    assertEquals(LocalDate.of(2027, 1, 3), trend.last().date)
+    assertEquals(listOf(0L, 0L, 0L, 0L, 300L, 0L, 0L), trend.map { it.amountCents })
+  }
+
   @Test fun weeklyTrendIncludesThePreviousMonthAndSkipsNonSpendingAndFutureDays() = runBlocking {
     val repository = SextantRepository(context)
     val monday = LocalDate.of(2026, 11, 30)

@@ -9,7 +9,7 @@ export type Tab = "home" | "analytics" | "plans" | "settings";
 export type Route =
   | { page: "main" | "calendar" | "filter" | "categories" | "payments" | "merchants" | "automation" |
     "backup" | "appearance" | "agent" | "agentSettings" | "history" | "memory" | "skills" | "servers" | "about" }
-  | { page: "entry"; entry?: Entry; day?: number; plan?: Plan; draft?: QuickDraft; onSaved?: () => void }
+  | { page: "entry"; entry?: Entry; day?: number; plan?: Plan; draft?: QuickDraft; onSaved?: () => void; fromDock?: boolean }
   | { page: "form"; title: string; render: () => JSX.Element }
   | { page: "date"; initial: number; choose: (day: number) => void }
   | { page: "budget"; category?: string }
@@ -20,6 +20,7 @@ export type Route =
   | { page: "detail"; title: string; ids: string[] }
   | { page: "choice"; title: string; selected: string; options: Option[]; choose: (value: string) => void };
 export type Option = { id: string; label: string; detail?: string; icon?: string };
+export type EntryRoute = Extract<Route, { page: "entry" }>;
 export type QuickDraft = Pick<Entry, "amountCents" | "type" | "description" | "categoryId">;
 export interface Prompt {
   title: string;
@@ -37,6 +38,9 @@ export function errorText(cause: unknown) {
 export function createLedger(platform: Platform) {
   const { storage, native } = platform;
   const nav = createNavStack<Route>([{ page: "main" }]);
+  // A new entry overlays the current page. Editing a saved entry still pushes
+  // a page, so the underlying scroll position and form state stay intact.
+  const sheet = signal<EntryRoute | null>(null);
   const tab = signal<Tab>("home");
   const now = signal(Date.now()), anchor = signal(Date.now()), analysisDate = signal(Date.now());
   const mode = signal<Interval>("month"), metric = signal<"expense" | "income">("expense");
@@ -55,7 +59,7 @@ export function createLedger(platform: Platform) {
   const total = computed(() => plans().find(r => !r.categoryId));
   const analysis = computed(() => report(book(), cat(), analysisDate(), mode(), metric(), now()));
   const setting = (name: string) => book().settings.find(s => s.key === name)?.value;
-  const top = () => nav.routes().at(-1)!;
+  const top = () => sheet() ?? nav.routes().at(-1)!;
   const guards = signal(new Map<Route, () => boolean>());
   let pending = false, alive = true, initial = true, restorePending = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -67,14 +71,16 @@ export function createLedger(platform: Platform) {
     timer = setTimeout(() => notice.set(""), 2800);
   }
   function go(route: Route) {
-    if (busy()) return;
+    if (busy() || sheet()) return;
     error.set("");
-    nav.push(route);
+    if (route.page === "entry" && !route.entry) sheet.set(route);
+    else nav.push(route);
   }
   function back() {
     if (busy()) return;
     error.set("");
-    nav.pop();
+    if (sheet()) sheet.set(null);
+    else nav.pop();
   }
   function watchDraft(snapshot: () => unknown) {
     const route = untracked(top);
@@ -114,12 +120,14 @@ export function createLedger(platform: Platform) {
     if (!incoming.length) return;
     const req = incoming.shift()!;
     const pushes = ["agent", "transaction", "entry"].includes(req.destination);
+    if (sheet() && req.destination === "entry") return;
     if (!pushes && nav.routes().some(dirty)) {
       confirm({ title: "放弃修改并跳转？", message: "从小组件打开新页面后，正在编辑的内容会丢失。",
         submit: "放弃并前往", confirm: () => navigate(req) });
     } else navigate(req);
   }
   function navigate(req: Intent) {
+    sheet.set(null);
     const { destination, id } = req;
     if (destination === "agent") {
       if (top().page !== "agent") go({ page: "agent" });
@@ -249,7 +257,7 @@ export function createLedger(platform: Platform) {
     setColorScheme(pref === "dynamic" ? "system" : pref);
     if (!busy()) void refresh();
   });
-  return { platform, native, storage, nav, tab, now, anchor, analysisDate, mode, metric, theme, book, cat, setting,
+  return { platform, native, storage, nav, sheet, tab, now, anchor, analysisDate, mode, metric, theme, book, cat, setting,
     rows, month, monthRows, summary, filter, plans, total, planTab, analysis, ready, busy, error, notice, undo, prompt,
     toast, confirm, cancelPrompt, acceptPrompt, run, refresh, write, undoLast, go, page, top, back,
     watchDraft, dirty, requestBack, selectMonth, detail };

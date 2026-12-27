@@ -92,9 +92,14 @@ internal class NshAgent(
     check(id == agent.conversationId.value) { "对话已切换，请确认后重试" }
     val edit = args.optional("edit")
     val interrupt = args.optional("interrupt")
+    val mode = args.optional("mode")
+    val owner = args.optional("runId")
+    if (mode != null) {
+      require(mode in setOf("steer", "queue") && !owner.isNullOrBlank() && edit.isNullOrBlank() && interrupt == null)
+    }
     val sentImages = files.images.toList()
     val sentFiles = files.documents.toList()
-    if (!edit.isNullOrBlank() || !interrupt.isNullOrBlank()) {
+    if (!edit.isNullOrBlank() || !interrupt.isNullOrBlank() || mode != null) {
       require(sentImages.isEmpty() && sentFiles.isEmpty()) { "请先移除新附件" }
     }
     val accepted: () -> Unit = {
@@ -109,6 +114,7 @@ internal class NshAgent(
     val servers = args["servers"]?.jsonArray.orEmpty().map { it.jsonPrimitive.content }
     submitting = true
     when {
+      mode != null -> agent.enqueue(requireNotNull(owner), text, mode == "steer", accepted)
       !edit.isNullOrEmpty() -> agent.editLastMessage(id, edit, text, accepted)
       !interrupt.isNullOrEmpty() -> agent.interruptAndSend(interrupt, text, accepted)
       else -> agent.send(text, sentImages, sentFiles, skills, servers, accepted)
@@ -137,7 +143,13 @@ internal class NshAgent(
     when (val op = args.text("op")) {
       "visible" -> { open = args.flag("value"); if (!open) speech?.cancel() }
       "state" -> return state(args)
-      "history" -> return agent.history.value.map { mapOf("id" to it.id, "title" to it.title, "preview" to it.preview, "time" to it.updatedAt) }
+      "history" -> return agent.searchHistory(args.optional("query").orEmpty().take(200)).map {
+        mapOf("id" to it.id, "title" to it.title, "preview" to it.preview, "time" to it.updatedAt,
+          "pinned" to it.pinned, "archived" to it.archived)
+      }
+      "rename" -> agent.renameConversation(id(), args.text("title"))
+      "pin" -> agent.pinConversation(id(), args.flag("enabled"))
+      "archive" -> agent.archiveConversation(id(), args.flag("enabled"))
       "new", "open" -> {
         require(!agent.state.value.running && !submitting && !files.importing) { "请等待当前任务完成" }
         if (op == "open") require(agent.history.value.any { it.id == id() }) { "对话已不存在" }
@@ -149,6 +161,8 @@ internal class NshAgent(
       "temporary" -> agent.temporary(args.flag("enabled"))
       "input" -> sharedText = args.text("text").take(6000)
       "send" -> send(args)
+      "removeQueued" -> agent.removeQueued(id())
+      "resumeQueue" -> agent.resumeQueue(id())
       "stop" -> agent.stop()
       "dismiss" -> agent.dismissError()
       "approve" -> decide(id(), args.flag("approve"))
@@ -177,7 +191,7 @@ internal class NshAgent(
       "speech" -> speak(message())
       else -> {
         val result = preferences.call(args)
-        if (op in setOf("save", "server", "skill", "removeSkill", "removeServer")) emit("preferencesChanged", null)
+        if (op in setOf("save", "selectModel", "catalog", "server", "skill", "removeSkill", "removeServer")) emit("preferencesChanged", null)
         return result
       }
     }

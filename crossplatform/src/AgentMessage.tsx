@@ -12,6 +12,7 @@ export interface Draft {
 }
 export interface Attachment { id: string; name: string; local: boolean; canUseLocal: boolean }
 export interface Message {
+  model?: string; steering?: boolean;
   id: string; role: string; text: string; images: string[]; documents: Attachment[]; drafts: Draft[];
   sources: { title: string; url: string }[]; details: { title: string; count: number; amount: number }[];
   reports: { title: string; format: string; count: number; preview: string }[];
@@ -105,7 +106,8 @@ export function DraftCard(p: Props & { draft: Draft; running: boolean }) {
     </If>
   </Panel>;
 }
-export function ChatMessage(p: Props & { message: Message; speaking: boolean; editable: boolean; edit: () => void; running: boolean }) {
+export function ChatMessage(p: Props & { message: Message; speaking: boolean; editable: boolean; edit: () => void;
+  running: boolean; canQuote: boolean; quote: () => void }) {
   const { s } = p;
   const m = () => p.message;
   const user = () => m().role === "user";
@@ -119,6 +121,8 @@ export function ChatMessage(p: Props & { message: Message; speaking: boolean; ed
     copyText(s, m().text);
   }
   return <View style={{ gap: 9 }}>
+    <If when={m().steering}><View style={{ alignSelf: "flex-end" }}><Hint text="追加指令" /></View></If>
+    <If when={!user() && m().model}><Hint text={m().model ?? ""} /></If>
     <If when={m().images.length}>
       <View style={{ ...row, flexWrap: "wrap", justifyContent: "flex-end" }}>
         <Each of={m().images} key={id => id}>{id => <Picture s={s} id={id()} />}</Each>
@@ -167,6 +171,7 @@ export function ChatMessage(p: Props & { message: Message; speaking: boolean; ed
       <If when={m().text}><Button plain small label="复制" press={copy} /></If>
       <If when={p.editable}><Button plain small label="编辑重发" press={p.edit} /></If>
       <If when={!user() && m().text}>
+        <If when={p.canQuote}><Button plain small label="引用" press={p.quote} /></If>
         <Button plain small label={p.speaking ? "停止朗读" : "朗读"} press={() => call(s, "speech", { id: m().id })} />
       </If>
     </View>

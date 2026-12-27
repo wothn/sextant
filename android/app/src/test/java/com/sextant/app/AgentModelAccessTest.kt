@@ -1,27 +1,14 @@
 package com.sextant.app
 
-import ai.koog.agents.core.tools.ToolDescriptor
-import ai.koog.prompt.dsl.prompt
-import ai.koog.prompt.streaming.toMessageResponse
-import com.sextant.app.agent.AgentModelAccess
-import com.sextant.app.agent.AgentTranscriptCodec
-import com.sextant.app.agent.PUBLIC_WEB_FETCH
-import com.sextant.app.agent.PUBLIC_WEB_SEARCH
-import com.sextant.app.agent.deepSeekChatParams
-import com.sextant.app.agent.generateConversationTitle
+import com.sextant.app.agent.*
 import com.sextant.app.data.AgentReasoning
 import com.sextant.app.data.AgentSettings
 import com.sextant.app.data.AgentTurnTranscript
 import com.sextant.app.data.AgentWebMode
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
-import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.*
 import okhttp3.Protocol
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Response
@@ -31,6 +18,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class AgentModelAccessTest {
+  private fun declaration(name: String) = buildJsonObject {
+    put("name", name)
+    put("parameters", SchemaArgs.serializer().descriptor.schema())
+  }
+
   @Test
   fun chatRequestSendsSelectedReasoningWithoutDisablingWebTools() = runBlocking {
     val expected = mapOf(
@@ -42,11 +34,7 @@ class AgentModelAccessTest {
     )
     for ((reasoning, flags) in expected) {
       val request = captureRequest { access ->
-        access.executor.executeStreaming(
-          prompt("test", params = deepSeekChatParams(reasoning)) { user("Search for public news") },
-          AgentModelAccess.model("deepseek-flash"),
-          emptyList(),
-        ).toList()
+        access.stream("deepseek-flash", listOf(chatMessage("user", "Search for public news")), emptyList(), reasoning)
       }
       assertEquals(flags.first, request["thinking"]?.jsonObject?.get("type")?.jsonPrimitive?.content)
       assertEquals(flags.second, request["reasoning_effort"]?.jsonPrimitive?.content)
@@ -95,11 +83,10 @@ class AgentModelAccessTest {
       assertEquals("Public article", page.getValue("content").jsonPrimitive.content)
       assertEquals("example", bodies.getValue("/v1/tools/search").getValue("query").jsonPrimitive.content)
       assertEquals("https://example.com", bodies.getValue("/v1/tools/fetch").getValue("url").jsonPrimitive.content)
-      val tools = listOf(ToolDescriptor(PUBLIC_WEB_SEARCH, "Search"), ToolDescriptor(PUBLIC_WEB_FETCH, "Fetch"))
-      runCatching {
-        access.executor.executeStreaming(prompt("test") { user("Search for example") },
-          AgentModelAccess.model("deepseek-flash"), tools).toList()
-      }
+      val tools = listOf(declaration(PUBLIC_WEB_SEARCH), declaration(PUBLIC_WEB_FETCH))
+      check(runCatching {
+        access.stream("deepseek-flash", listOf(chatMessage("user", "Search for example")), tools)
+      }.isFailure)
       val chat = bodies.entries.single { it.key.endsWith("/chat/completions") }.value
       assertEquals(listOf(PUBLIC_WEB_SEARCH, PUBLIC_WEB_FETCH), chat.getValue("tools").jsonArray.map {
         it.jsonObject.getValue("function").jsonObject.getValue("name").jsonPrimitive.content
@@ -110,11 +97,7 @@ class AgentModelAccessTest {
   @Test
   fun flashStreamingRequestDeclaresWebTools() = runBlocking {
     val request = captureRequest { access ->
-      access.executor.executeStreaming(
-        prompt("test") { user("Search for public news") },
-        AgentModelAccess.model("deepseek-flash"),
-        listOf(ToolDescriptor("query_ledger", "Query the ledger")),
-      ).toList()
+      access.stream("deepseek-flash", listOf(chatMessage("user", "Search for public news")), listOf(declaration("query_ledger")))
     }
     assertEquals(
       listOf("function", "deepseek_web_search", "deepseek_read_url"),
@@ -140,22 +123,14 @@ class AgentModelAccessTest {
       data: [DONE]
 
     """.trimIndent()) { access ->
-      val model = AgentModelAccess.model("deepseek-flash")
-      val tools = listOf(ToolDescriptor("query_ledger", "Query the ledger"))
-      val initial = prompt("test") { user("Search for public news") }
-      access.prepareRequest(initial.messages)
-      val reply = access.completeResponse(access.executor.executeStreaming(initial, model, tools).toList().toMessageResponse())
+      val tools = listOf(declaration("query_ledger"))
+      val initial = listOf(chatMessage("user", "Search for public news"))
+      val reply = access.stream("deepseek-flash", initial, tools)
       val savedReply = AgentTranscriptCodec.decode(AgentTurnTranscript(
-        userMessageId = "first-user", runId = "first-run", messages = AgentTranscriptCodec.encode(listOf(reply)),
+        userMessageId = "first-user", runId = "first-run", messages = listOf(reply), formatVersion = 2,
       )).single()
-      val followUp = prompt("test", params = deepSeekChatParams(AgentReasoning.HIGH)) {
-        initial.messages.forEach { message(it) }
-        message(savedReply)
-        user("Search again for a second source")
-        system("Application run context")
-      }
-      access.prepareRequest(followUp.messages)
-      access.executor.executeStreaming(followUp, model, tools).toList()
+      access.stream("deepseek-flash", initial + savedReply + chatMessage("user", "Search again for a second source") +
+        chatMessage("system", "Application run context"), tools, AgentReasoning.HIGH)
     }
     assertEquals(listOf("function", "deepseek_web_search", "deepseek_read_url"),
       request["tools"]?.jsonArray?.map { it.jsonObject.getValue("type").jsonPrimitive.content })
@@ -170,7 +145,7 @@ class AgentModelAccessTest {
   @Test
   fun conversationTitleRequestDisablesThinking() = runBlocking {
     val request = captureRequest { access ->
-      generateConversationTitle(access.client, "deepseek-flash", "今天买了菜", "了解")
+      generateConversationTitle(access, "deepseek-flash", "今天买了菜", "了解")
     }
     assertEquals("disabled", request["thinking"]?.jsonObject?.get("type")?.jsonPrimitive?.content)
   }
