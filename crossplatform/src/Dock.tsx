@@ -8,6 +8,7 @@ import { center, isDark, palette, press, row, sideNavigation, usableWidth } from
 
 export const tabs: Record<Tab, string> = { home: "概览", analytics: "分析", plans: "计划", settings: "设置" };
 const keys = ["home", "analytics", "add", "plans", "settings"] as const;
+const pages = keys.filter(key => key !== "add");
 const height = 60;
 const padding = 5;
 const inset = 14;
@@ -34,12 +35,25 @@ function GlassTabs(props: { s: LedgerState }) {
   const track = computed(() => ({ index: selected(), size: step(), vertical: sideNavigation(),
     state: lifecycle(), reduced: reduceMotion() }));
   const preview = signal<number | null>(null);
-  const active = () => preview() ?? selected();
+  const dragFrom = signal<number | null>(null);
   const material = signal<"rest" | "drag" | "tap">("rest");
   // Keep one compositor for the full tap, including both resting frames.
   const useLens = () => !reduceMotion() && shadersAvailable();
 
-  // Native pan drives the lens between slots. Only the nearest label changes in JS.
+  // Measure from the first tab's centre. Split the add button between the two
+  // neighbouring tabs, keeping a centre tie on the side we came from.
+  const ranges = computed(() => {
+    const size = Math.max(1, step());
+    const middle = keys.indexOf("add");
+    const split = middle * size + ((dragFrom() ?? selected()) < middle ? 1 : -1);
+    const edges = [-size, size * 0.5, split, size * 3.5, size * 5];
+    return pages.map((tab, i) => ({ tab, slot: keys.indexOf(tab), low: edges[i], high: edges[i + 1] }));
+  });
+  function target(position: number) {
+    return ranges().find(range => position < range.high)?.slot ?? last;
+  }
+
+  // Native pan drives both the lens and the highlighted glyphs on the same frame.
   const base = createAnimatedValue(0), travel = createAnimatedValue(0), lift = createAnimatedValue(0);
   // Let the glass follow a small pull off-axis. Only the material moves, so
   // dragging diagonally never shifts the buttons or their hit targets.
@@ -94,11 +108,12 @@ function GlassTabs(props: { s: LedgerState }) {
       ]),
     ]));
   }
-  let finger: { id: number; slot: number; start: number; local: number; moving: boolean } | undefined;
+  let finger: { id: number; slot: number; start: number; origin: number } | undefined;
   let hold: ReturnType<typeof setTimeout> | undefined;
   function align(animate: boolean, slots = 0) {
     clearTimeout(hold);
     finger = undefined;
+    dragFrom.set(null);
     const wasRaised = preview() !== null;
     preview.set(null);
     interrupt();
@@ -137,49 +152,48 @@ function GlassTabs(props: { s: LedgerState }) {
     pull.set(0);
     const local = sideNavigation() ? e.locationY : e.locationX;
     finger = { id: e.identifier, slot, start: sideNavigation() ? e.pageY : e.pageX,
-      local: clamp(local, step()), moving: false };
+      origin: (slot - 0.5) * step() + clamp(local, step()) };
     hold = setTimeout(() => {
-      if (!finger || finger.moving) return;
+      if (!finger || dragFrom() !== null) return;
       raise(slot);
       if (reduceMotion()) base.set(slot * step());
       else void base.spring(slot * step(), { stiffness: 430, damping: 35 });
     }, slot === selected() ? 95 : 200);
   }
   function up() {
-    if (!finger || finger.moving) return;
+    if (!finger || dragFrom() !== null) return;
     clearTimeout(hold);
     finger = undefined;
     // A tap is committed by onPress. Never start a spring to the old page
     // between touch-up and press. Undo a held preview only if no press follows.
     if (preview() !== null) hold = setTimeout(settle, 0);
   }
-  function at(slot: number, delta: number) {
-    const inside = finger?.slot === slot ? finger.local : step() / 2;
-    return clamp(Math.floor(slot + (inside + delta) / step()), last);
+  function displacement(e: PanEvent) {
+    const axis = sideNavigation() ? "y" : "x";
+    return e.value?.[axis] ?? e.translation[axis];
   }
   function start(slot: number, e: PanEvent) {
     clearTimeout(hold);
     if (!finger || finger.slot !== slot || !step()) return;
-    finger.moving = true;
-    raise(at(slot, sideNavigation() ? e.translation.y : e.translation.x));
-    base.set((slot - 0.5) * step() + finger.local);
+    dragFrom.set(slot);
+    raise(target(finger.origin + displacement(e)));
+    base.set(finger.origin);
   }
   function move(e: GestureResponderEvent) {
-    if (!finger?.moving || e.identifier !== finger.id) return;
-    const next = at(finger.slot, (sideNavigation() ? e.pageY : e.pageX) - finger.start);
+    if (!finger || dragFrom() === null || e.identifier !== finger.id) return;
+    const next = target(finger.origin + (sideNavigation() ? e.pageY : e.pageX) - finger.start);
     if (next !== preview()) {
       preview.set(next);
-      if (!reduceMotion() && keys[next] !== "add") Haptics.selection();
+      if (!reduceMotion()) Haptics.selection();
     }
   }
   function end(slot: number, e: PanEvent) {
-    const delta = sideNavigation() ? e.translation.y : e.translation.x;
     const drift = sideNavigation() ? e.translation.x : e.translation.y;
-    if (!finger?.moving || !step()) { settle(); return; }
-    const next = at(slot, delta);
-    base.set(clamp((slot - 0.5) * step() + finger.local + delta, last * step()));
+    if (!finger || dragFrom() !== slot || !step()) { settle(); return; }
+    const position = clamp(finger.origin + displacement(e), last * step());
+    base.set(position);
     if (e.cancelled || Math.abs(drift) > 64) settle();
-    else select(next);
+    else select(target(position));
   }
   function select(slot: number) {
     const key = keys[slot];
@@ -189,8 +203,22 @@ function GlassTabs(props: { s: LedgerState }) {
   }
   function label(tab: Tab) {
     const slot = keys.indexOf(tab);
-    const highlighted = () => active() === slot;
-    const color = () => highlighted() ? palette().ink : isDark() ? "#B8BBC2" : "#60646C";
+    const highlighted = () => (preview() ?? selected()) === slot;
+    const muted = () => isDark() ? "#B8BBC2" : "#60646C";
+    // A JS touch callback may arrive after the lens has crossed another tab.
+    // Switch the two drawings at the very same boundaries used on release.
+    const ink = computed(() => {
+      const { low, high } = ranges().find(range => range.tab === tab)!;
+      return offset().interpolate({ inputRange: [low - 0.5, low + 0.5, high - 0.5, high + 0.5],
+        outputRange: [0, 1, 1, 0] });
+    });
+    const glyph = (filled: () => boolean) => {
+      const color = () => filled() ? palette().ink : muted();
+      return <View style={{ ...center, gap: 2, pointerEvents: "none" }}>
+        <DockIcon tab={tab} color={color()} selected={filled()} />
+        <Text style={{ color: color(), fontWeight: filled() ? "700" : "500", fontSize: 12 }}>{tabs[tab]}</Text>
+      </View>;
+    };
     return <View role="tab" testID={"tab-" + tab} accessibilityLabel={tabs[tab]}
       accessibilityState={{ selected: selected() === slot, pressed: preview() === slot }}
       pan={sideNavigation() ? { x: pull, y: travel } : { x: travel, y: pull }}
@@ -199,10 +227,11 @@ function GlassTabs(props: { s: LedgerState }) {
       onPanStart={e => start(slot, e)} onPanEnd={e => end(slot, e)}
       onPress={() => select(slot)}
       style={{ ...center, flex: 1, height, width: sideNavigation() ? "100%" : undefined }}>
-      <View style={{ ...center, gap: 2, pointerEvents: "none" }}>
-        <DockIcon tab={tab} color={color()} selected={highlighted()} />
-        <Text style={{ color: color(), fontWeight: highlighted() ? "700" : "500", fontSize: 12 }}>{tabs[tab]}</Text>
-      </View>
+      <If when={dragFrom() !== null} else={glyph(highlighted)}>
+        <View accessibilityElementsHidden style={{ pointerEvents: "none", opacity: ink().mul(-1).add(1) }}>{glyph(() => false)}</View>
+        <View accessibilityElementsHidden style={{ ...center, pointerEvents: "none", position: "absolute", top: 0, bottom: 0,
+          left: 0, right: 0, opacity: ink() }}>{glyph(() => true)}</View>
+      </If>
     </View>;
   }
   return <View role="tablist" testID="dock" style={{

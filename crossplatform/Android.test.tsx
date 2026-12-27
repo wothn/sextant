@@ -281,15 +281,16 @@ test("按住横拖只预览目标，松手切页，越过边界或反向仍能�
   await app.waitFor("今日支出");
 });
 
-test("加号在中间，拖到加号会复位，越过加号选中标签，只有点按才记账", async () => {
+test("从两侧拖到加号附近，松手选中预览的相邻页，只有点按才记账", async () => {
   const app = await android();
   await app.setViewport(390, 844);
   await app.waitFor("点中间的「＋」记下第一笔");
   await app.dragAndHold("tab-home", "记一笔");
   expect(app.accessibility("tab-home")?.selected).toBe(true);
+  expect(app.accessibility("tab-analytics")?.pressed).toBe("true");
   expect(app.shows("保存")).toBe(false);
   await app.drop();
-  expect(app.shows("今日支出")).toBe(true);
+  expect(app.accessibility("tab-analytics")?.selected).toBe(true);
   await app.drag("tab-analytics", "tab-plans");
   await app.waitFor("周期支出");
   await app.drag("tab-plans", "记一笔");
@@ -297,6 +298,27 @@ test("加号在中间，拖到加号会复位，越过加号选中标签，只�
   expect(app.shows("保存")).toBe(false);
   await app.press("记一笔");
   await app.waitFor("保存");
+});
+
+test("拖过加号中心就预览另一侧，快速松手和横屏侧栏使用同一落点", async () => {
+  const app = await android();
+  for (const [w, h] of [[411, 914], [914, 411]]) {
+    await app.setViewport(w, h);
+    const delta = (distance: number) => w > h ? { y: distance } : { x: distance };
+    const step = w > h ? app.layout("记一笔")!.height : app.layout("记一笔")!.width;
+    await app.press("分析");
+    await app.dragAndHold("tab-analytics", delta(step + 12), { hold: 0 });
+    expect(app.accessibility("tab-analytics")?.selected).toBe(true);
+    expect(app.accessibility("tab-plans")?.pressed).toBe("true");
+    expect(app.accessibility("tab-settings")?.pressed).toBe("false");
+    await app.drop();
+    expect(app.accessibility("tab-plans")?.selected).toBe(true);
+    await app.drag("tab-plans", delta(-step - 12), { hold: 0 });
+    expect(app.accessibility("tab-analytics")?.selected).toBe(true);
+    await app.drag("tab-settings", delta(-2 * step - 12));
+    expect(app.accessibility("tab-analytics")?.selected).toBe(true);
+    expect(app.shows("保存")).toBe(false);
+  }
 });
 
 test("减少动态效果时保持五个独立的触控区域，支持横竖屏拖动", async () => {
