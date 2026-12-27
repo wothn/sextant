@@ -91,8 +91,14 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
+          apk=android/app/build/outputs/apk/release/app-release.apk
+          abis=$(jar tf "$apk" | awk -F/ '$1 == "lib" && $NF ~ /\.so$/ { print $2 }' | sort -u)
+          if [[ "$abis" != "arm64-v8a" ]]; then
+            echo "Expected only arm64-v8a in the release APK. Found: ${abis:-none}" >&2
+            exit 1
+          fi
           mkdir -p release
-          cp android/app/build/outputs/apk/release/app-release.apk "release/sextant-${VERSION}.apk"
+          cp "$apk" "release/sextant-${VERSION}.apk"
           cd release
           sha256sum "sextant-${VERSION}.apk" > "sextant-${VERSION}.apk.sha256"
 
@@ -194,6 +200,7 @@ jobs:
 
           {
             # Release 标题和应用更新弹窗已显示版本号，正文只保留更新内容。
+            printf '此版本仅支持运行 Android 8.0 及以上系统的 64 位 ARM（arm64-v8a）设备。\n\n'
             if [[ -z "${previous_tag}" ]]; then
               printf '首个正式版本。\n\n'
             fi

@@ -10,7 +10,7 @@ Android 主应用与独立运行的 NSH 应用共享 `src/LedgerScreen.tsx`。�
 .\gradlew.bat :android:app:testDebugUnitTest :android:app:assembleDebug
 ```
 
-调试包路径为 `android/app/build/outputs/apk/debug/app-debug.apk`。它与正式版独立安装。正式版包名仍为 `com.sextant.app`，账本仍为原来的 Room 数据库。已有用户在签名相同的正式版上覆盖升级即可。调试版可以通过设置里的备份与恢复手动导入账本。
+调试包路径为 `android/app/build/outputs/apk/debug/app-debug.apk`。调试版和热重载版支持 `arm64-v8a`、`armeabi-v7a` 和 `x86_64`，与正式版独立安装。正式版目前仅支持 `arm64-v8a`，包名仍为 `com.sextant.app`，账本仍为原来的 Room 数据库。符合架构要求的设备可以覆盖安装签名相同的新版。调试版可以通过设置里的备份与恢复手动导入账本。
 
 `android/app/nsh.gradle.kts` 固定 NSH 0.11.1。首次构建下载并校验对应平台的命令行工具和 Android AAR，缓存到 `.gradle/nsh/0.11.1/`。可设置 `NSH_CLI` 指向本地同版本的可执行文件。Android 构建不需要编译 Rust 扩展。
 

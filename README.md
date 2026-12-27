@@ -31,7 +31,7 @@ Sextant 是一款本地优先的记账应用。界面由 Native Shell（NSH）�
 
 ## 下载
 
-在 [Releases](https://github.com/wothn/sextant/releases/latest) 下载 APK，支持 Android 8.0 及以上版本。
+在 [Releases](https://github.com/wothn/sextant/releases/latest) 下载 APK。正式版目前仅支持运行 Android 8.0 及以上系统的 64 位 ARM（`arm64-v8a`）设备。
 
 ## 数据与 AI
 

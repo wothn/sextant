@@ -86,6 +86,8 @@ android {
     }
     getByName("release") {
       signingConfig = signingConfigs.findByName("release")
+      // Keep debug and live usable on emulators and 32-bit ARM devices.
+      ndk { abiFilters += "arm64-v8a" }
     }
     // Separate app and Room store. Neither the shipped app nor the regular
     // debug APK accepts code from a development server.
@@ -105,8 +107,7 @@ android {
     sourceSets.getByName(variant).assets.directories.add(layout.buildDirectory.dir("generated/nsh/assets").get().asFile.path)
   }
 
-  // NSH ships separate native runtimes for 32/64-bit ARM and the emulator.
-  // Store them compressed in the universal APK distributed outside Play.
+  // Compress native libraries in APKs distributed outside Play.
   packaging.jniLibs.useLegacyPackaging = true
   // QuickJS also ships 32-bit x86. NSH has no matching UI runtime for that ABI.
   packaging.jniLibs.excludes.add("lib/x86/libquickjs.so")
