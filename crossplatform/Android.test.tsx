@@ -1037,7 +1037,7 @@ test("助手输入框聚焦后展开，按钮落到底行，跟随键盘收起�
   const app = await android({ time: now, agent: msg => {
     if (msg.op === "preferences") return { configured: true, model: "deepseek-flash", models: ["deepseek-flash"], skills: [], servers: [] };
     if (msg.op === "state") return { id: "draft", ready: true, total: 0, documents: [], images: [], messages: [],
-      steps: [], drafts: [], suggestions: [], input: "" };
+      drafts: [], suggestions: [], input: "" };
   } });
   await app.setViewport(411, 891);
   await app.press("六分仪助手");
@@ -1090,7 +1090,7 @@ test("窄屏减少动态效果时输入区最多展开五行，关闭模型面�
   const app = await android({ reducedMotion: true, agent: msg => {
     if (msg.op === "preferences") return { configured: false, model: "deepseek-flash", models: ["deepseek-flash"], skills: [], servers: [] };
     if (msg.op === "state") return { id: "draft", ready: true, total: 0, documents: [], images: [], messages: [],
-      steps: [], drafts: [], suggestions: [], input: "" };
+      drafts: [], suggestions: [], input: "" };
   } });
   await app.setViewport(320, 640);
   await app.press("六分仪助手");
@@ -1113,7 +1113,7 @@ test("窄屏减少动态效果时输入区最多展开五行，关闭模型面�
 
 test("聊天附件和模型使用按钮上方的列表，技能与 MCP 由全局设置控制", async () => {
   const app = await android({ reducedMotion: true, agent: msg => {
-    if (msg.op === "state") return { id: "draft", running: false, ready: true, total: 0, steps: [], drafts: [],
+    if (msg.op === "state") return { id: "draft", running: false, ready: true, total: 0, drafts: [],
       documents: [], images: [], messages: [], stream: "", suggestions: [], input: "" };
     if (msg.op === "preferences") return { configured: true, model: "deepseek-flash", models: ["deepseek-flash", "deepseek-v4-pro"],
       servers: [{ id: "tools", name: "对账工具", enabled: true }], skills: [{ id: "review", name: "月度复盘", enabled: true }] };
@@ -1133,21 +1133,27 @@ test("聊天附件和模型使用按钮上方的列表，技能与 MCP 由全局
   expect(sent(app, "pick")).toEqual([{ op: "pick", kind: "image" }]);
   await app.type("composer", "");
   await app.waitFor("切换模型");
+  expect(app.texts("切换模型")).toEqual(["deepseek-flash"]);
+  const toggle = app.layout("切换模型")!, chevron = app.layout("model-chevron")!;
+  expect(chevron.x > toggle.x && chevron.x + chevron.width <= toggle.x + toggle.width).toBe(true);
+  expect(app.accessibility("切换模型")?.expanded).toBe(false);
   await app.press("切换模型");
   await app.waitFor("选择模型");
+  expect(app.accessibility("切换模型")?.expanded).toBe(true);
   expect(app.shows("默认")).toBe(false);
   expect(app.shows("模型配置")).toBe(false);
   const last = app.layout("deepseek-v4-pro")!;
   expect(last.y + last.height <= app.layout("切换模型")!.y).toBe(true);
   await app.back();
   expect(app.shows("选择模型")).toBe(false);
+  expect(app.accessibility("切换模型")?.expanded).toBe(false);
   expect(app.value("composer")).toBe("复盘");
   await app.press("发送");
   expect(sent(app, "send")[0]).toEqual({ op: "send", id: "draft", text: "复盘", edit: "", interrupt: null });
 });
 
 test("助手展开附件或收到迟到的提交回执时保留新输入", async () => {
-  const state = { id: "draft", running: false, ready: true, total: 0, steps: [], drafts: [], documents: [], images: [],
+  const state = { id: "draft", running: false, ready: true, total: 0, drafts: [], documents: [], images: [],
     messages: [], stream: "", suggestions: [], input: "今天支出" };
   const app = await android({ agent: msg => {
     if (msg.op === "state") return state;
@@ -1176,7 +1182,7 @@ test("助手未配置模型时按商户查本机流水，不触发发送或写�
   const book = blankBook();
   book.transactions = [{ ...lunch, merchantName: "Corner Cafe" }, { ...lunch, id: "other", description: "晚餐" }];
   const app = await android({ book, agent: msg => {
-    if (msg.op === "state") return { id: "one", ready: true, running: false, total: 0, steps: [], drafts: [],
+    if (msg.op === "state") return { id: "one", ready: true, running: false, total: 0, drafts: [],
       documents: [], images: [], messages: [], stream: "", suggestions: [], input: "" };
     if (msg.op === "preferences") return { configured: false, servers: [], skills: [] };
   } });
@@ -1190,9 +1196,106 @@ test("助手未配置模型时按商户查本机流水，不触发发送或写�
   expect(sent(app, "send").length).toBe(0);
 });
 
-test("助手引用保留追问，取消编辑恢复原草稿且不发送", async () => {
+test("每轮思考在对应回答前独立展开，显示模型正文和工具摘要", async () => {
+  const base = { images: [], documents: [], drafts: [], sources: [], details: [], reports: [], role: "assistant", model: "测试模型" };
+  const app = await android({ reducedMotion: true, agent: msg => {
+    if (msg.op === "preferences") return { configured: true, models: [] };
+    if (msg.op !== "state") return;
+    const open = msg.expanded as Record<string, boolean>;
+    const messages = ["甲", "乙"].map(id => ({ ...base, id, text: id + "回答", parts: [{ text: id + "回答" }],
+      process: { id, thinking: true, elapsed: 1500, steps: open[id] ? [
+        { id: "model", reasoning: id + "思考正文", status: "completed" },
+        { id: "tool", tool: "query_ledger", elapsed: 220, summary: id + "查询摘要", status: "completed" },
+      ] : null } }));
+    return { id: "chat", ready: true, messages, total: 2, running: false, images: [], documents: [], drafts: [], suggestions: [] };
+  } });
+  await app.setViewport(360, 980);
+  await app.press("六分仪助手");
+  await app.waitFor("乙回答");
+  expect(app.shows("甲思考正文")).toBe(false);
+  const y = (label: string) => app.layout(label)!.y;
+  expect(y("process-甲") < y("甲回答") && y("甲回答") < y("process-乙") && y("process-乙") < y("乙回答")).toBe(true);
+  await app.press("process-甲");
+  await app.waitFor("甲思考正文");
+  expect(app.accessibility("process-甲")?.expanded).toBe(true);
+  expect(app.shows("查询账本 · 0.2 秒")).toBe(true);
+  expect(y("甲思考正文") < y("甲查询摘要") && y("甲查询摘要") < y("甲回答")).toBe(true);
+  expect(app.shows("乙思考正文")).toBe(false);
+  await app.press("process-乙");
+  await app.press("process-甲");
+  expect(app.shows("甲思考正文")).toBe(false);
+  expect(app.shows("乙思考正文")).toBe(true);
+  expect(sent(app, "state").at(-1)?.expanded).toEqual({ 甲: false, 乙: true });
+  expect(sent(app, "send").length).toBe(0);
+});
+
+test("思考随生成更新，手动展开在流式回复落盘后保留且只显示一次", async () => {
+  const base = { images: [], documents: [], drafts: [], sources: [], details: [], reports: [], parts: [] };
+  let running = true, reasoning = "按月核对", stream = "", speaking = "";
+  const app = await android({ reducedMotion: true, agent: msg => {
+    if (msg.op === "preferences") return { configured: true, models: [] };
+    if (msg.op !== "state") return;
+    const expanded = (msg.expanded as Record<string, boolean>).run ?? running;
+    const process = { id: "run", thinking: true, elapsed: 680, steps: expanded ? [{ id: "step", reasoning }] : null };
+    const question = { ...base, id: "q", role: "user", text: "复盘", process: running ? process : null };
+    const answer = { ...base, id: "a", role: "assistant", text: "月报", parts: [{ text: "月报" }], process };
+    return { id: "c", runId: "run", running, stream, speaking, activity: "正在思考", ready: true, total: running ? 1 : 2,
+      images: [], documents: [], drafts: [], suggestions: [], messages: running ? [question] : [question, answer] };
+  } });
+  await app.press("六分仪助手");
+  await app.waitFor(reasoning);
+  expect(app.count("text:正在思考")).toBe(1);
+  await app.press("process-run");
+  reasoning = "按月核对并汇总";
+  stream = "正在生成月报";
+  await app.host.send("agentChanged");
+  await app.waitFor(stream);
+  expect(app.shows(reasoning)).toBe(false);
+  await app.press("process-run");
+  await app.waitFor(reasoning);
+  expect(app.layout(reasoning)!.y < app.layout(stream)!.y).toBe(true);
+  running = false;
+  stream = "";
+  await app.host.send("agentChanged");
+  await app.waitFor("月报");
+  expect(app.count("process-run")).toBe(1);
+  expect(app.layout(reasoning)!.y < app.layout("月报")!.y).toBe(true);
+  await app.press("朗读");
+  expect(sent(app, "speech")).toEqual([{ op: "speech", id: "a" }]);
+  speaking = "a";
+  await app.host.send("agentChanged");
+  await app.waitFor("停止朗读");
+  expect(app.texts().includes("停止朗读")).toBe(false);
+  await app.press("停止朗读");
+  expect(sent(app, "speech")[1]).toEqual({ op: "speech", id: "a" });
+});
+
+test("手动展开很长的思考内容时保留开头，收起后继续跟随末条消息", async () => {
+  const app = await android({ reducedMotion: true, agent: msg => {
+    if (msg.op === "preferences") return { configured: true, models: [] };
+    if (msg.op !== "state") return;
+    const steps = (msg.expanded as Record<string, boolean>).turn ?
+      [{ id: "long", reasoning: "先按日期汇总。\n".repeat(50) }] : null;
+    return { id: "long", ready: true, total: 1, running: false, images: [], documents: [], drafts: [], suggestions: [],
+      messages: [{ id: "a", text: "已完成统计。", role: "assistant", parts: [{ text: "已完成统计。" }],
+        images: [], documents: [], drafts: [], sources: [], details: [], reports: [],
+        process: { id: "turn", thinking: true, elapsed: 1250, steps } }] };
+  } });
+  await app.setViewport(360, 640);
+  await app.press("六分仪助手");
+  await app.waitFor("process-turn");
+  const top = app.layout("process-turn")!.y;
+  await app.press("process-turn");
+  expect(app.layout("process-turn")!.y).toBe(top);
+  expect(app.shows("回到底部")).toBe(true);
+  await app.press("process-turn");
+  expect(app.shows("回到底部")).toBe(false);
+  expect(app.shows("已完成统计。")).toBe(true);
+});
+
+test("引用单独预览，取消编辑恢复引文和追问，发送时才合并原文", async () => {
   const base = { images: [], documents: [], parts: [], drafts: [], sources: [], details: [], reports: [] };
-  const state = { id: "first", ready: true, running: false, total: 2, steps: [], drafts: [], documents: [], images: [],
+  const state = { id: "first", ready: true, running: false, total: 2, drafts: [], documents: [], images: [],
     lastUser: "q", messages: [{ ...base, id: "q", role: "user", text: "查账" },
       { ...base, id: "a", role: "assistant", text: "餐饮 200\n交通 100" }], stream: "", suggestions: [], input: "与上月比呢" };
   const app = await android({ agent: msg => {
@@ -1201,24 +1304,164 @@ test("助手引用保留追问，取消编辑恢复原草稿且不发送", async
   } });
   await app.press("六分仪助手");
   await app.waitFor("引用");
+  for (const action of ["复制", "编辑重发", "引用", "朗读"]) {
+    expect(app.count("role:button[" + action + "]")).toBe(action === "复制" ? 2 : 1);
+    expect(app.texts().includes(action)).toBe(false);
+  }
   await app.press("引用");
   const draft = "> 餐饮 200\n> 交通 100\n\n与上月比呢";
-  expect(app.value("composer")).toBe(draft);
+  await app.waitFor("取消引用");
+  expect(app.value("composer")).toBe("与上月比呢");
+  expect(app.texts("quote-preview")[0].includes("餐饮 200 交通 100")).toBe(true);
+  expect(app.layout("quote-preview")!.y < app.layout("composer")!.y).toBe(true);
+  await app.press("取消引用");
+  expect(app.shows("quote-preview")).toBe(false);
+  expect(app.value("composer")).toBe("与上月比呢");
+  await app.press("引用");
   await app.press("编辑重发");
+  expect(app.shows("quote-preview")).toBe(false);
   expect(app.value("composer")).toBe("查账");
   await app.type("composer", "本月");
   await app.press("取消编辑");
-  expect(app.value("composer")).toBe(draft);
+  expect(app.shows("quote-preview")).toBe(true);
+  expect(app.value("composer")).toBe("与上月比呢");
   expect(sent(app, "send").length).toBe(0);
   await app.press("发送");
   expect(sent(app, "send")[0].text).toBe(draft);
+  await app.host.send("agentAccepted", draft);
+  expect(app.value("composer")).toBe("");
+  expect(app.shows("quote-preview")).toBe(false);
+});
+
+test("历史引用与恢复的草稿分开显示原文和追问，重新编辑也不露出标记", async () => {
+  const quote = "> **本月**餐饮\n> \n> 预算还剩 200 元。\n\n";
+  const state = { id: "quoted", ready: true, running: false, total: 1, drafts: [], documents: [], images: [],
+    lastUser: "q", messages: [{ id: "q", role: "user", text: quote + "每天还有多少？", images: [], documents: [],
+      parts: [], drafts: [], sources: [], details: [], reports: [] }], suggestions: [], input: quote + "加上交通呢？" };
+  const app = await android({ reducedMotion: true, agent: msg => {
+    if (msg.op === "state") return state;
+    if (msg.op === "preferences") return { configured: true, models: [] };
+  } });
+  await app.press("六分仪助手");
+  await app.waitFor("quoted-message");
+  expect(app.shows("每天还有多少？")).toBe(true);
+  expect(app.value("composer")).toBe("加上交通呢？");
+  expect(app.texts("quoted-message")).toEqual(app.texts("quote-preview"));
+  expect(app.texts().some(t => t.includes("> ") || t.includes("**"))).toBe(false);
+  await app.press("编辑重发");
+  expect(app.value("composer")).toBe("每天还有多少？");
+  await app.press("取消引用");
+  await app.press("发送");
+  expect(sent(app, "send")[0].text).toBe("每天还有多少？");
+  await app.host.send("agentAccepted", "每天还有多少？");
+  expect(app.value("composer")).toBe("加上交通呢？");
+  expect(app.shows("quote-preview")).toBe(true);
+  await app.press("id:quote-preview >> label:查看引用");
+  await app.waitFor("编辑引用");
+  await app.press("编辑引用");
+  expect(app.value("引文")).toBe("**本月**餐饮\n\n预算还剩 200 元。");
+  await app.clear("引文");
+  await app.type("引文", "预算还剩 200 元。");
+  await app.press("保存引用");
+  await app.waitFor("quote-preview");
+  expect(app.value("composer")).toBe("加上交通呢？");
+  expect(app.texts("quote-preview")[0].includes("本月")).toBe(false);
+  expect(app.texts("quoted-message")[0].includes("本月")).toBe(true);
+  await app.press("发送");
+  expect(sent(app, "send")[1].text).toBe("> 预算还剩 200 元。\n\n加上交通呢？");
+});
+
+test("消息能滑过顶栏和输入栏背后，键盘和引用展开也不遮住末条操作", async () => {
+  const messages = Array.from({ length: 8 }, (_, i) => ({ id: "m" + i, role: "assistant", text: "答复 " + i,
+    parts: [{ text: "答复 " + i }], images: [], documents: [], drafts: [], sources: [], details: [], reports: [] }));
+  const state = { id: "scroll", ready: true, running: false, total: messages.length, drafts: [], documents: [], images: [],
+    messages, suggestions: [], input: "" };
+  const app = await android({ reducedMotion: true, agent: msg => {
+    if (msg.op === "state") return state;
+    if (msg.op === "preferences") return { configured: true, model: "deepseek-flash", models: ["deepseek-flash"] };
+  } });
+  await app.setViewport(360, 800);
+  await app.press("六分仪助手");
+  await app.waitFor("答复 7");
+  const check = () => {
+    const chat = app.layout("chat")!, bar = app.layout("composer-surface")!, last = app.layout("id:chat >> text:答复 7")!;
+    const actions = app.layout("header-actions")!;
+    expect(chat.y <= actions.y).toBe(true);
+    expect(chat.y + chat.height >= bar.y + bar.height).toBe(true);
+    expect(last.y >= actions.y + actions.height).toBe(true);
+    expect(last.y + last.height + 44 <= bar.y).toBe(true);
+  };
+  check();
+  await app.type("composer", "对比上周");
+  await app.setKeyboardHeight(300);
+  check();
+  await app.press("引用 >> nth=7");
+  await app.waitFor("quote-preview");
+  check();
+  await app.type("composer", "\n再按周汇总");
+  check();
+  await app.setKeyboardHeight(0);
+  check();
+  expect(app.shows("回到底部")).toBe(false);
+});
+
+test("助手顶栏下出现重试提示时，消息列表让出空间并在恢复后重新铺满", async () => {
+  let fail = false;
+  const app = await android({ reducedMotion: true, read: () => {
+    if (fail) throw new Error("账本读取失败");
+    return blankBook();
+  }, agent: msg => {
+    if (msg.op === "preferences") return { configured: false, model: "", models: [] };
+    if (msg.op === "state") return { id: "retry", ready: true, total: 0, images: [], documents: [], messages: [],
+      drafts: [], suggestions: [], running: false, input: "" };
+  } });
+  await app.press("六分仪助手");
+  await app.waitFor("本机查账与记账");
+  const origin = app.layout("chat")!.y;
+  fail = true;
+  await app.host.send("changed");
+  await app.waitFor("账本读取失败");
+  const buttons = app.layout("header-actions")!, retry = app.layout("重试")!;
+  expect(retry.y >= buttons.y + buttons.height).toBe(true);
+  expect(app.layout("chat")!.y >= retry.y + retry.height).toBe(true);
+  fail = false;
+  await app.press("重试");
+  await app.waitUntil(() => !app.shows("重试"));
+  expect(app.layout("chat")!.y).toBe(origin);
+});
+
+test("窄屏带引用输入多行追问时，输入栏不盖住标题且能切换模型", async () => {
+  const state = { id: "small", ready: true, running: false, total: 1, drafts: [], documents: [], images: [],
+    messages: [{ id: "a", role: "assistant", text: "上个月的账单", parts: [{ text: "上个月的账单" }], images: [],
+      documents: [], drafts: [], sources: [], details: [], reports: [] }], suggestions: [], input: "" };
+  const app = await android({ reducedMotion: true, agent: msg => {
+    if (msg.op === "state") return state;
+    if (msg.op === "preferences") return { configured: true, model: "deepseek-v4-pro", models: ["deepseek-flash", "deepseek-v4-pro"] };
+  } });
+  await app.setViewport(320, 640);
+  await app.press("六分仪助手");
+  await app.waitFor("引用");
+  const header = app.layout("header-actions")!;
+  expect(app.layout("id:chat >> text:上个月的账单")!.y > header.y + header.height).toBe(true);
+  await app.press("引用");
+  await app.setKeyboardHeight(320);
+  const lines = "一\n二\n三\n四\n五\n六";
+  await app.type("composer", lines);
+  const bar = app.layout("composer-surface")!, chat = app.layout("chat")!;
+  expect(bar.y >= header.y + header.height + 24 && bar.y + bar.height <= chat.y + chat.height).toBe(true);
+  expect(app.layout("model-chevron")!.width > 0).toBe(true);
+  await app.press("切换模型");
+  await app.waitFor("选择模型");
+  await app.back();
+  expect(app.value("composer")).toBe(lines);
+  expect(app.shows("取消引用")).toBe(true);
 });
 
 test("助手清空搜索后忽略迟到的搜索结果", async () => {
   const item = { id: "first", title: "全部对话中的记录", time: now, preview: "记录" };
   let finish: (() => void) | undefined;
   const app = await android({ agent: msg => {
-    if (msg.op === "state") return { id: "first", ready: true, running: false, total: 0, steps: [], drafts: [],
+    if (msg.op === "state") return { id: "first", ready: true, running: false, total: 0, drafts: [],
       documents: [], images: [], messages: [], stream: "", suggestions: [], input: "" };
     if (msg.op === "preferences") return { configured: true, servers: [], skills: [] };
     if (msg.op === "history") return msg.query ? new Promise(resolve => {
@@ -1242,7 +1485,7 @@ test("助手清空搜索后忽略迟到的搜索结果", async () => {
 test("单条历史也能搜索正文、置顶、改名、归档和恢复", async () => {
   const item = { id: "one", title: "上月账本", time: now, preview: "记录", pinned: false, archived: false };
   const app = await android({ agent: msg => {
-    if (msg.op === "state") return { id: "one", ready: true, running: false, total: 0, steps: [], drafts: [],
+    if (msg.op === "state") return { id: "one", ready: true, running: false, total: 0, drafts: [],
       documents: [], images: [], messages: [], stream: "", suggestions: [], input: "" };
     if (msg.op === "preferences") return { configured: true, servers: [], skills: [] };
     if (msg.op === "history") return [{ ...item, preview: msg.query === "咖啡" ? "早上的咖啡" : "记录" }];
@@ -1283,7 +1526,7 @@ test("回复中切换下一个模型，追加指令和排队发送都不会中�
   const config = { configured: true, model: "deepseek-flash", models: ["deepseek-flash", "deepseek-v4-pro"],
     servers: [], skills: [] };
   const queue: { id: string; text: string; model: string; active: boolean; steer: boolean }[] = [];
-  const state = { id: "conversation", runId: "run", ready: true, running: true, total: 1, steps: [], drafts: [],
+  const state = { id: "conversation", runId: "run", ready: true, running: true, total: 1, drafts: [],
     activeModel: "deepseek-flash", queue, images: [], documents: [], stream: "", suggestions: [], input: "",
     messages: [], approval: { id: "approval", title: "远程工具", text: "需要授权" } };
   const app = await android({ agent: msg => {
@@ -1332,7 +1575,7 @@ test("回复中切换下一个模型，追加指令和排队发送都不会中�
 });
 
 test("助手只能在点按后批准当前请求，查看对话不会自动授权", async () => {
-  const state = { id: "first", running: true, ready: true, total: 1, steps: [], drafts: [], documents: [], images: [],
+  const state = { id: "first", running: true, ready: true, total: 1, drafts: [], documents: [], images: [],
     messages: [{ id: "m", role: "assistant", text: "正在核对账目", images: [], documents: [], parts: [], drafts: [],
       sources: [], details: [], reports: [] }], stream: "", suggestions: [], input: "",
     approval: { id: "approve-once", title: "读取远程清单", text: "仅本次读取" } };

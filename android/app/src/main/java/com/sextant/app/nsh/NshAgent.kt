@@ -77,8 +77,9 @@ internal class NshAgent(
 
   private fun state(args: JsonObject): Map<String, Any?> {
     val limit = args["limit"]?.jsonPrimitive?.int?.coerceAtLeast(10) ?: 40
+    val expanded = args["expanded"]?.jsonObject?.mapValues { it.value.jsonPrimitive.boolean }.orEmpty()
     val conversation = agent.state.value
-    return conversation.presentation(limit) + mapOf(
+    return conversation.presentation(limit, expanded) + mapOf(
       "ready" to agent.ready.value, "id" to agent.conversationId.value,
       "problem" to agent.error.value, "approval" to prompt(), "speaking" to speaking,
       "images" to files.images.toList(), "documents" to files.documents.map { it.fields() },

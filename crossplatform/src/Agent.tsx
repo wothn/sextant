@@ -1,10 +1,11 @@
-import { cleanup, computed, effect, Keyboard, reduceMotion, Scroll, signal, Text, View, type ScrollRef } from "nsh";
+import { cleanup, computed, effect, Keyboard, reduceMotion, Scroll, signal, Text, View, type InputRef, type ScrollRef } from "nsh";
 import { AgentComposer, ComposerMenu } from "./AgentComposer";
 import { money, timestamp } from "./domain";
 import { errorText, type LedgerState } from "./ledger";
 import { AssistantSettings, configState, importSkill, openSkill, type Skill } from "./AssistantSettings";
-import { call, ChatMessage, DraftCard, Markdown, Picture, type Attachment, type Draft, type Message } from "./AgentMessage";
-import { between, Button, Cell, Circle, Empty, Field, glass, Hint, Line, PageBody, palette, Panel, row, Title } from "./ui";
+import { call, ChatMessage, DraftCard, Markdown, Picture, QuotePreview, quotePrefix, splitQuote,
+  type Attachment, type Draft, type Message } from "./AgentMessage";
+import { between, Button, Cell, Circle, Empty, Field, glass, headerHeight, Hint, Line, PageBody, palette, Panel, row, Title } from "./ui";
 import { quickDraft } from "./quick";
 
 type Props = { s: LedgerState };
@@ -14,7 +15,6 @@ interface Session {
   id?: string; ready: boolean; running: boolean; runId?: string; status: string; activity: string; temporary: boolean;
   messages: Message[]; drafts: Draft[]; lastUser?: string; images: string[]; documents: Attachment[]; input: string;
   total: number; stream: string; speaking?: string; error?: string; problem?: string; importing: boolean; submitting: boolean;
-  steps: { title: string; status: string; summary: string; elapsed: number }[];
   approval?: { id: string; title: string; text: string };
   proposal?: Skill & { run: string }; suggestions: { name: string; url: string }[];
 }
@@ -159,19 +159,30 @@ function History(props: Props) {
 function Chat(props: Props) {
   const s = props.s;
   const n = s.native!, config = configState(s);
-  const state = signal<Session | null>(null), input = signal(""), editing = signal("");
+  const state = signal<Session | null>(null), draft = signal(splitQuote("")), editing = signal("");
+  const input = () => draft().text;
+  const quoted = computed(() => draft().quote);
+  const prefix = computed(() => quotePrefix(quoted()));
+  const outgoing = () => prefix() + input();
+  // Extend only the scroll view under the header. Keep the composer and
+  // follow-to-bottom calculations in the visible area below it.
+  const topInset = () => s.error() ? 0 : headerHeight;
+  const composerHeight = signal(68), chatHeight = signal(0), extrasHeight = signal(0);
   const panel = signal<"attachment" | "model" | null>(null);
-  const showSteps = signal(false);
+  let expanded: Record<string, boolean> = {};
+  let revealing: string | undefined;
   const follow = signal(true);
   let scroll: ScrollRef | undefined, alive = true, loading = false, pending = false, limit = 40;
   let dragging = false, lastY = 0, inputTimer: ReturnType<typeof setTimeout> | undefined;
-  let beforeEdit = "";
+  let beforeEdit = splitQuote(""), editor: InputRef | undefined;
   const problem = () => state()?.problem || state()?.error;
   const attachments = () => !!(state()?.images.length || state()?.documents.length);
   const empty = () => state()?.total === 0 && !state()?.running;
   const configured = () => config()?.configured === true;
   const queue = () => state()?.queue ?? [];
   const queueOpen = signal(false);
+  const scheduling = () => !!state()?.running && !!input().trim() && configured();
+  const extras = () => !!(queue().length || editing() || state()?.importing || attachments() || quoted() || scheduling());
   function selectModel(model: string) {
     const current = config();
     if (!current || model === current.model) return;
@@ -182,47 +193,73 @@ function Chat(props: Props) {
   function cancelEdit() {
     if (state()?.submitting) return;
     editing.set("");
-    remember(beforeEdit);
+    remember(beforeEdit.text, beforeEdit.quote);
   }
   function bottom(animated = true) {
     follow.set(true);
     scroll?.scrollToEnd({ animated: animated && !reduceMotion() });
+  }
+  function expand(runId: string, open: boolean) {
+    expanded[runId] = open;
+    revealing = open ? runId : undefined;
+    void load();
+  }
+  function layoutChat(height: number) {
+    // Keep the beginning of an explicitly opened process in view, even when
+    // the last reply was previously at the bottom of the chat.
+    if (revealing && state()?.messages.some(m => m.process?.steps && m.process.id === revealing)) {
+      revealing = undefined;
+      if (chatHeight()) follow.set(height - chatHeight() - lastY < 24);
+    } else if (chatHeight() && height <= chatHeight()) {
+      follow.set(true);
+    } else if (follow() && !dragging) bottom(false);
   }
   async function load() {
     if (!alive) return;
     if (loading) { pending = true; return; }
     loading = true;
     try {
-      const next = await n.agent<Session>("state", { limit });
+      const next = await n.agent<Session>("state", { limit, expanded });
       if (!alive) return;
       const old = state();
+      if (old?.id !== next.id) { expanded = {}; revealing = undefined; }
       if (!old || (old.id !== next.id && old.ready && !next.running)) {
-        input.set(next.input ?? "");
+        draft.set(splitQuote(next.input ?? ""));
         editing.set(""); panel.set(null); queueOpen.set(false); follow.set(true);
-      } else if (next.input && next.input !== old.input && !inputTimer && !editing()) input.set(next.input);
+      } else if (next.input && next.input !== old.input && !inputTimer && !editing() && next.input !== outgoing()) {
+        draft.set(splitQuote(next.input));
+      }
       state.set(next);
     } catch (e) { if (alive) s.error.set(errorText(e)); }
     finally { loading = false; if (pending && alive) { pending = false; void load(); } }
   }
-  function remember(text: string) {
-    input.set(text);
+  function remember(text: string, quote = quoted()) {
+    draft.set({ text, quote });
     if (editing()) return;
     clearTimeout(inputTimer);
-    inputTimer = setTimeout(() => { inputTimer = undefined; void call(s, "input", { text }); }, 120);
+    const value = outgoing();
+    inputTimer = setTimeout(() => { inputTimer = undefined; void call(s, "input", { text: value }); }, 120);
+  }
+  function updateQuote(text: string) {
+    const excerpt = text.trim().replace(/\r\n?/g, "\n");
+    if (quotePrefix(excerpt).length + Math.max(1, input().length) > 6000) {
+      s.toast("引文和追问合计不能超过 6000 字，请缩短引文"); return false;
+    }
+    remember(input(), excerpt);
+    return true;
   }
   function quote(text: string) {
-    const excerpt = text.trim().replace(/\r\n?/g, "\n");
-    const combined = excerpt.split("\n").map(line => "> " + line).join("\n") + "\n\n" + input();
-    if (combined.length > 6000) { s.toast("引用后超过 6000 字，请复制所需片段"); return; }
-    remember(combined);
+    if (!updateQuote(text)) return;
     panel.set(null);
+    editor?.focus();
     bottom();
   }
   const off = n.on("agentChanged", load);
   const accepted = n.on<string>("agentAccepted", text => {
-    const restore = editing() ? beforeEdit : "";
+    const restore = editing() ? beforeEdit : splitQuote("");
     editing.set("");
-    remember(input() === text ? restore : input());
+    if (outgoing() === text) remember(restore.text, restore.quote);
+    else remember(input());
     panel.set(null); bottom();
   });
   void call(s, "visible", { value: true });
@@ -230,12 +267,12 @@ function Chat(props: Props) {
   cleanup(() => {
     alive = false; off(); accepted();
     clearTimeout(inputTimer);
-    void n.agent("input", { text: editing() ? beforeEdit : input() });
+    void n.agent("input", { text: editing() ? quotePrefix(beforeEdit.quote) + beforeEdit.text : outgoing() });
     void n.agent("visible", { value: false });
   });
   function prepareLocal() {
     const text = input();
-    localEntry(s, text, () => { if (input() === text) remember(""); });
+    localEntry(s, text, () => { if (input() === text) remember("", ""); });
   }
   function send(mode?: "steer" | "queue" | "interrupt") {
     const data = state();
@@ -246,7 +283,7 @@ function Chat(props: Props) {
     if (!configured()) { s.go({ page: "agentModel" }); return; }
     Keyboard.dismiss();
     panel.set(null);
-    const text = input();
+    const text = outgoing();
     if (mode === "queue" || mode === "steer") {
       void call(s, "send", { id: data.id, text, mode, runId: data.runId });
       return;
@@ -261,8 +298,11 @@ function Chat(props: Props) {
   }
   function pick(kind: string) { Keyboard.dismiss(); void call(s, "pick", { kind }); }
   function approve(approve: boolean) { void call(s, "approve", { id: state()?.approval?.id, approve }); }
-  return <View style={{ flex: 1, gap: 6, width: "100%", maxWidth: 660, alignSelf: "center" }}>
-    <Scroll ref={ref => { scroll = ref; }} style={{ flex: 1 }} testID="chat" keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled"
+  return <View style={{ flex: 1, width: "100%", maxWidth: 660, alignSelf: "center" }}>
+    <Scroll ref={ref => { scroll = ref; }} style={{ flex: 1, marginTop: -topInset() }} testID="chat"
+      keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled"
+      scrollbarInset={{ top: topInset(), bottom: composerHeight() + 20 }}
+      onLayout={e => { chatHeight.set(e.bounds.size.height - topInset()); if (follow() && !dragging) bottom(false); }}
       onScrollDragStart={e => { dragging = true; lastY = e.offset.y; }}
       onScrollDragEnd={() => { dragging = false; }}
       onScroll={e => {
@@ -270,8 +310,8 @@ function Chat(props: Props) {
         else if (dragging && e.offset.y < lastY) follow.set(false);
         lastY = e.offset.y;
       }}>
-      <View style={{ gap: 16, paddingHorizontal: 18, paddingVertical: 10 }}
-        onLayout={() => { if (follow() && !dragging) bottom(false); }}>
+      <View style={{ gap: 16, paddingHorizontal: 18, paddingTop: topInset() + 10, paddingBottom: composerHeight() + 24 }}
+        onLayout={e => layoutChat(e.bounds.size.height - topInset())}>
         <If when={empty()}>
           <Empty icon="agent" text={configured() ? "想聊点什么？" : "本机查账与记账"}
             detail={configured() ? "可以查账、整理报告，或先帮你拟一笔流水。" : "输入「午餐」查流水，或用「午餐 26.5」生成草稿。"} />
@@ -291,19 +331,15 @@ function Chat(props: Props) {
         </If>
         <Each of={state()?.messages ?? []} key={m => m.id}>{m => (
           <ChatMessage s={s} message={m()} speaking={state()?.speaking === m().id} running={!!state()?.running}
+            expand={expand} activity={state()?.running && !state()?.stream && state()?.runId === m().process?.id ? state()?.activity : undefined}
             canQuote={configured() && !editing() && !state()?.submitting} quote={() => quote(m().text)}
             editable={!editing() && !attachments() && !state()?.importing && !state()?.submitting && !state()?.running && state()?.lastUser === m().id}
-            edit={() => { beforeEdit = input(); editing.set(m().id); input.set(m().text); panel.set(null); }} />
+            edit={body => { beforeEdit = draft(); editing.set(m().id); draft.set(body); panel.set(null); }} />
         )}</Each>
         <Each of={state()?.drafts ?? []} key={d => d.id}>{d => <DraftCard s={s} draft={d()} running={!!state()?.running} />}</Each>
-        <If when={state()?.steps.length}>
-          <Cell label={state()?.activity || "处理过程"} value={showSteps() ? "收起" : "展开"} press={() => showSteps.update(x => !x)} />
-          <If when={showSteps()}><Each of={state()?.steps ?? []}>{step => (
-            <Hint text={step().title + (step().elapsed ? " · " + (step().elapsed / 1000).toFixed(1) + " 秒" : "") +
-              (step().summary ? "\n" + step().summary : "")} />
-          )}</Each></If>
+        <If when={state()?.running && !state()?.stream && !state()?.messages.at(-1)?.process}>
+          <Hint text={state()?.activity || "正在输入…"} />
         </If>
-        <If when={state()?.running && !state()?.stream}><Hint text={state()?.activity || "正在输入…"} /></If>
         <If when={state()?.stream}><Markdown s={s} text={state()?.stream ?? ""} /></If>
         <If when={state()?.approval}>
           <Panel>
@@ -332,67 +368,90 @@ function Chat(props: Props) {
         </If>
       </View>
     </Scroll>
-    <If when={!follow()}><View style={{ alignSelf: "center" }}><Button label="回到底部" small icon="down" press={() => bottom()} /></View></If>
-    <View style={{ ...glass(), padding: 10, borderRadius: 30, marginHorizontal: 14, marginBottom: 12, gap: 7 }}>
-      <If when={queue().length}>
-        <Button small label={(queueOpen() ? "收起" : state()?.running ? "队列" : "已暂停") + " · " + queue().length}
-          press={() => { Keyboard.dismiss(); queueOpen.update(v => !v); }} />
-      </If>
-      <If when={queueOpen() && queue().length}>
-        <Scroll style={{ maxHeight: 156 }} keyboardShouldPersistTaps="handled">
-          <View style={{ paddingHorizontal: 6, gap: 6 }}>
-            <Each of={queue()} key={item => item.id}>{item => (
-              <View style={row}>
-                <View style={{ flex: 1, gap: 2 }}>
-                  <Hint text={(item().active ? item().steer ? "待追加" : "排队中" : "已暂停") + " · " + item().model} />
-                  <Text style={{ fontSize: 14, color: palette().ink, numberOfLines: 3 }}>{item().text}</Text>
+    <If when={!follow()}><View style={{ position: "absolute", bottom: composerHeight() + 22, alignSelf: "center" }}>
+      <Circle label="回到底部" size={38} icon="down" press={() => bottom()} />
+    </View></If>
+    <View testID="composer-surface" onLayout={e => composerHeight.set(Math.ceil(e.bounds.size.height))}
+      style={{ ...glass(), position: "absolute", left: 14, right: 14, bottom: 12, padding: 10, borderRadius: 31, gap: 7 }}>
+      <If when={extras()}>
+        <Scroll style={{ maxHeight: Math.max(44, chatHeight() - 160) }} keyboardShouldPersistTaps="handled"
+          onLayout={e => extrasHeight.set(Math.ceil(e.bounds.size.height))}>
+          <View style={{ gap: 7 }}>
+            <If when={queue().length}>
+              <Button small label={(queueOpen() ? "收起" : state()?.running ? "队列" : "已暂停") + " · " + queue().length}
+                press={() => { Keyboard.dismiss(); queueOpen.update(v => !v); }} />
+            </If>
+            <If when={queueOpen() && queue().length}>
+              <Scroll style={{ maxHeight: 156 }} keyboardShouldPersistTaps="handled">
+                <View style={{ paddingHorizontal: 6, gap: 6 }}>
+                  <Each of={queue()} key={item => item.id}>{item => (
+                    <View style={row}>
+                      <View style={{ flex: 1, gap: 2 }}>
+                        <Hint text={(item().active ? item().steer ? "待追加" : "排队中" : "已暂停") + " · " + item().model} />
+                        <Text style={{ fontSize: 14, color: palette().ink, numberOfLines: 3 }}>{splitQuote(item().text).text}</Text>
+                      </View>
+                      <Circle plain size={36} icon="close" label={"移出队列 · " + splitQuote(item().text).text.slice(0, 24)}
+                        press={() => call(s, "removeQueued", { id: item().id })} />
+                    </View>
+                  )}</Each>
                 </View>
-                <Circle plain size={36} icon="close" label={"移出队列 · " + item().text.slice(0, 24)}
-                  press={() => call(s, "removeQueued", { id: item().id })} />
-              </View>
-            )}</Each>
-          </View>
-        </Scroll>
-        <If when={!state()?.running}>
-          <If when={state()?.awaitingDraft} else={<Button small primary label="按顺序继续发送" press={() => call(s, "resumeQueue", { id: queue()[0]?.id })} />}>
-            <Hint text="请先确认或拒绝草稿，再继续发送。" />
-          </If>
-        </If>
-      </If>
-      <If when={editing()}>
-        <View style={between}><Hint text="正在编辑上一条消息" /><Button small label="取消编辑" disabled={state()?.submitting}
-          press={cancelEdit} /></View>
-      </If>
-      <If when={state()?.importing}><Hint text="正在导入附件…" /></If>
-      <If when={attachments()}>
-        <Scroll horizontal style={{ maxHeight: 100 }}>
-          <View style={row}>
-            <Each of={state()?.images ?? []} key={id => id}>{id => (
-              <View><Picture s={s} id={id()} /><View style={{ position: "absolute", right: 0, top: 0 }}>
-                <Circle icon="close" label="移除图片" size={30} press={() => call(s, "remove", { id: id() })} />
-              </View></View>
-            )}</Each>
-            <Each of={state()?.documents ?? []} key={doc => doc.id}>{doc => (
-              <View style={{ gap: 4, maxWidth: 210 }}>
-                <Text style={{ fontSize: 14, color: palette().ink, numberOfLines: 1 }}>{doc().name}</Text>
+              </Scroll>
+              <If when={!state()?.running}>
+                <If when={state()?.awaitingDraft} else={<Button small primary label="按顺序继续发送" press={() => call(s, "resumeQueue", { id: queue()[0]?.id })} />}>
+                  <Hint text="请先确认或拒绝草稿，再继续发送。" />
+                </If>
+              </If>
+            </If>
+            <If when={editing()}>
+              <View style={between}><Hint text="正在编辑上一条消息" /><Button small label="取消编辑" disabled={state()?.submitting}
+                press={cancelEdit} /></View>
+            </If>
+            <If when={state()?.importing}><Hint text="正在导入附件…" /></If>
+            <If when={attachments()}>
+              <Scroll horizontal style={{ maxHeight: 100 }}>
                 <View style={row}>
-                  <Button label={doc().local ? "本机分析" : "云端解析"} small disabled={!doc().canUseLocal}
-                    press={() => call(s, "local", { id: doc().id })} />
-                  <Circle label="移除文件" icon="close" size={32} press={() => call(s, "remove", { id: doc().id })} />
+                  <Each of={state()?.images ?? []} key={id => id}>{id => (
+                    <View><Picture s={s} id={id()} /><View style={{ position: "absolute", right: 0, top: 0 }}>
+                      <Circle icon="close" label="移除图片" size={30} press={() => call(s, "remove", { id: id() })} />
+                    </View></View>
+                  )}</Each>
+                  <Each of={state()?.documents ?? []} key={doc => doc.id}>{doc => (
+                    <View style={{ gap: 4, maxWidth: 210 }}>
+                      <Text style={{ fontSize: 14, color: palette().ink, numberOfLines: 1 }}>{doc().name}</Text>
+                      <View style={row}>
+                        <Button label={doc().local ? "本机分析" : "云端解析"} small disabled={!doc().canUseLocal}
+                          press={() => call(s, "local", { id: doc().id })} />
+                        <Circle label="移除文件" icon="close" size={32} press={() => call(s, "remove", { id: doc().id })} />
+                      </View>
+                    </View>
+                  )}</Each>
                 </View>
+              </Scroll>
+            </If>
+            <If when={state()?.images.length || state()?.documents.some(doc => !doc.local)}>
+              <Hint text="发送时，图片和标为云端解析的文件将交给 DeepSeek 处理。" />
+            </If>
+            <If when={quoted()}>
+              <QuotePreview s={s} text={quoted()} update={updateQuote} compact={chatHeight() < 300} />
+            </If>
+            <If when={scheduling()}>
+              <Hint text={"追加到当前任务" + (state()?.activeModel ? "（" + state()?.activeModel + "）" : "") + "，或等回复结束后另发。"} />
+              <View style={{ ...row, flexWrap: "wrap" }}>
+                <Button small grow primary label="追加指令" disabled={state()?.submitting} press={() => send("steer")} />
+                <Button small grow label="排队发送" disabled={state()?.submitting} press={() => send("queue")} />
+                <Button small plain label="中断重发" disabled={state()?.submitting} press={() => send("interrupt")} />
               </View>
-            )}</Each>
+            </If>
           </View>
         </Scroll>
-      </If>
-      <If when={state()?.images.length || state()?.documents.some(doc => !doc.local)}>
-        <Hint text="发送时，图片和标为云端解析的文件将交给 DeepSeek 处理。" />
       </If>
       <AgentComposer value={input()} change={remember} editing={!!editing()} running={!!state()?.running}
+        editorRef={ref => { editor = ref; }} limit={6000 - prefix().length}
+        availableHeight={chatHeight() - (extras() ? extrasHeight() + 7 : 0)}
         active={s.top().page === "agent" && !s.sheet() && !panel() && !s.prompt()}
         hasAttachments={attachments()} sendLabel={configured() || attachments() ? "发送" : "生成草稿"}
-        placeholder={state()?.running ? "补充要求或排队提问" : attachments() ? "补充说明，或直接发送附件" :
-          configured() ? "想聊点什么…" : "输入关键词或用途和金额"}
+        placeholder={quoted() ? "写下你的追问…" : state()?.running ? "补充要求或排队提问" : attachments() ? "补充说明或直接发送" :
+          configured() ? "想聊点什么…" : "查账或记一笔…"}
         onFocus={() => queueOpen.set(false)} cancelEdit={cancelEdit}
         attachment={<ComposerMenu label="添加附件" open={panel() === "attachment"}
           change={open => { queueOpen.set(false); panel.set(open ? "attachment" : null); }}
@@ -401,7 +460,7 @@ function Chat(props: Props) {
         send={() => send()} stop={() => call(s, "stop")}>
         <ComposerMenu label="切换模型" title="选择模型" open={panel() === "model"}
           change={open => panel.set(open ? "model" : null)}
-          caption={(state()?.running ? "下一条 · " : "") + (config()?.model || "切换模型") + "  ⌄"}
+          caption={(state()?.running ? "下一条 · " : "") + (config()?.model || "切换模型")}
           items={(config()?.models ?? []).map(label => ({ label, selected: label === config()?.model }))}
           choose={item => selectModel(item.label)} />
         <If when={!editing() && !state()?.running && !attachments() && input().trim()}>
@@ -409,14 +468,6 @@ function Chat(props: Props) {
           <If when={configured()}><Circle label="在本机生成草稿" plain icon="edit" press={prepareLocal} /></If>
         </If>
       </AgentComposer>
-      <If when={state()?.running && input().trim() && configured()}>
-        <Hint text={"追加到当前任务" + (state()?.activeModel ? "（" + state()?.activeModel + "）" : "") + "，或等回复结束后另发。"} />
-        <View style={{ ...row, flexWrap: "wrap" }}>
-          <Button small grow primary label="追加指令" disabled={state()?.submitting} press={() => send("steer")} />
-          <Button small grow label="排队发送" disabled={state()?.submitting} press={() => send("queue")} />
-          <Button small plain label="中断重发" disabled={state()?.submitting} press={() => send("interrupt")} />
-        </View>
-      </If>
     </View>
   </View>;
 }

@@ -3,7 +3,7 @@ import { cleanup, computed, effect, fontScale, Keyboard, keyboardFrame, reduceMo
 import { Input, Popover } from "nsh/base";
 import { BackHandler } from "nsh/mobile";
 import { Icon } from "./icons";
-import { center, Circle, palette, press, row, usableWidth } from "./ui";
+import { center, Circle, isDark, palette, press, row, usableWidth } from "./ui";
 
 type MenuItem = { label: string; icon?: string; selected?: boolean };
 
@@ -16,9 +16,17 @@ export function ComposerMenu(p: {
     style={p.caption ? { flex: 1, height: 44 } : { width: 44, height: 44 }}
     trigger={<View testID={p.label} role="button" accessibilityLabel={p.label} accessibilityState={{ expanded: p.open }}
       pressedStyle={press()} onPress={() => p.change(!p.open)}
-      style={{ ...center, height: 44, width: "100%", paddingHorizontal: 6, alignItems: p.caption ? "flex-start" : "center" }}>
+      style={{ ...row, height: 44, width: "100%", paddingHorizontal: p.caption ? 2 : 6, gap: 4,
+        justifyContent: p.caption ? "flex-start" : "center" }}>
       <If when={p.caption} else={<Icon name="plus" size={27} color={palette().ink} />}>
-        <Text style={{ fontSize: 14, color: palette().ink, fontWeight: "600", numberOfLines: 1 }}>{p.caption}</Text>
+        <Text adjustsFontSizeToFit minimumFontScale={0.85}
+          style={{ flexShrink: 1, fontSize: 14, color: palette().ink, fontWeight: "600",
+            numberOfLines: 1, textOverflow: "ellipsis-middle" }}>{p.caption}</Text>
+        <View testID="model-chevron" style={{ ...center, flexShrink: 0, pointerEvents: "none",
+          transform: p.open ? "rotate(180deg)" : "rotate(0deg)", transitionProperty: "transform",
+          transitionDuration: reduceMotion() ? 0 : 150 }}>
+          <Icon name="down" size={16} weight={2} color={palette().ink} />
+        </View>
       </If>
     </View>}
     popupStyle={{ width: Math.min(usableWidth() - 24, p.caption ? 276 : 188), padding: 6, borderRadius: 18,
@@ -103,6 +111,7 @@ function expansion(focused: () => boolean, editing: () => boolean, blur: () => v
 
 export function AgentComposer(p: {
   value: string; placeholder: string; editing: boolean; running: boolean; hasAttachments: boolean;
+  editorRef: (ref: InputRef) => void; limit: number; availableHeight: number;
   sendLabel: string; change: (text: string) => void; attachment: JSX.Element; send: () => void; stop: () => void;
   onFocus: () => void; cancelEdit: () => void; active: boolean; children?: JSX.Element;
 }) {
@@ -123,8 +132,9 @@ export function AgentComposer(p: {
   const line = () => Math.ceil(22 * fontScale());
   const height = computed(() => {
     const single = Math.max(46, line() + 22);
-    const room = Math.max(single, windowSize().height - keyboardFrame().height - 190);
-    return Math.min(room, single + 4 * line() * progress(), Math.max(single, Math.ceil(content()) + 22));
+    // Keep the toolbar, outer insets and at least one chat row above the IME.
+    const lines = Math.max(0, Math.min(4, Math.floor((p.availableHeight - 140 - single) / line())));
+    return Math.min(single + lines * line() * progress(), Math.max(single, Math.ceil(content()) + 22));
   });
   const inset = () => Math.round(49 * (1 - progress()));
   const submit = () => {
@@ -132,12 +142,13 @@ export function AgentComposer(p: {
     else p.send();
   };
   return <View testID="composer-layout" style={{ height: height() + Math.round(48 * progress()) }}>
-    <Input ref={ref => { editor = ref; }} testID="composer" value={p.value} onChange={e => p.change(e.value)}
-      multiline={focused() || p.editing || progress() > 0} maxLength={6000} placeholder={p.placeholder} accessibilityLabel="消息"
+    <Input ref={ref => { editor = ref; p.editorRef(ref); }} testID="composer" value={p.value} onChange={e => p.change(e.value)}
+      multiline={focused() || p.editing || progress() > 0} maxLength={p.limit} placeholder={p.placeholder} accessibilityLabel="消息"
       onFocus={() => { focused.set(true); p.onFocus(); }} onBlur={() => focused.set(false)}
       onContentSizeChange={e => content.set(e.size.height)}
       style={{ height: height(), marginLeft: left() ? inset() : 0, marginRight: inset(), paddingVertical: 11,
-        paddingHorizontal: 7, lineHeight: 22, fontSize: 16, color: palette().ink, placeholderColor: palette().subtle }} />
+        paddingHorizontal: 7, lineHeight: 22, fontSize: 16, color: palette().ink,
+        placeholderColor: isDark() ? "#C4C6CA" : "#494B50" }} />
     <View style={{ ...row, position: "absolute", left: 0, right: 0, bottom: 0, height: 46, gap: 3, pointerEvents: "box-none" }}>
       <If when={left()}>{p.attachment}</If>
       <View style={{ ...row, flex: 1, gap: 2, pointerEvents: "box-none" }}>

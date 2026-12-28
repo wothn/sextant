@@ -37,11 +37,30 @@ private fun AgentDraft.card(): Map<String, Any?> {
     })
 }
 
-internal fun AgentConversation.presentation(limit: Int): Map<String, Any?> {
+// The trace is already bounded by AgentTraceRecorder. Only send the display fields
+// for open rows, never the protocol, raw tool calls or a second copy of the reply.
+private fun List<AgentTraceEntry>.process(expanded: Boolean): Map<String, Any?>? {
+  val entries = filter { it.kind == "tool" || it.kind == "model" && (it.reasoning.isNotBlank() || it.summary.isNotBlank()) }
+  if (entries.isEmpty()) return null
+  return mapOf(
+    "id" to first().runId, "elapsed" to sumOf { it.elapsedMillis },
+    "thinking" to entries.any { it.kind == "model" && it.reasoning.isNotBlank() },
+    "steps" to if (!expanded) null else entries.map { entry ->
+      mapOf("id" to entry.id, "status" to entry.status, "summary" to entry.summary,
+        "tool" to entry.title.takeIf { entry.kind == "tool" },
+        "reasoning" to entry.reasoning.takeIf { entry.kind == "model" },
+        "elapsed" to entry.elapsedMillis, "truncated" to entry.truncated)
+    })
+}
+
+internal fun AgentConversation.presentation(limit: Int, expanded: Map<String, Boolean> = emptyMap()): Map<String, Any?> {
   val all = agentVisibleMessages(messages)
   val groups = agentDraftsByMessage(all, drafts)
   val visible = all.takeLast(limit)
-  val events = trace.filter { it.runId == runId }
+  val byRun = trace.groupBy { it.runId }
+  // A turn ends at the latest user/steering message until the assistant reply
+  // arrives. Anchor to the reply itself so paging out the question is safe.
+  val lastByRun = visible.associateBy { it.runId }
   return mapOf(
     "total" to all.size, "running" to running, "runId" to runId, "status" to status,
     "activeModel" to messages.lastOrNull { it.runId == runId && it.role == "user" }?.model,
@@ -50,14 +69,16 @@ internal fun AgentConversation.presentation(limit: Int): Map<String, Any?> {
       "steer" to item.steer, "active" to (running && item.owner == runId)) },
     "activity" to activity, "temporary" to temporaryMemory, "error" to error,
     "stream" to if (running || status in setOf("interrupted", "failed", "cancelled"))
-      stickerPreview(agentStreamPreview(events, running), running) else "",
-    "steps" to events.map { mapOf("title" to it.title, "status" to it.status,
-      "summary" to it.summary, "elapsed" to it.elapsedMillis) },
+      stickerPreview(agentStreamPreview(byRun[runId].orEmpty(), running), running) else "",
     "lastUser" to all.lastOrNull { it.role == "user" || it.role == "steering" }?.takeIf { it.role == "user" }?.id,
     "messages" to visible.map { message ->
       val cards = groups[message.id].orEmpty()
+      val process = message.runId?.takeIf { lastByRun[it] === message }?.let { run ->
+        byRun[run]?.process(expanded[run] ?: (running && run == runId))
+      }
       mapOf("id" to message.id, "role" to if (message.role == "steering") "user" else message.role,
         "text" to message.text, "model" to message.model, "steering" to (message.role == "steering"),
+        "process" to process,
         "parts" to message.displayParts(cards.isEmpty()).map { mapOf("text" to it.text, "sticker" to it.sticker) },
         "images" to message.images, "documents" to message.documents.map { it.fields() },
         "sources" to message.sources.map { mapOf("title" to it.title, "url" to it.url) },
