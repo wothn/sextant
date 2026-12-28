@@ -5,7 +5,7 @@ import { groupDays, inRange, sum } from "./insights";
 import type { LedgerState } from "./ledger";
 import { emptyFilter, type Entry } from "./model";
 import { Icon, categorySymbol } from "./icons";
-import { between, Button, center, Circle, Empty, Hint, Line, numeric, palette, Panel, press, row, Title } from "./ui";
+import { between, Button, center, Empty, GlassButtonGroup, Hint, Line, numeric, palette, Panel, press, row, Title } from "./ui";
 
 type Props = { s: LedgerState };
 function entryAmount(entry: Entry) {
@@ -17,14 +17,15 @@ function entryAmount(entry: Entry) {
 export function MonthPicker(p: Props) {
   const step = (offset: number) => p.s.selectMonth(plusMonths(p.s.anchor(), offset));
   return <View style={between}>
-    <View role="button" accessibilityLabel="回到本月" onPress={() => p.s.selectMonth(Date.now())} style={row}>
-      <Text style={{ color: palette().ink, fontSize: 20, fontWeight: "650" }}>{period(p.s.anchor()).label}</Text>
+    <View role="button" accessibilityLabel="回到本月" onPress={() => p.s.selectMonth(Date.now())} style={{ ...row, flexShrink: 1 }}>
+      <Text adjustsFontSizeToFit minimumFontScale={0.8} style={{ color: palette().ink, fontSize: 20, fontWeight: "650",
+        flexShrink: 1, numberOfLines: 1 }}>{period(p.s.anchor()).label}</Text>
       <If when={period(p.s.now()).start !== period(p.s.anchor()).start}><Hint text="回到本月" /></If>
     </View>
-    <View style={{ ...row, gap: 0 }}>
-      <Circle label="上个月" icon="back" press={() => step(-1)} plain size={40} />
-      <Circle label="下个月" icon="next" press={() => step(1)} plain size={40} />
-    </View>
+    <GlassButtonGroup id="month-actions" buttons={[
+      { label: "上个月", icon: "back", press: () => step(-1) },
+      { label: "下个月", icon: "next", press: () => step(1) },
+    ]} />
   </View>;
 }
 

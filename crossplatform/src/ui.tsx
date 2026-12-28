@@ -1,4 +1,4 @@
-import { colorScheme, reduceMotion, safeArea, Scroll, signal, Text, View, windowSize, type JSX, type Signal, type ViewStyle, type KeyboardType } from "nsh";
+import { colorScheme, platform, reduceMotion, safeArea, Scroll, signal, Text, View, windowSize, type JSX, type Signal, type ViewStyle, type KeyboardType } from "nsh";
 import { Input } from "nsh/base";
 import { Icon } from "./icons";
 import type { LedgerState, Option } from "./ledger";
@@ -24,17 +24,33 @@ export function sideNavigation() {
   return w >= 640 && h >= 310 && (w > h || w >= 880);
 }
 export const row = { flexDirection: "row", alignItems: "center", gap: 10 } as const;
+export const headerHeight = 62;
 export const between = { ...row, justifyContent: "space-between" } as const;
 export const center = { justifyContent: "center", alignItems: "center" } as const;
 export const numeric = { fontVariant: "tabular-nums", fontWeight: "600" } as const;
 export const press = () => reduceMotion() ? { opacity: 0.7 } : { opacity: 0.8, transform: "scale(0.96)" };
+// NSH falls back to a plain blur on older systems. Keep the stronger fill
+// there so text remains legible over a message of the opposite color.
+const osVersion = parseInt(platform.version, 10);
+const nativeGlass = platform.os === "android" ? osVersion >= 33 :
+  (platform.os === "ios" || platform.os === "macos") && osVersion >= 26;
 export const glass = (interactive = false): ViewStyle => ({
   glassEffect: interactive && !reduceMotion() ? "regular interactive" : "regular",
   glassTintColor: palette().tint, backdropFilter: "blur(22px)",
-  backgroundColor: palette().glass, borderWidth: 0.8, borderColor: palette().rim,
+  backgroundColor: nativeGlass ? (isDark() ? "#191A1B94" : "#FFFFFF55") : palette().glass,
+  borderWidth: 0.8, borderColor: palette().rim,
   boxShadow: `0 6px 22px ${palette().shadow}, inset 0 1px 0 ${palette().rim}`,
   borderCurve: "continuous",
 });
+function buttonGlass(interactive = false): ViewStyle {
+  const base = glass(interactive);
+  if (!nativeGlass) return base;
+  return { ...base, glassTintColor: isDark() ? palette().tint : "#FFFFFF24",
+    backgroundColor: isDark() ? "#191A1B25" : "#FFFFFF20",
+    borderColor: isDark() ? "#FFFFFF32" : "#FFFFFFC0",
+    boxShadow: isDark() ? "0 4px 14px #00000038, inset 0 1px 1px #FFFFFF18"
+      : "0 4px 14px #20253512, inset 0 1px 1px #FFFFFFA0" };
+}
 
 export function Panel(p: { children?: JSX.Element; padding?: number; gap?: number; style?: ViewStyle }) {
   return <View style={{ padding: p.padding ?? 18, gap: p.gap ?? 14, borderRadius: 25, borderCurve: "continuous",
@@ -96,12 +112,20 @@ export function Button(p: { label: string; press: Action; primary?: boolean; sma
     <Text style={{ color: fg(), fontWeight: "600", fontSize: p.small ? 13 : 16 }}>{p.label}</Text>
   </View>;
 }
-export function Circle(p: { icon: string; label: string; press: Action; plain?: boolean; primary?: boolean; size?: number }) {
+type IconAction = { icon: string; label: string; press: Action };
+export function Circle(p: IconAction & { plain?: boolean; primary?: boolean; size?: number }) {
   return <View role="button" accessibilityLabel={p.label} testID={p.label} pressedStyle={press()} onPress={p.press}
-    style={{ ...center, ...(p.plain || p.primary ? {} : glass(true)), borderRadius: 40,
-      flexShrink: 0, width: p.size ?? 44, height: p.size ?? 44,
-      backgroundColor: p.primary ? palette().ink : p.plain ? "transparent" : palette().glass }}>
+    style={{ ...center, ...(p.primary ? { backgroundColor: palette().ink } : p.plain ? {} : buttonGlass(true)),
+      borderRadius: 40, flexShrink: 0, width: p.size ?? 44, height: p.size ?? 44 }}>
     <Icon name={p.icon} size={p.icon === "plus" ? 27 : 21} color={p.primary ? palette().inverse : palette().ink} />
+  </View>;
+}
+export function GlassButtonGroup(p: { id: string; buttons: IconAction[] }) {
+  return <View testID={p.id} style={{ ...buttonGlass(), ...row, gap: 0, flexShrink: 0, height: 44,
+    paddingHorizontal: 2, borderRadius: 22 }}>
+    <Each of={p.buttons} key={button => button.label}>{button => (
+      <Circle plain icon={button().icon} label={button().label} press={button().press} />
+    )}</Each>
   </View>;
 }
 // One moving surface keeps its position through rapid retargets and window resizes.

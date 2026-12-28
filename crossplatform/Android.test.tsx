@@ -147,6 +147,69 @@ test("分析明细默认按金额排序，同金额按时间倒序，切换时�
   expect(titles()).toEqual(["午餐", "早餐", "车票"]);
 });
 
+test("概览和助手的右侧图标共用玻璃胶囊，两边可单独点按和朗读", async () => {
+  const app = await android({ reducedMotion: true, agent: msg => {
+    if (msg.op === "state") return { id: "test", ready: true, total: 0, images: [], documents: [], messages: [],
+      drafts: [], suggestions: [], running: false, input: "" };
+    if (msg.op === "preferences") return { configured: true, model: "deepseek-flash", models: [], servers: [], skills: [] };
+    if (msg.op === "history") return [];
+  } });
+  await app.setViewport(320, 640);
+  checkIconGroup(app, "header-actions", "收支日历", "六分仪助手");
+  await app.press("收支日历");
+  await app.waitFor("补记一笔");
+  expect(app.shows("header-actions")).toBe(false);
+  await app.press("返回");
+  await app.press("六分仪助手");
+  await app.waitFor("历史对话");
+  checkIconGroup(app, "header-actions", "历史对话", "助手设置");
+  expect(app.count("id:header-actions >> label:返回")).toBe(0);
+  await app.press("历史对话");
+  await app.waitFor("新建对话");
+  await app.back();
+  await app.setColorScheme("dark");
+  await app.setViewport(844, 390);
+  checkIconGroup(app, "header-actions", "历史对话", "助手设置");
+  await app.press("助手设置");
+  await app.waitFor("模型配置");
+  await app.back();
+  await app.press("返回");
+  checkIconGroup(app, "header-actions", "收支日历", "六分仪助手");
+});
+
+function checkIconGroup(app: App, id: string, left: string, right: string) {
+  expect(app.count("id:" + id + " >> role:button")).toBe(2);
+  const group = app.layout(id)!, a = app.layout(left)!, b = app.layout(right)!;
+  expect(app.viewStyle(id)?.cornerRadii).toEqual([22, 22, 22, 22]);
+  expect(a.x >= group.x && b.x + b.width <= group.x + group.width).toBe(true);
+  expect(a.y === b.y && a.x + a.width === b.x).toBe(true);
+  for (const label of [left, right]) {
+    const button = app.layout("id:" + id + " >> role:button[" + label + "]")!;
+    expect(button.width >= 44 && button.height >= 44).toBe(true);
+    expect(!!app.viewStyle(label)?.backgroundColor).toBe(false);
+  }
+}
+
+test("概览和计划的月份胶囊可双向切月，回到本月入口独立", async () => {
+  const app = await android({ reducedMotion: true, time: new Date(2026, 11, 18, 12).getTime() });
+  await app.setViewport(320, 640);
+  for (const tab of ["概览", "计划"]) {
+    await app.press(tab);
+    await app.waitFor("2026 年 12 月");
+    checkIconGroup(app, "month-actions", "上个月", "下个月");
+    await app.press("下个月");
+    await app.waitFor("2027 年 1 月");
+    await app.press("上个月");
+    await app.waitFor("2026 年 12 月");
+    await app.press("上个月");
+    await app.waitFor("2026 年 11 月");
+    const current = app.layout("回到本月")!;
+    expect(current.x + current.width <= app.layout("month-actions")!.x).toBe(true);
+    await app.press("回到本月");
+    await app.waitFor("2026 年 12 月");
+  }
+});
+
 test("概览突出今日支出，月度汇总和预算不跟着变，历史月份保留月支出", async () => {
   const date = new Date(now), yyyy = date.getFullYear(), mm = date.getMonth();
   const month = new Date(yyyy, mm, 1).getTime();

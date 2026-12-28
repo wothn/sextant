@@ -12,7 +12,7 @@ import { Categories, CategoryEditor, PaymentEditor, Payments, MerchantEditor, Me
 import { About, Appearance, Automation, Backup, Settings, confirmBackup, type Update } from "./Settings";
 import { AgentPage } from "./Agent";
 import { Icon } from "./icons";
-import { between, Button, center, Circle, glass, Hint, isDark, OptionList,
+import { between, Button, center, Circle, glass, GlassButtonGroup, headerHeight, Hint, isDark, OptionList,
   PageBody, palette, row, Segment, sideNavigation, Title } from "./ui";
 import { money } from "./domain";
 import { sum } from "./insights";
@@ -35,19 +35,31 @@ function label(s: LedgerState, r: Route) {
 
 function Header(props: { s: LedgerState; r: Route }) {
   const s = props.s, r = props.r;
-  return <View style={{ ...between, minHeight: 62, paddingHorizontal: 18, paddingVertical: 6,
+  const overChat = () => r.page === "agent" && s.native && !s.error();
+  return <View style={{ ...between, minHeight: headerHeight, paddingHorizontal: 18, paddingVertical: 6,
+    zIndex: overChat() ? 1 : 0,
     alignSelf: "center", width: "100%", maxWidth: 660 }}>
+    <If when={overChat()}>
+      <View style={{ position: "absolute", left: 0, right: 0, top: 0, bottom: -8, pointerEvents: "none",
+        backdropFilter: "blur(15px)", maskImage: "linear-gradient(180deg, #000 69%, #0000 100%)",
+        backgroundImage: isDark() ? "linear-gradient(180deg, #1D1E20 0%, #1D1E20BC 48%, #1D1E2090 80%)" :
+          "linear-gradient(180deg, #F5F6F8 0%, #F5F6F8B5 48%, #F5F6F890 80%)" }} />
+    </If>
     <If when={r.page !== "main"}><Circle label="返回" icon="back" press={() => { Keyboard.dismiss(); s.requestBack(r); }} /></If>
     <If when={r.page === "main" && s.tab() === "home"}><Icon name="brand" color={palette().ink} size={30} weight={1.55} /></If>
     <Text role="header" style={{ flex: 1, color: palette().ink, fontWeight: "700", fontSize: r.page === "main" ? 26 : 20,
       numberOfLines: 1 }}>{label(s, r)}</Text>
     <If when={r.page === "main" && s.tab() === "home"}>
-      <Circle label="收支日历" icon="calendar" press={() => s.go({ page: "calendar" })} />
-      <Circle label="六分仪助手" icon="agent" press={() => s.go({ page: "agent" })} />
+      <GlassButtonGroup id="header-actions" buttons={[
+        { label: "收支日历", icon: "calendar", press: () => s.go({ page: "calendar" }) },
+        { label: "六分仪助手", icon: "agent", press: () => s.go({ page: "agent" }) },
+      ]} />
     </If>
     <If when={r.page === "agent" && s.native}>
-      <Circle label="历史对话" icon="history" press={() => s.go({ page: "history" })} />
-      <Circle label="助手设置" icon="settings" press={() => s.go({ page: "agentSettings" })} />
+      <GlassButtonGroup id="header-actions" buttons={[
+        { label: "历史对话", icon: "history", press: () => s.go({ page: "history" }) },
+        { label: "助手设置", icon: "settings", press: () => s.go({ page: "agentSettings" }) },
+      ]} />
     </If>
   </View>;
 }
