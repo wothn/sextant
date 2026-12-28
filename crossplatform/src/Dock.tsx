@@ -10,6 +10,7 @@ export const tabs: Record<Tab, string> = { home: "概览", analytics: "分析", 
 const keys = ["home", "analytics", "add", "plans", "settings"] as const;
 const pages = keys.filter(key => key !== "add");
 const height = 60;
+const maxBarWidth = 500;
 const padding = 5;
 const inset = 14;
 const addHeight = 42;
@@ -279,13 +280,14 @@ function GlassTabs(props: { s: LedgerState }) {
 }
 
 export function Dock(props: { s: LedgerState }) {
+  // Android can keep a blank shader texture after its bounds change. The
+  // rail has a fixed size, but the bottom bar also resizes in split screen.
+  const surface = () => sideNavigation() ? "rail" : "bar-" + Math.min(maxBarWidth, usableWidth());
   return <View style={{ position: "absolute", ...center, pointerEvents: "box-none",
     left: sideNavigation() ? railLeft() : 0,
     bottom: sideNavigation() ? 0 : inset, top: sideNavigation() ? 0 : undefined, width: sideNavigation() ? height + 2 * padding : "100%" }}>
-    <View style={{ width: "100%", maxWidth: 500, paddingHorizontal: sideNavigation() ? 0 : 14 }}>
-      {/* Android can retain an empty offscreen texture when the long axis
-          changes. Give the rail and the bottom bar separate render surfaces. */}
-      <Each of={[sideNavigation() ? "rail" : "bar"]} key={mode => mode}>
+    <View style={{ width: "100%", maxWidth: maxBarWidth, paddingHorizontal: sideNavigation() ? 0 : 14 }}>
+      <Each of={[surface()]} key={size => size}>
         {() => <GlassTabs s={props.s} />}
       </Each>
     </View>

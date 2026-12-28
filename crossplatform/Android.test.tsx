@@ -373,6 +373,16 @@ test("滑离导航取消选中，窄屏和横屏使用实际标签间距", async
   expect(app.shows("收支明细")).toBe(true);
   await app.drag("tab-home", "tab-settings");
   await app.waitFor("备份与恢复");
+  const narrow = app.layout("dock-rest")!;
+  await app.setViewport(390, 844);
+  expect(app.layout("dock-rest")!.width).toBe(narrow.width + 70);
+  expect(app.accessibility("tab-settings")?.selected).toBe(true);
+  await app.dragAndHold("tab-settings", "tab-plans");
+  await app.setViewport(320, 625);
+  await app.drop();
+  expect(app.layout("dock-rest")!.width).toBe(narrow.width);
+  expect(app.accessibility("tab-settings")?.selected).toBe(true);
+  expect(app.accessibility("tab-plans")?.pressed).toBe("false");
   await app.setViewport(914, 411);
   await app.drag("tab-settings", "tab-analytics");
   await app.waitFor("查看流水");
