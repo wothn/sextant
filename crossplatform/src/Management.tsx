@@ -1,7 +1,7 @@
 import { computed, signal, View } from "nsh";
 import { Button, Cell, Empty, Field, Footer, Hint, Line, Panel, row, Segment, Title } from "./ui";
 import { choose, chooseCategory } from "./EntryEditor";
-import { symbol } from "./icons";
+import { paymentSymbol, symbol } from "./icons";
 import type { LedgerState } from "./ledger";
 import type { Category, Item, Rule } from "./model";
 
@@ -99,7 +99,7 @@ export function Payments(props: Props) {
       <Each of={methods()} key={p => p.id}>{(m, i) => (
         <View>
           <If when={i() > 0}><Line /></If>
-          <Cell icon="payment" label={m().name} detail={m().count + " 笔流水"} value={m().isActive ? "" : "已停用"}
+          <Cell icon={paymentSymbol(m().name)} label={m().name} detail={m().count + " 笔流水"} value={m().isActive ? "" : "已停用"}
             press={() => s.go({ page: "payment", item: s.book().paymentMethods.find(p => p.id === m().id) })} />
         </View>
       )}</Each>

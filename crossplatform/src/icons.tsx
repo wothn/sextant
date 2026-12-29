@@ -22,6 +22,8 @@ const paths: Record<string, string> = {
   transfer: "M3 8h17l-4-4 M21 16H4l4 4", clock: "M21 12A9 9 0 1 1 3 12a9 9 0 1 1 18 0 M12 7v5l3.5 2",
   category: "M4 4h6v6H4z M14 4h6v6h-6z M4 14h6v6H4z M20 17a3 3 0 1 1-6 0 3 3 0 1 1 6 0",
   payment: "M6 5h12q3 0 3 3v8q0 3-3 3H6q-3 0-3-3V8q0-3 3-3 M3 10h18 M7 15h3",
+  alipay: "M21 14V7q0-4-4-4H7Q3 3 3 7v10q0 4 4 4h10q3.5 0 4-3.5 M6.5 8H17 M11.5 5.5V11 M7.5 11H16C14.5 15 11.5 18 8.5 18C5 18 5 14 8.5 14C12 14 17 17 21 17.5",
+  cash: "M4 4h16q2 0 2 2v9q0 2-2 2H4q-2 0-2-2V6q0-2 2-2Z M15 10.5a3 3 0 1 1-6 0 3 3 0 1 1 6 0 M5.5 10.5h.1 M18.5 10.5h.1 M5 20.5h14",
   chat: "M10 16.5q-1.1 0-2.2-.3L4 18l.8-3.3Q2 12.9 2 9.8 2 3 10 3q6.6 0 7.8 5 M7 8.5h.2m5.5 0h.2 M16 10q6 0 6 5 0 2.4-2.2 3.9l.6 2.5-3.1-1.5L16 20q-6 0-6-5 0-5 6-5 M14 14.5h.1m3.6 0h.1",
   gift: childPaths.送礼,
   book: "M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14 M5 9h3 M5 12h2",
@@ -58,8 +60,16 @@ export function symbol(name: string, fallback = "note") {
 export function categorySymbol(name: string) {
   return Object.hasOwn(childPaths, name) ? name : symbol(name, "tag");
 }
+export function paymentSymbol(name: string) {
+  const source = name.trim();
+  if (source.startsWith("微信")) return "chat";
+  if (source.startsWith("支付宝")) return "alipay";
+  if (source.startsWith("现金")) return "cash";
+  return "payment";
+}
 export function Icon(p: { name: string; color: string; size?: number; weight?: number }) {
-  return <Canvas style={{ width: p.size ?? 21, height: p.size ?? 21, flexShrink: 0, pointerEvents: "none" }}
+  return <Canvas testID={"icon-" + p.name}
+    style={{ width: p.size ?? 21, height: p.size ?? 21, flexShrink: 0, pointerEvents: "none" }}
     draw={(ctx, size) => {
       ctx.scale(size.width / 24, size.height / 24);
       ctx.lineCap = "round";
