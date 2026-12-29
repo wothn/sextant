@@ -18,6 +18,25 @@ import kotlinx.serialization.json.Json
 enum class MemoryMode(val label: String) { OFF("关闭"), MANUAL("手动"), SMART("智能") }
 
 @Serializable
+internal enum class PlanStatus(val label: String) {
+  ACTIVE("进行中"), DEFERRED("暂缓"), COMPLETED("已完成"), CANCELLED("已取消")
+}
+
+// Offsets refer to the exact revision of the user bubble, never to a model summary.
+@Serializable
+internal data class MemoryOrigin(
+  val conversationId: String?,
+  val messageId: String,
+  val revision: String,
+  val start: Int,
+  val end: Int,
+  val sentAt: Long? = null,
+) {
+  fun overlaps(other: MemoryOrigin) = messageId == other.messageId && revision == other.revision &&
+    start < other.end && end > other.start
+}
+
+@Serializable
 internal data class PersonalMemory(
   val text: String,
   val id: String = UUID.randomUUID().toString(),
@@ -27,7 +46,15 @@ internal data class PersonalMemory(
   val time: Long = System.currentTimeMillis(),
   val paused: Boolean = false,
   val version: Long = 1,
-)
+  val origin: MemoryOrigin? = null,
+  val status: PlanStatus = PlanStatus.ACTIVE,
+  val archived: Boolean = false,
+  val expiresAt: Long? = null,
+  val eventDate: String? = null,
+) {
+  fun usable(now: Long) = !paused && (expiresAt == null || expiresAt > now)
+  val historical get() = archived || (kind == "计划" && status != PlanStatus.ACTIVE)
+}
 
 @Serializable
 internal data class MemoryState(
@@ -35,10 +62,14 @@ internal data class MemoryState(
   val entries: List<PersonalMemory> = emptyList(),
   val generation: Long = 0,
   val receipts: Map<String, MemoryReceipt> = emptyMap(),
+  val retired: Set<MemoryOrigin> = emptySet(),
+  val accessVersion: Long = 0,
 )
 
 @Serializable
-internal data class MemoryReceipt(val id: String, val version: Long, val outcome: String)
+internal data class MemoryReceipt(
+  val id: String, val version: Long, val outcome: String, val origin: MemoryOrigin? = null,
+)
 
 internal class AgentMemoryStore(private val file: AgentAtomicFile, private val key: () -> SecretKey) {
   constructor(context: Context) : this(AgentAtomicFile(File(context.noBackupFilesDir, "agent-memory.enc")),

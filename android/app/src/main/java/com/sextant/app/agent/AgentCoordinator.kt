@@ -35,6 +35,7 @@ class AgentCoordinator internal constructor(
   }
   val state = store.state
   val history = store.history
+  internal suspend fun memorySource(entry: PersonalMemory) = store.memorySource(entry)
   internal suspend fun searchHistory(query: String) = store.searchHistory(query)
   internal suspend fun renameConversation(id: String, title: String) = store.rename(id, title)
   internal suspend fun pinConversation(id: String, enabled: Boolean) = store.pin(id, enabled)
@@ -77,10 +78,16 @@ class AgentCoordinator internal constructor(
 
   fun dismissError() { mutableError.value = null }
 
+  private fun AgentConversation.memoryPermission(): Long {
+    if (temporaryMemory) return -1
+    val personal = memory.state.value
+    return if (personal.mode == MemoryMode.OFF) -1 else personal.accessVersion
+  }
+
   internal fun enqueue(owner: String, text: String, steer: Boolean, accepted: () -> Unit) = command {
     val config = settings.read()
     require(config.apiKey.isNotBlank()) { "请先配置 DeepSeek API Key" }
-    store.update { it.enqueue(owner, text, steer, config.model) }
+    store.update { it.enqueue(owner, text, steer, config.model, it.memoryPermission()) }
     withContext(Dispatchers.Main) { accepted() }
   }
 
@@ -157,7 +164,8 @@ class AgentCoordinator internal constructor(
       val message = AgentMessage(replaced?.id ?: queued?.id ?: UUID.randomUUID().toString(), "user", text.trim(), id,
         images = imageIds.toList(), documents = if (replaced == null) attachments.map { document -> document.copy(upload = null) } else attachments,
         skill = replaced?.skill ?: AgentSkill.NONE, mcpServerEndpoints = mcpServerEndpoints,
-        model = config.model)
+        model = config.model, sentAt = queued?.sentAt ?: System.currentTimeMillis(),
+        memoryPermission = if (queued != null) queued.memoryPermission ?: -1 else it.memoryPermission())
       val previousRun = replaced?.runId
       val messages = if (replaced == null) it.messages + message else it.messages.mapNotNull { existing ->
         when {
@@ -247,10 +255,9 @@ class AgentCoordinator internal constructor(
       val latest = active.messages.last { it.role == "user" && it.runId == id }
       val config = settings.read().let { it.copy(model = latest.model ?: it.model) }
       require(config.apiKey.isNotBlank()) { "请配置 DeepSeek API Key" }
-      val personal = if (active.temporaryMemory || memory.state.value.mode == MemoryMode.OFF) null
-      else AgentMemoryTurn(memory, latest, {
+      val personal = AgentMemoryTurn.create(memory, active, latest, {
         store.state.value.ownsRun(id, attemptId) && !store.state.value.temporaryMemory
-      }, memoryApproval) { memoryEvents.tryEmit(it) }
+      }, memoryApproval, conversationId) { memoryEvents.tryEmit(it) }
       val result = LedgerAgent(context, repository, store, images, models = models, mcpApproval = mcpApproval,
         memoryTurn = personal).run(id, config, attemptId)
       val turn = store.load().transcript.firstOrNull { it.runId == id }
@@ -266,13 +273,17 @@ class AgentCoordinator internal constructor(
       ) }
       if (completed.runId != id || completed.status !in setOf("completed", "awaiting_confirmation")) return@withLock
       val userMessage = latest.text
-      if (userMessage.isNotBlank()) generateTitleAsync(conversationId, userMessage, result, config)
+      if (userMessage.isNotBlank() && completed.transcript.none { it.memoryUses.isNotEmpty() || it.hasMemoryTools() }) {
+        generateTitleAsync(conversationId, userMessage, result, config)
+      }
       if (completed.nextQueued(id) != null) commands.withLock {
         // Recheck after any earlier stop, removal or navigation command.
         try { store.load().nextQueued(id)?.let { sendQueued(it, resume = false) } }
         catch (cancelled: CancellationException) { throw cancelled }
         catch (error: Exception) { mutableError.value = error.message ?: "队列已暂停，请重试" }
       }
+    } catch (changed: MemoryContextChanged) {
+      fail("failed", requireNotNull(changed.message), id, attemptId)
     } catch (image: AgentImageUnavailableException) {
       fail("failed", requireNotNull(image.message), id, attemptId)
     } catch (document: AgentDocumentException) {

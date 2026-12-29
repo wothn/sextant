@@ -36,6 +36,9 @@ class AgentPresentationTest {
     now += 250
     stream.accept(Json.parseToJsonElement("""{"choices":[{"delta":{"content":"周一。"}}]}""").jsonObject)
     assertEquals("周一。", saved.state.value.presentation(10)["stream"])
+    assertNull(saved.state.value.trace.single().totalTokens)
+    stream.accept(Json.parseToJsonElement(
+      """{"choices":[],"usage":{"prompt_tokens":88,"completion_tokens":12,"total_tokens":100}}""").jsonObject)
     recorder.finishModel()
     saved.update { it.copy(status = "completed", messages = it.messages + AgentMessage("a", "assistant", "周一。", "run")) }
     val reopened = store().load()
@@ -46,6 +49,9 @@ class AgentPresentationTest {
     assertEquals(250L, answer["elapsed"])
     val step = (answer["steps"] as List<*>).single() as Map<*, *>
     assertEquals("本周按日汇总", step["reasoning"])
+    assertEquals(88L, step["inputTokens"])
+    assertEquals(12L, step["outputTokens"])
+    assertEquals(100L, step["totalTokens"])
     assertFalse(step.containsKey("text"))
   }
 

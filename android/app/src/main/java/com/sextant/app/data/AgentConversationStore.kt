@@ -28,6 +28,8 @@ data class AgentMessage(val id: String, val role: String, val text: String, val 
   val sticker: String? = null,
   val stickerIndex: Int = 0,
   val model: String? = null,
+  val sentAt: Long? = null,
+  val memoryPermission: Long? = null,
 ) {
   internal fun selectedMcpServers() = if (useMcp && mcpServerEndpoints.isEmpty()) {
     mapOf(LEGACY_MCP_SERVER_ID to requireNotNull(mcpEndpoint))
@@ -82,6 +84,9 @@ data class AgentTraceEntry(
   val summary: String = "",
   val elapsedMillis: Long = 0,
   val truncated: Boolean = false,
+  val inputTokens: Long? = null,
+  val outputTokens: Long? = null,
+  val totalTokens: Long? = null,
 )
 
 @Serializable
@@ -112,6 +117,9 @@ data class AgentDraft(
 }
 
 @Serializable
+data class AgentMemoryUse(val id: String, val version: Long, val via: String)
+
+@Serializable
 data class AgentTurnTranscript(
   val userMessageId: String,
   val runId: String,
@@ -120,11 +128,16 @@ data class AgentTurnTranscript(
   val completed: Boolean = false,
   @Required val formatVersion: Int = 1,
   val reports: List<AgentReport> = emptyList(),
+  val memoryUses: List<AgentMemoryUse> = emptyList(),
+  val memoryAccess: Long? = null,
+  val freshContext: Boolean = false,
+  val memoryReceipt: String? = null,
 )
 
 @Serializable
 data class QueuedInput(
   val id: String, val text: String, val model: String, val owner: String, val steer: Boolean,
+  val sentAt: Long? = null, val memoryPermission: Long? = null,
 )
 
 @Serializable
@@ -270,6 +283,21 @@ class AgentConversationStore internal constructor(root: File, fileName: String) 
     return mutex.withLock {
       requireNotNull(archive).conversations.any { saved ->
         saved.conversation.messages.any { message -> message.documents.any { it.id == id } }
+      }
+    }
+  }
+
+  /** User-initiated source lookup, never exposed as a model search tool. */
+  internal suspend fun memorySource(entry: PersonalMemory): AgentMessage? {
+    val source = entry.origin ?: return null
+    load()
+    return mutex.withLock {
+      val saved = requireNotNull(archive).conversations.firstOrNull { it.id == source.conversationId }
+        ?: return@withLock null
+      saved.conversation.messages.firstOrNull {
+        it.role == "user" && it.id == source.messageId && it.runId == source.revision &&
+          source.start >= 0 && source.end in source.start..it.text.length &&
+          it.text.substring(source.start, source.end) == entry.text
       }
     }
   }

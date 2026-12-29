@@ -38,26 +38,46 @@ internal class AgentPreferences(private val agent: AgentCoordinator) {
         val (url, content) = AgentSkillCatalog().load(args.text("url"))
         return content.fields() + ("url" to url)
       }
-      "memory" -> return agent.memory.state.value.let { state -> mapOf(
-        "mode" to state.mode.name, "entries" to state.entries.map {
-          mapOf("id" to it.id, "text" to it.text, "kind" to it.kind, "paused" to it.paused, "time" to it.time,
-            "automatic" to it.automatic, "version" to it.version, "source" to it.source)
-        }) }
-      "mode", "clearMemory", "pauseMemory", "removeMemory", "editMemory" -> {
+      "memory" -> return agent.memory.state.value.let { state ->
+        val standing = AgentMemoryRetriever(state).agreements().map { it.id }
+        mapOf("mode" to state.mode.name, "generation" to state.generation,
+          "entries" to state.entries.map { it.memoryFields(it.id in standing) })
+      }
+      "memoryUses" -> {
+        val conversation = agent.state.value
+        val run = conversation.messages.singleOrNull { it.role == "assistant" && it.id == args.text("id") }?.runId
+        val turn = conversation.transcript.singleOrNull { it.runId == run }
+        return turn?.memoryDetails(agent.memory.state.value).orEmpty()
+      }
+      "mode", "clearMemory", "pauseMemory", "removeMemory", "editMemory", "readMemory", "memorySource" -> {
         require(agent.ready.value) { "长期记忆正在加载" }
         val memory = agent.memory
         val entry = args.optional("id")?.takeIf { it.isNotEmpty() }?.let { id ->
           requireNotNull(memory.state.value.entries.find { it.id == id && it.version == args["version"]?.jsonPrimitive?.long }) {
-            "这条记忆已有变更，请重新打开"
+            "这条记忆已删除或有变更，请重新打开"
           }
         }
         when (op) {
+          "readMemory" -> return requireNotNull(entry).memoryFields()
+          "memorySource" -> {
+            val message = agent.memorySource(requireNotNull(entry)) ?: return null
+            val source = requireNotNull(entry.origin)
+            return mapOf("id" to source.conversationId, "message" to message.id, "text" to message.text,
+              "time" to source.sentAt, "start" to source.start, "end" to source.end,
+              "title" to agent.history.value.find { it.id == source.conversationId }?.title)
+          }
           "mode" -> memory.mode(MemoryMode.valueOf(args.text("mode")))
-          "clearMemory" -> memory.clear()
+          "clearMemory" -> memory.clear(args.getValue("generation").jsonPrimitive.long)
           "pauseMemory" -> memory.pause(requireNotNull(entry))
           "removeMemory" -> memory.remove(requireNotNull(entry))
-          "editMemory" -> try { memory.edit(entry ?: PersonalMemory(""), args.text("text")) }
-          catch (_: IllegalArgumentException) { error("内容无效或重复，请检查这条记忆") }
+          "editMemory" -> try {
+            val base = entry ?: PersonalMemory("")
+            memory.edit(base, args.text("text"), args.optional("kind") ?: base.kind,
+              args.optional("status")?.let(PlanStatus::valueOf) ?: base.status,
+              args["archived"]?.jsonPrimitive?.booleanOrNull ?: base.archived,
+              if ("expiresAt" in args) args["expiresAt"]?.jsonPrimitive?.longOrNull else base.expiresAt,
+              if ("eventDate" in args) args.optional("eventDate") else base.eventDate)
+          } catch (_: IllegalArgumentException) { error("内容无效、重复或记忆已满，请检查后重试") }
         }
         return null
       }
@@ -82,6 +102,24 @@ internal class AgentPreferences(private val agent: AgentCoordinator) {
       agent.settings.save(next)
       return next.publicSettings()
     }
+  }
+}
+
+internal fun PersonalMemory.memoryFields(standing: Boolean = false) = mapOf(
+  "id" to id, "text" to text, "kind" to kind, "paused" to paused, "time" to time,
+  "automatic" to automatic, "version" to version, "hasSource" to (origin?.conversationId != null),
+  "sentAt" to origin?.sentAt, "eventDate" to eventDate, "status" to status.name,
+  "archived" to archived, "expiresAt" to expiresAt, "standing" to standing,
+)
+
+// Resolve references on demand. Never read memory text out of a historical tool result.
+internal fun AgentTurnTranscript.memoryDetails(state: MemoryState): List<AgentFields> {
+  val now = System.currentTimeMillis()
+  return memoryUses.filter { it.via == "background" || it.via == "recall" }.map { ref ->
+    val current = if (state.mode == MemoryMode.OFF) null else state.entries.singleOrNull {
+      it.id == ref.id && it.version == ref.version && it.usable(now)
+    }
+    mapOf("via" to ref.via, "entry" to current?.memoryFields())
   }
 }
 

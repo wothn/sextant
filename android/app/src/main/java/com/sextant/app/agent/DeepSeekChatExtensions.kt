@@ -8,7 +8,7 @@ internal class DeepSeekChatExtensions(private val builtInWeb: Boolean) {
   var documentIds: Map<String, String> = emptyMap()
   var onWebActivity: suspend (String) -> Unit = {}
 
-  fun extendRequest(request: JsonObject): JsonObject {
+  fun extendRequest(request: JsonObject, allowWeb: Boolean = true): JsonObject {
     val extended = request.getValue("messages").jsonArray.map { item ->
       val message = item.jsonObject
       if (message.textField("role") == "user") addDocuments(message) else message
@@ -16,7 +16,7 @@ internal class DeepSeekChatExtensions(private val builtInWeb: Boolean) {
     return buildJsonObject {
       request.forEach(::put)
       put("messages", JsonArray(extended))
-      if (builtInWeb) put("tools", buildJsonArray {
+      if (builtInWeb && allowWeb) put("tools", buildJsonArray {
         (request["tools"] as? JsonArray)?.forEach { add(it) }
         add(buildJsonObject { put("type", "deepseek_web_search") })
         add(buildJsonObject { put("type", "deepseek_read_url") })

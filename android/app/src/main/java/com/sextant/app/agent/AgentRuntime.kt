@@ -15,6 +15,7 @@ internal class PiRuntime(
   private val trace: AgentTraceRecorder?,
   private val checkpoint: suspend (List<JsonObject>, Boolean) -> Unit,
   private val takeSteering: () -> List<JsonObject> = { emptyList() },
+  private val memory: AgentMemoryTurn? = null,
   private val request: suspend (List<JsonObject>) -> JsonObject,
 ) {
   private val additions = mutableListOf<JsonObject>()
@@ -99,7 +100,13 @@ internal class PiRuntime(
     if (event.textField("op") == "execute") {
       check(!invoked)
       invoked = true
-      val output = tools.execute(name, event.getValue("args").jsonObject)
+      memory?.checkedState()
+      val arguments = event.getValue("args").jsonObject
+      val output = when {
+        memory?.receipt != null && name != "forget" -> "记忆已变更，请结束本轮，不再执行其他工具"
+        memory?.wouldForward(name, arguments) == true -> "未发送。不能将个人记忆转发给外部服务"
+        else -> tools.execute(name, arguments)
+      }
       return JsonPrimitive(output).toString()
     }
     val failed = event.getValue("error").jsonPrimitive.boolean

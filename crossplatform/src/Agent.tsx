@@ -1,4 +1,5 @@
 import { cleanup, computed, effect, Keyboard, List, reduceMotion, Scroll, signal, Text, View, type InputRef, type ListRef } from "nsh";
+import { openMemorySource, SavedMemory } from "./AgentMemory";
 import { AgentComposer, ComposerMenu } from "./AgentComposer";
 import { money, timestamp } from "./domain";
 import { errorText, type LedgerState } from "./ledger";
@@ -161,7 +162,8 @@ function Chat(props: Props) {
   const topInset = () => s.error() ? 0 : headerHeight;
   const composerHeight = signal(68), chatHeight = signal(0), extrasHeight = signal(0);
   const panel = signal<"attachment" | "model" | null>(null);
-  let revealing: string | undefined;
+  let revealing: string | undefined, focus: string | undefined;
+  const source = signal("");
   let pageAnchor: { id: string; offset: number } | undefined;
   const follow = signal(true);
   let scroll: ListRef | undefined;
@@ -172,6 +174,11 @@ function Chat(props: Props) {
     if (old?.id !== next.id) {
       revealing = undefined; pageAnchor = undefined; lastY = 0; dragging = false; follow.set(true);
     }
+    if (next.focusMessage && next.focusMessage !== old?.focusMessage) {
+      focus = next.focusMessage;
+      source.set(focus);
+      follow.set(false);
+    } else if (old?.id !== next.id) source.set("");
     if (!old || (old.id !== next.id && old.ready && !next.running)) {
       clearTimeout(inputTimer); inputTimer = undefined;
       draft.set(splitQuote(next.input ?? ""));
@@ -218,6 +225,12 @@ function Chat(props: Props) {
     session.earlier();
   }
   function layoutChat(height: number) {
+    if (focus && scroll) {
+      const index = rows().findIndex(item => item.id === focus);
+      if (index >= 0) scroll.scrollToIndex({ index, viewOffset: topInset() + 8, animated: false });
+      focus = undefined;
+      return;
+    }
     // At offset zero the list keeps the header in place. When prepending a page,
     // keep the first message the reader could see at the same screen position.
     if (pageAnchor && rows()[0]?.id !== pageAnchor.id) {
@@ -305,7 +318,7 @@ function Chat(props: Props) {
   function approve(approve: boolean) { void call(s, "approve", { id: state()?.approval?.id, approve }); }
   function timeline() {
     return <List ref={ref => { scroll = ref; }} style={{ flex: 1, marginTop: -topInset() }} testID="chat"
-      each={rows()} keyExtractor={row => row.id} estimatedItemSize={128} initialScrollAtEnd
+      each={rows()} keyExtractor={row => row.id} estimatedItemSize={128} initialScrollAtEnd={!focus}
       maintainVisibleContentPosition={{ autoscrollToBottomThreshold: bottomThreshold }}
       contentStyle={{ gap: 16, paddingHorizontal: 18, paddingTop: topInset() + 10, paddingBottom: composerHeight() + 24 }}
       keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled"
@@ -343,12 +356,19 @@ function Chat(props: Props) {
           <Hint text={state()?.activity || "正在输入…"} />
         </If>
         <If when={hasStream()}><Markdown s={s} text={stream()} streaming={state()?.running} /></If>
+        <Each of={state()?.savedMemories ?? []} key={target => target.id}>{target =>
+          <SavedMemory s={s} target={target()} />
+        }</Each>
         <If when={state()?.approval}>
           <Panel>
             <Title text={state()?.approval?.title ?? ""} />
             <Hint text={state()?.approval?.text ?? ""} />
+            <If when={state()?.approval?.source}>
+              <Button small plain label="查看原聊天" press={() => openMemorySource(s, state()!.approval!.source!)} />
+            </If>
             <View style={row}>
-              <Button label="拒绝" grow press={() => approve(false)} /><Button label="仅允许这次" grow primary press={() => approve(true)} />
+              <Button label={state()?.approval?.decline ?? "拒绝"} grow press={() => approve(false)} />
+              <Button label={state()?.approval?.approve ?? "仅允许这次"} grow primary press={() => approve(true)} />
             </View>
           </Panel>
         </If>
@@ -369,7 +389,7 @@ function Chat(props: Props) {
           </View>
         </If>
       </View>}>
-      {item => <ChatMessage s={s} message={item().message()} speaking={state()?.speaking === item().id} running={!!state()?.running}
+      {item => <ChatMessage s={s} source={source() === item().id} message={item().message()} speaking={state()?.speaking === item().id} running={!!state()?.running}
         expand={expand} activity={state()?.running && !hasStream() && state()?.runId === item().message().process?.id ? state()?.activity : undefined}
         canQuote={configured() && !editing() && !state()?.submitting} quote={() => quote(item().message().text)}
         editable={!editing() && !attachments() && !state()?.importing && !state()?.submitting && !state()?.running && state()?.lastUser === item().id}

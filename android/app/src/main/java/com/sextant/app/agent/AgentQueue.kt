@@ -4,7 +4,8 @@ import com.sextant.app.data.AgentConversation
 import com.sextant.app.data.QueuedInput
 import java.util.UUID
 
-internal fun AgentConversation.enqueue(owner: String, text: String, steer: Boolean, selectedModel: String): AgentConversation {
+internal fun AgentConversation.enqueue(owner: String, text: String, steer: Boolean, selectedModel: String,
+  memoryPermission: Long? = null): AgentConversation {
   require(running && runId == owner) { "回复已结束，请重新发送" }
   require(text.isNotBlank() && text.length <= 6000) { "请填写 6000 字以内的消息" }
   require(queue.size < 20) { "队列已满，请先移除部分消息" }
@@ -14,7 +15,7 @@ internal fun AgentConversation.enqueue(owner: String, text: String, steer: Boole
   require(AgentModelAccess.supportsImages(model) || messages.none { it.images.isNotEmpty() }) {
     "对话包含图片，请选择支持图片的模型"
   }
-  return copy(queue = queue + QueuedInput(UUID.randomUUID().toString(), text.trim(), model, owner, steer))
+  return copy(queue = queue + QueuedInput(UUID.randomUUID().toString(), text.trim(), model, owner, steer, System.currentTimeMillis(), memoryPermission))
 }
 
 internal fun AgentConversation.nextQueued(owner: String): QueuedInput? {

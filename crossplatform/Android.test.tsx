@@ -1124,6 +1124,105 @@ test("自动记账从宿主读取授权状态，保存支付内容之前需要�
   expect(sent(app, "setAutomation").at(-1)).toEqual({ op: "setAutomation", key: "diagnosticContentEnabled", value: true });
 });
 
+test("长期记忆先说明外发范围，计划进度和暂停使用各自保存", async () => {
+  const entry = { id: "camera", text: "我计划买富士相机", time: now, kind: "计划", status: "ACTIVE",
+    paused: false, archived: false, version: 3, automatic: true, hasSource: true, sentAt: now };
+  const memory = { mode: "OFF", generation: 2, entries: [entry] };
+  const app = await android({ agent: msg => {
+    if (msg.op === "memory") return memory;
+    if (msg.op === "mode") memory.mode = String(msg.mode);
+    if (msg.op === "editMemory") { entry.status = String(msg.status); entry.version++; }
+    if (msg.op === "pauseMemory") { entry.paused = !entry.paused; entry.version++; }
+    if (msg.op === "memorySource") return { id: "original", message: "original-user", title: "相机和旅行",
+      text: entry.text + "。去日本时带着。", start: 0, end: entry.text.length, time: now };
+    if (msg.op === "preferences") return { configured: true, skills: [], servers: [] };
+  } });
+  await app.setViewport(390, 1150);
+  await app.press("设置");
+  await app.press("助手设置");
+  await app.press("长期记忆");
+  await app.press("智能");
+  await app.waitFor("开启智能记忆？");
+  expect(sent(app, "mode").length).toBe(0);
+  await app.press("开启");
+  expect(sent(app, "mode")).toEqual([{ op: "mode", mode: "SMART" }]);
+  await app.press(entry.text);
+  await app.press("查看原聊天");
+  await app.waitFor("相机和旅行");
+  expect(app.shows("回到这条消息")).toBe(true);
+  await app.back();
+  await app.press("计划进度");
+  await app.press("暂缓");
+  await app.press("保存");
+  await app.waitFor("全部记忆 · 1");
+  expect(sent(app, "editMemory")[0]?.status).toBe("DEFERRED");
+  expect(sent(app, "editMemory")[0]?.version).toBe(3);
+  expect(sent(app, "pauseMemory").length).toBe(0);
+  await app.press(entry.text);
+  await app.press("暂停使用这条记忆");
+  await app.waitFor("全部记忆 · 1");
+  expect(sent(app, "pauseMemory")).toEqual([{ op: "pauseMemory", id: "camera", version: 4 }]);
+  await app.press(entry.text);
+  await app.waitFor("恢复使用这条记忆");
+  expect(app.shows("暂缓")).toBe(true);
+  await app.press("删除记忆");
+  await app.waitFor("删除这条记忆？");
+  await app.back();
+  expect(sent(app, "removeMemory").length).toBe(0);
+});
+
+test("长期记忆从设置定位到原对话的来源消息", async () => {
+  const entry = { id: "name", text: "以后叫我小林", time: now, kind: "交流", version: 4, hasSource: true };
+  let opened = false;
+  const app = await android({ agent: msg => {
+    if (msg.op === "memory") return { mode: "MANUAL", generation: 2, entries: [entry] };
+    if (msg.op === "preferences") return { configured: true, skills: [], servers: [] };
+    if (msg.op === "memorySource") return { id: "chat", message: "source", title: "称呼",
+      text: entry.text, start: 0, end: entry.text.length };
+    if (msg.op === "open") opened = true;
+    if (msg.op === "state") return { id: opened ? "chat" : "other", ready: true, running: false,
+      drafts: [], documents: [], images: [], input: "", stream: "", suggestions: [], total: 1,
+      focusMessage: opened ? "source" : undefined, messages: [{ id: "source", role: "user", text: entry.text,
+        parts: [], images: [], documents: [], drafts: [], sources: [], details: [], reports: [] }] };
+  } });
+  await app.setViewport(390, 1100);
+  await app.press("设置");
+  await app.press("助手设置");
+  await app.press("长期记忆");
+  await app.press(entry.text);
+  await app.press("查看原聊天");
+  await app.press("回到这条消息");
+  await app.waitFor("这条消息是记忆来源");
+  expect(sent(app, "open")).toEqual([{ op: "open", id: "chat", focus: "source" }]);
+});
+
+test("长期记忆回执、原文引用和确认只响应用户操作", async () => {
+  const ref = { id: "plan", version: 2 };
+  const state = { id: "first", ready: true, total: 1, running: true, drafts: [], documents: [], images: [],
+    savedMemories: [ref], messages: [{ id: "answer", role: "assistant", text: "已处理", hasMemory: true,
+      images: [], documents: [], parts: [], drafts: [], sources: [], details: [], reports: [] }],
+    approval: { id: "p", title: "将计划改为「暂缓」？", text: "进行中 → 暂缓", approve: "暂缓计划", decline: "保持原样" },
+    stream: "", suggestions: [], input: "" };
+  const app = await android({ agent: msg => {
+    if (msg.op === "state") return state;
+    if (msg.op === "preferences") return { configured: true, skills: [], servers: [] };
+    if (msg.op === "memoryUses") return [{ via: "recall", entry: null }, { via: "background", entry: null }];
+  } });
+  await app.setViewport(390, 1100);
+  await app.press("六分仪助手");
+  await app.waitFor("记住了");
+  expect(sent(app, "approve").length).toBe(0);
+  await app.press("本次带入的记忆");
+  await app.waitFor("主动查询");
+  expect(app.shows("自动带入")).toBe(true);
+  expect(app.shows("此版本已不可用")).toBe(true);
+  await app.back();
+  await app.press("保持原样");
+  expect(sent(app, "approve")).toEqual([{ op: "approve", id: "p", approve: false }]);
+  await app.press("撤销");
+  expect(sent(app, "removeMemory")).toEqual([{ op: "removeMemory", ...ref }]);
+});
+
 test("助手设置只展示入口，模型单独编辑并保护草稿，设备端脚本独立保存", async () => {
   const config = { configured: false, model: "deepseek-flash", models: ["deepseek-flash"], reasoning: "DEFAULT",
     webMode: "BUILT_IN", script: true, skills: [], servers: [] };
@@ -1325,6 +1424,7 @@ test("助手未配置模型时按商户查本机流水，不触发发送或写�
   await app.press("六分仪助手");
   await app.waitFor("本机查账与记账");
   await app.type("composer", "cafe");
+  await app.waitUntil(() => !!app.layout("查流水"));
   await app.press("查流水");
   await app.waitFor("查流水 · cafe");
   expect(app.shows("午餐")).toBe(true);

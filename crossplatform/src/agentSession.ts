@@ -1,5 +1,6 @@
 import { batch, cleanup, effect, lifecycle, signal, untracked, type Signal } from "nsh";
 import type { Attachment, Draft, Message, Process } from "./AgentMessage";
+import type { MemoryRef } from "./AgentMemory";
 import type { Skill } from "./AssistantSettings";
 import type { NativeServices } from "./model";
 
@@ -9,7 +10,8 @@ interface SessionInfo {
   id?: string; ready: boolean; running: boolean; runId?: string; status: string; activity: string; temporary: boolean;
   drafts: Draft[]; lastUser?: string; images: string[]; documents: Attachment[]; input: string;
   total: number; speaking?: string; error?: string; problem?: string; importing: boolean; submitting: boolean;
-  approval?: { id: string; title: string; text: string };
+  focusMessage?: string; savedMemories?: MemoryRef[];
+  approval?: { id: string; title: string; text: string; approve?: string; decline?: string; source?: MemoryRef };
   proposal?: Skill & { run: string }; suggestions: { name: string; url: string }[];
 }
 export interface Session extends SessionInfo { messages: Message[]; stream: string; revision?: number }
@@ -100,6 +102,7 @@ export function chatSession(native: NativeServices, onInfo: (next: SessionInfo, 
       batch(() => {
         revision = version ?? 0;
         setInfo(info);
+        if (info.focusMessage) limit = Math.max(limit, rows.length);
         replace(rows.map(makeRow));
         stream.set(text ?? "");
         // Events can arrive while a page or expanded process crosses the bridge.

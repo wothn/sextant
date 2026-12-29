@@ -24,6 +24,7 @@ internal class NshAgent(
   private val scope = activity.lifecycleScope
   private val updates = AgentUpdates(emit)
   private val files = AgentAttachments(activity, agent, saved, emit, ::changed)
+  private val memoryFiles = AgentMemoryFiles(activity, agent.memory, emit)
   private var sharedText = saved?.getString("sharedText").orEmpty()
   private var open = saved?.getBoolean("agentOpen") == true
   private var speech: Job? = null
@@ -31,15 +32,24 @@ internal class NshAgent(
   private var approval: Any? = null
   private var approvalId = ""
   private var submitting = false
+  private var focus: String? = null
+  private val savedMemories = mutableListOf<AgentMemoryUse>()
 
   fun start() {
     scope.launch {
       merge(agent.state.map { }, agent.history.map { }, agent.ready.map { }, agent.conversationId.map { },
-        agent.memory.state.map { }, agent.error.map { if (it != null) submitting = false },
+        agent.memory.state.map { emit("memoriesChanged", null) }, agent.error.map { if (it != null) submitting = false },
         agent.memoryApproval.request.map { }, agent.mcpApproval.request.map { })
         .conflate().collect { changed(); delay(70) }
     }
-    scope.launch { agent.memoryEvents.collect { emit("message", "已更新一条长期记忆，可在助手设置中管理") } }
+    scope.launch {
+      agent.memoryEvents.collect {
+        if (it.automatic) {
+          savedMemories += AgentMemoryUse(it.id, it.version, "saved")
+          changed()
+        }
+      }
+    }
   }
 
   fun save(out: Bundle) {
@@ -54,14 +64,16 @@ internal class NshAgent(
     changed()
   }
 
-  private fun prompt(): Map<String, String>? {
+  private fun prompt(): AgentFields? {
     val request = agent.memoryApproval.request.value ?: agent.mcpApproval.request.value
     if (approval !== request) {
       approval = request
       approvalId = UUID.randomUUID().toString()
     }
     return when (request) {
-      is MemoryApproval.Request -> mapOf("id" to approvalId, "title" to request.title, "text" to request.detail)
+      is MemoryApproval.Request -> mapOf("id" to approvalId, "title" to request.title, "text" to request.detail,
+        "approve" to request.approve, "decline" to "保持原样",
+        "source" to request.target?.takeIf { it.origin != null }?.let { mapOf("id" to it.id, "version" to it.version) })
       is AgentMcpApproval.Request -> mapOf("id" to approvalId, "title" to "允许本次远程调用？",
         "text" to "${request.serverName} · ${request.tool}\n${request.destination}\n${request.arguments}")
       else -> null
@@ -76,7 +88,20 @@ internal class NshAgent(
     }
   }
 
+  private fun savedNotices(): List<AgentFields> {
+    if (savedMemories.isEmpty()) return emptyList()
+    val state = agent.memory.state.value
+    val run = agent.state.value.runId
+    savedMemories.removeAll { ref ->
+      state.mode == MemoryMode.OFF || state.entries.none {
+        it.id == ref.id && it.version == ref.version && it.origin?.revision == run && it.usable(System.currentTimeMillis())
+      }
+    }
+    return savedMemories.map { mapOf("id" to it.id, "version" to it.version) }
+  }
+
   private fun extras() = mapOf(
+    "savedMemories" to savedNotices(),
     "ready" to agent.ready.value, "id" to agent.conversationId.value,
     "problem" to agent.error.value, "approval" to prompt(), "speaking" to speaking,
     "images" to files.images.toList(), "documents" to files.documents.map { it.fields() },
@@ -92,6 +117,13 @@ internal class NshAgent(
     val conversation = agent.state.value
     // A one-off read from History must not replace the chat's page or subscription.
     if (args["watch"]?.jsonPrimitive?.boolean != true || !open) return conversation.presentation(limit, expanded) + extras()
+    val target = focus
+    if (target != null) {
+      focus = null
+      val index = conversation.messages.indexOfFirst { it.id == target && it.role == "user" }
+      if (index >= 0) return updates.watch(conversation, extras() + ("focusMessage" to target),
+        maxOf(limit, conversation.messages.size - index + 1), emptyMap())
+    }
     return if (args.optional("id") == agent.conversationId.value) updates.watch(conversation, extras(), limit, expanded)
     else updates.watch(conversation, extras(), 40, emptyMap())
   }
@@ -166,10 +198,22 @@ internal class NshAgent(
         require(!agent.state.value.running && !submitting && !files.importing) { "请等待当前任务完成" }
         if (op == "open") require(agent.history.value.any { it.id == id() }) { "对话已不存在" }
         speech?.cancel()
-        files.clear(true)
-        sharedText = ""
-        if (op == "new") agent.newConversation() else agent.openConversation(id(), onOpened = ::changed)
+        if (op == "new" || id() != agent.conversationId.value) {
+          files.clear(true)
+          sharedText = ""
+        }
+        focus = null
+        if (op == "new") agent.newConversation() else agent.openConversation(id()) {
+          focus = args.optional("focus")
+          if (focus != null) {
+            updates.close()
+            emit("agentChanged", null)
+          } else changed()
+        }
       }
+      "exportMemories" -> memoryFiles.export()
+      "chooseMemories" -> memoryFiles.choose()
+      "importMemories" -> memoryFiles.decide(id(), args.flag("approve"))
       "temporary" -> agent.temporary(args.flag("enabled"))
       "input" -> sharedText = args.text("text").take(6000)
       "send" -> send(args)

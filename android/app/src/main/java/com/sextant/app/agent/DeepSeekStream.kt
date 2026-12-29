@@ -22,6 +22,11 @@ internal class DeepSeekStream(
 
   suspend fun accept(chunk: JsonObject) {
     check(chunk["error"] !is JsonObject) { "DeepSeek 流式响应中断" }
+    // Some streams end with a usage-only chunk with no choices.
+    (chunk["usage"] as? JsonObject)?.let { usage ->
+      fun count(key: String) = (usage[key] as? JsonPrimitive)?.longOrNull?.takeIf { it >= 0 }
+      trace?.usage(count("prompt_tokens"), count("completion_tokens"), count("total_tokens"))
+    }
     val choice = (chunk["choices"] as? JsonArray)?.firstOrNull()?.jsonObject ?: return
     val delta = choice["delta"] as? JsonObject ?: JsonObject(emptyMap())
     delta.textField("reasoning_content")?.let { thinking.append(it); trace?.reasoning(it) }

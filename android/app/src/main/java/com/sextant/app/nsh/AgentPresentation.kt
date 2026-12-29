@@ -47,7 +47,8 @@ internal data class AgentProcess(
 }
 
 private fun List<AgentTraceEntry>.process(expanded: Boolean): AgentProcess? {
-  val entries = filter { it.kind == "tool" || it.kind == "model" && (it.reasoning.isNotBlank() || it.summary.isNotBlank()) }
+  val entries = filter { it.kind == "tool" || it.kind == "model" && (it.reasoning.isNotBlank() || it.summary.isNotBlank() ||
+    it.totalTokens != null || it.inputTokens != null || it.outputTokens != null) }
   if (entries.isEmpty()) return null
   return AgentProcess(
     id = first().runId, elapsed = sumOf { it.elapsedMillis },
@@ -56,7 +57,8 @@ private fun List<AgentTraceEntry>.process(expanded: Boolean): AgentProcess? {
       mapOf("id" to entry.id, "status" to entry.status, "summary" to entry.summary,
         "tool" to entry.title.takeIf { entry.kind == "tool" },
         "reasoning" to entry.reasoning.takeIf { entry.kind == "model" },
-        "elapsed" to entry.elapsedMillis, "truncated" to entry.truncated)
+        "elapsed" to entry.elapsedMillis, "truncated" to entry.truncated,
+        "inputTokens" to entry.inputTokens, "outputTokens" to entry.outputTokens, "totalTokens" to entry.totalTokens)
     })
 }
 
@@ -75,6 +77,10 @@ internal class AgentWindow(conversation: AgentConversation, limit: Int, val expa
     val groups = agentDraftsByMessage(all, drafts)
     val visible = all.takeLast(limit)
     val byRun = conversation.trace.groupBy { it.runId }
+    val memoryRuns = conversation.transcript.filter { turn ->
+      turn.memoryUses.any { it.via == "background" || it.via == "recall" }
+    }.map { it.runId }.toSet()
+    val freshStarts = conversation.transcript.filter { it.freshContext }.mapTo(mutableSetOf()) { it.userMessageId }
     // A turn's process follows its last visible message, including steering.
     val lastByRun = visible.associateBy { it.runId }
     anchor = runId?.let { lastByRun[it]?.id }
@@ -90,7 +96,8 @@ internal class AgentWindow(conversation: AgentConversation, limit: Int, val expa
       }
       message.id to mapOf("id" to message.id, "role" to if (message.role == "steering") "user" else message.role,
         "text" to message.text, "model" to message.model, "steering" to (message.role == "steering"),
-        "process" to process?.fields(),
+        "process" to process?.fields(), "hasMemory" to (message.role == "assistant" && message.runId in memoryRuns),
+        "freshContext" to (message.id in freshStarts),
         "parts" to message.displayParts(cards.isEmpty()).map { mapOf("text" to it.text, "sticker" to it.sticker) },
         "images" to message.images, "documents" to message.documents.map { it.fields() },
         "sources" to message.sources.map { mapOf("title" to it.title, "url" to it.url) },

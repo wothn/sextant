@@ -1,6 +1,7 @@
 import { computed, Image, Keyboard, signal, Text, View } from "nsh";
 import { TextView } from "nsh/base";
 import { kinds, money, parseCents, timestamp, type Kind } from "./domain";
+import { usedMemories } from "./AgentMemory";
 import { chooseCategory } from "./EntryEditor";
 import { Icon } from "./icons";
 import { errorText, type LedgerState } from "./ledger";
@@ -14,10 +15,10 @@ export interface Draft {
 export interface Attachment { id: string; name: string; local: boolean; canUseLocal: boolean }
 export interface Process {
   id: string; thinking: boolean; elapsed: number;
-  steps: { id: string; status: string; tool?: string; summary: string; reasoning?: string; elapsed: number; truncated: boolean }[] | null;
+  steps: { id: string; inputTokens?: number; outputTokens?: number; totalTokens?: number; status: string; tool?: string; summary: string; reasoning?: string; elapsed: number; truncated: boolean }[] | null;
 }
 export interface Message {
-  model?: string; steering?: boolean; process?: Process;
+  model?: string; hasMemory?: boolean; freshContext?: boolean; steering?: boolean; process?: Process;
   id: string; role: string; text: string; images: string[]; documents: Attachment[]; drafts: Draft[];
   sources: { title: string; url: string }[]; details: { title: string; count: number; amount: number }[];
   reports: { title: string; format: string; count: number; preview: string }[];
@@ -200,6 +201,11 @@ function AgentProcess(p: { process: Process; model?: string; activity?: string; 
               <Text style={{ fontSize: 14, lineHeight: 22, color: palette().muted }}>{step().reasoning}</Text>
             </If>
             <If when={step().tool}><Hint text={(toolNames[step().tool!] ?? step().tool) + elapsed(step().elapsed)} /></If>
+            <If when={!step().tool}>
+              <Hint text={step().inputTokens != null || step().outputTokens != null ?
+                "输入 " + (step().inputTokens ?? "未知") + " · 输出 " + (step().outputTokens ?? "未知") + " Token" :
+                step().totalTokens != null ? "共 " + step().totalTokens + " Token" : "用量未知"} />
+            </If>
             <If when={step().summary}><Hint text={step().summary} danger={step().status === "failed"} /></If>
             <If when={step().truncated}><Hint text="展示内容已截断" /></If>
           </View>
@@ -208,7 +214,7 @@ function AgentProcess(p: { process: Process; model?: string; activity?: string; 
     </If>
   </View>;
 }
-export function ChatMessage(p: Props & { message: Message; speaking: boolean; editable: boolean;
+export function ChatMessage(p: Props & { message: Message; source?: boolean; speaking: boolean; editable: boolean;
   edit: (body: ReturnType<typeof splitQuote>) => void;
   activity?: string; expand: Expand;
   running: boolean; canQuote: boolean; quote: () => void }) {
@@ -236,6 +242,8 @@ export function ChatMessage(p: Props & { message: Message; speaking: boolean; ed
     <Each of={m().documents} key={doc => doc.id}>{doc => (
       <Hint text={doc().name + (doc().local ? " · 本机分析" : " · 云端解析")} />
     )}</Each>
+    <If when={m().freshContext}><Hint text="记忆有变更，从这里开始续聊。之前的消息只在本机显示。" /></If>
+    <If when={p.source}><Hint text="这条消息是记忆来源" /></If>
     <If when={user() && !!m().text}>
       <View style={{ alignSelf: "flex-end", maxWidth: "90%", width: body().quote ? "90%" : undefined,
         paddingHorizontal: 17, paddingVertical: 12, gap: 8,
@@ -261,6 +269,9 @@ export function ChatMessage(p: Props & { message: Message; speaking: boolean; ed
           )}</Each>
         </View>
       </If>
+    </If>
+    <If when={m().hasMemory}>
+      <View style={row}><Button label="本次带入的记忆" icon="history" small plain press={() => usedMemories(s, m().id)} /></View>
     </If>
     <Each of={m().details} key="index">{(detail, i) => (
       <Panel padding={12}><Cell icon="note" label={detail().title} value={money(detail().amount)}

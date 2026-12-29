@@ -14,6 +14,7 @@ internal class AgentTraceRecorder(
   private val store: AgentConversationStore,
   private val runId: String,
   private val attemptId: String? = null,
+  private val checkReply: (String) -> String = { it },
   private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
 ) {
   private var model: AgentTraceEntry? = null
@@ -33,6 +34,11 @@ internal class AgentTraceRecorder(
     model = AgentTraceEntry(UUID.randomUUID().toString(), runId, "model", "DeepSeek · 第${++modelNumber}次响应")
     publish(requireNotNull(model), true)
     store.update { if (it.ownsRun(runId, attemptId)) it.copy(activity = "正在思考与分析…") else it }
+  }
+
+  fun usage(input: Long?, output: Long?, total: Long?) {
+    val current = model ?: return
+    model = current.copy(inputTokens = input, outputTokens = output, totalTokens = total)
   }
 
   suspend fun reasoning(delta: String) = append(delta, isReasoning = true)
@@ -88,7 +94,9 @@ internal class AgentTraceRecorder(
     }
   }
 
-  private suspend fun publish(entry: AgentTraceEntry, persist: Boolean) {
+  private suspend fun publish(raw: AgentTraceEntry, persist: Boolean) {
+    val checked = if (raw.kind == "model") checkReply(raw.text) else raw.text
+    val entry = if (checked == raw.text) raw else raw.copy(text = checked, summary = "未收到对应的记忆写入回执")
     store.update(persist = persist) { state ->
       if (!state.ownsRun(runId, attemptId)) state else state.copy(trace =
         if (state.trace.any { it.id == entry.id }) state.trace.map { if (it.id == entry.id) entry else it }

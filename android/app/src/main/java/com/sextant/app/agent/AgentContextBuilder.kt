@@ -9,6 +9,9 @@ internal fun chatMessage(role: String, content: String) = buildJsonObject {
   put("content", content)
 }
 
+internal fun chatMessageWithContent(message: JsonObject, content: String) =
+  JsonObject(message + ("content" to JsonPrimitive(content)))
+
 internal fun toolResultMessage(id: String, name: String, output: String, failed: Boolean) = buildJsonObject {
   put("role", "tool")
   put("tool_call_id", id)

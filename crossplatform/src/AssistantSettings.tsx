@@ -1,6 +1,6 @@
 import { cleanup, computed, effect, Keyboard, signal, View } from "nsh";
 import { choose } from "./EntryEditor";
-import { timestamp } from "./domain";
+import { MemoryPage } from "./AgentMemory";
 import { errorText, type LedgerState } from "./ledger";
 import { Button, Cell, Empty, Field, Footer, Hint, Line, Panel, row, Segment, Title } from "./ui";
 
@@ -11,10 +11,7 @@ export interface Config {
   configured: boolean; model: string; models: string[]; reasoning: keyof typeof thinking;
   webMode: "BUILT_IN" | "STANDALONE"; script: boolean; servers: Server[]; skills: Skill[];
 }
-interface Memory { id: string; text: string; version: number; time: number; automatic: boolean; kind: string; paused: boolean; source?: string }
-interface Memories { mode: "OFF" | "MANUAL" | "SMART"; entries: Memory[] }
 const thinking = { DEFAULT: "默认", DISABLED: "关闭", LOW: "低", HIGH: "高", MAX: "最高" };
-const modes = { OFF: "关闭", MANUAL: "手动", SMART: "智能" };
 const web = { BUILT_IN: "内置搜索", STANDALONE: "独立工具" };
 
 function update(s: LedgerState, op: string, payload: object, after = s.back) {
@@ -168,52 +165,6 @@ function editServer(s: LedgerState, item?: Server) {
         submit: "删除", confirm: () => update(s, "removeServer", { id: item?.id }) })} /></If>
     </>;
   } });
-}
-function MemoryPage(props: Props) {
-  const s = props.s;
-  const data = signal<Memories>({ mode: "OFF", entries: [] }), query = signal("");
-  const items = computed(() => data().entries.filter(m => m.text.includes(query().trim())));
-  const load = () => { void s.native!.agent<Memories>("memory").then(data.set).catch(e => s.error.set(errorText(e))); };
-  load();
-  function edit(item?: Memory) {
-    function act(op: string, text?: string) {
-      update(s, op, { id: item?.id, version: item?.version, text }, () => { s.back(); load(); });
-    }
-    s.go({ page: "form", title: item ? "编辑记忆" : "添加记忆", render: () => {
-      const value = signal(item?.text ?? "");
-      s.watchDraft(() => value());
-      return <>
-        <Panel>
-          <Field label="内容" value={value} limit={160} multiline />
-          <If when={item?.source}><Hint text={"来源 · " + item?.source} /></If>
-        </Panel>
-        <Footer s={s} save={() => act("editMemory", value())} />
-        <If when={item}>
-          <Button label={item?.paused ? "恢复使用" : "暂停使用"} press={() => act("pauseMemory")} />
-          <Button label="删除记忆" danger press={() => s.confirm({ title: "删除这条记忆？",
-            message: item!.text, submit: "删除", confirm: () => act("removeMemory") })} />
-        </If>
-      </>;
-    } });
-  }
-  return <>
-    <Panel>
-      <Segment options={modes} selected={data().mode} change={mode => update(s, "mode", { mode }, load)} />
-      <Hint text={data().mode === "OFF" ? "已停用记忆，保留以前的内容。" : data().mode === "MANUAL" ?
-        "助手会使用已有记忆，新增时需要你的确认。" : "可自动记住对话中明确表达的偏好。临时对话不会使用或新增记忆。"} />
-    </Panel>
-    <Title text={"全部记忆 · " + data().entries.length}><Button label="添加记忆" small primary press={() => edit()} /></Title>
-    <Panel gap={8}>
-      <If when={data().entries.length > 5}><Field value={query} label="搜索记忆" hideLabel /></If>
-      <Each of={items()} key={m => m.id}>{m => (
-        <Cell label={m().text} detail={timestamp(m().time) + (m().automatic ? " · 自动" : " · 手动") + (m().paused ? " · 已暂停" : "")}
-          press={() => edit(m())} />
-      )}</Each>
-      <If when={!items().length}><Empty text={query() ? "没有匹配的记忆" : "还没有记忆"} icon="history" /></If>
-    </Panel>
-    <If when={data().entries.length}><Button label="清空记忆" danger press={() => s.confirm({ title: "清空所有记忆？",
-      message: "这将删除全部个人记忆，无法撤销。对话记录会保留。", submit: "清空", confirm: () => update(s, "clearMemory", {}, load) })} /></If>
-  </>;
 }
 export function AssistantSettings(props: Props & { page: string }) {
   const s = props.s, page = props.page;

@@ -35,7 +35,11 @@ internal class LedgerAgent(
     val supportsDocuments = AgentModelAccess.supportsExtendedChat(settings.model)
     if (!supportsDocuments && latest.documents.any { !it.localAnalysis }) throw AgentDocumentException("云端解析附件需要使用 deepseek-flash，请在设置中切换模型")
     val documents = AgentDocumentStore(context)
-    val active = DeepSeekDocuments(documents, store).prepare(cleared, latest.id, settings.apiKey)
+    val resumingReceipt = memoryTurn?.receipt != null
+    val prepared = if (resumingReceipt) cleared else DeepSeekDocuments(documents, store).prepare(cleared, latest.id, settings.apiKey)
+    val active = if (resumingReceipt) prepared.copy(messages = emptyList(), transcript = emptyList())
+      else prepared.modelHistory(latest, memoryTurn?.checkedState())
+    memoryTurn?.includeHistory(active.transcript)
     val keyFingerprint = documentKeyFingerprint(settings.apiKey)
     val documentIds = if (supportsDocuments) active.messages.flatMap { it.documents }
       .filterNot { it.localAnalysis }
@@ -48,9 +52,12 @@ internal class LedgerAgent(
     val history = AgentContextBuilder(images).build(active, markers + localMarkers)
     val hasImages = active.messages.any { it.images.isNotEmpty() }
     require(!hasImages || AgentModelAccess.supportsImages(settings.model)) { "当前模型不支持图片，请切换模型" }
-    val session = AgentRunSession(store, runId, attemptId, latest.id, previous)
+    val session = AgentRunSession(store, runId, attemptId, latest.id, previous, memoryTurn,
+      freshContext = turn?.freshContext == true || (active.messages.size < prepared.messages.size && active.messages.firstOrNull()?.id == latest.id))
     AgentLedgerQuery.capture(context, repository).use { ledger ->
-      val trace = AgentTraceRecorder(store, runId, attemptId = attemptId)
+      val own = latest.ownText()
+      fun checkReply(text: String) = checkedMemoryReply(text, own, memoryTurn)
+      val trace = AgentTraceRecorder(store, runId, attemptId = attemptId, checkReply = ::checkReply)
       models(settings).use { access ->
         val turnTools = AgentTurnTools(latest.documents, documents::readLocal, ledger::query)
         val codeMode = AgentCodeMode(turnTools, { evaluateAgentScript(context, it) },
@@ -86,7 +93,9 @@ internal class LedgerAgent(
         val mcp = AgentMcpClients(selectedServers.associate { (server, endpoint) ->
           server to AgentMcp(endpoint, server.token,
             confirm = { destination, tool, arguments ->
-              mcpApproval.confirm(destination, tool, arguments, server.name)
+              val approved = mcpApproval.confirm(destination, tool, arguments, server.name)
+              memoryTurn?.checkedState()
+              approved
             },
             reserveCall = { call ->
               val digest = documentKeyFingerprint(if (latest.useMcp) call else "${server.id}\n$call")
@@ -112,9 +121,21 @@ internal class LedgerAgent(
             mcpEnabled = mcp.enabled,
             memory = memoryTurn?.instructions(),
           ))
-          PiRuntime(registry, trace, session::checkpoint, session::takeSteering) { additions ->
-            access.stream(settings.model, listOf(system) + history + additions, registry.declarations,
-              settings.reasoning, trace)
+          PiRuntime(registry, trace, session::checkpoint, session::takeSteering, memoryTurn) { additions ->
+            memoryTurn?.checkedState()
+            // A successful change invalidates the previous recall result. Send only its receipt,
+            // never the previous reasoning, tool arguments, or the text that was just forgotten.
+            val receipt = memoryTurn?.receipt
+            val messages = if (receipt == null) listOf(system) + history + additions else listOf(
+              chatMessage("system", "只用一句话告知用户本次长期记忆操作的实际结果，不补充其它内容。"),
+              chatMessage("user", "本机操作回执：$receipt"),
+            )
+            val reply = access.stream(settings.model, messages, if (receipt == null) registry.declarations else emptyList(),
+              settings.reasoning, trace, allowBuiltInWeb = memoryTurn?.hasPersonalContext != true)
+            memoryTurn?.checkedState()
+            val text = reply.textField("content").orEmpty()
+            val checked = checkReply(text)
+            if (checked == text) reply else chatMessageWithContent(reply, if ("tool_calls" in reply) "" else checked)
           }.run(settings.model,
             ledgerRunContext(ledger.capturedAt, active.drafts.joinToString { "${it.id}=${it.status}" }),
             AgentTranscriptCodec.pendingCalls(previous))

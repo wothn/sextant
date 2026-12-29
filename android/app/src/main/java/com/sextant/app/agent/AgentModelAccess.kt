@@ -73,7 +73,7 @@ internal class AgentModelAccess(
 
   suspend fun stream(
     model: String, messages: List<JsonObject>, tools: List<JsonObject>,
-    reasoning: AgentReasoning = AgentReasoning.DEFAULT, trace: AgentTraceRecorder? = null,
+    reasoning: AgentReasoning = AgentReasoning.DEFAULT, trace: AgentTraceRecorder? = null, allowBuiltInWeb: Boolean = true,
   ): JsonObject {
     val extended = supportsExtendedChat(model)
     val body = buildJsonObject {
@@ -99,7 +99,7 @@ internal class AgentModelAccess(
         if (enabled) put("reasoning_effort", reasoning.name.lowercase())
       }
     }
-    val outgoing = if (extended) extensions.extendRequest(body) else body
+    val outgoing = if (extended) extensions.extendRequest(body, allowBuiltInWeb) else body
     return request(outgoing).execute { response ->
       check(response.status.value == 200) { "DeepSeek HTTP ${response.status.value}" }
       val channel = response.bodyAsChannel()
