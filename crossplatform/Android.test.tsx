@@ -1006,6 +1006,23 @@ test("日期和时分跟随补记时间，备注独占一行且不覆盖其他�
   expect(app.shows("微信")).toBe(true);
 });
 
+test("四种支付来源在选择列表与记账页使用相同图标", async () => {
+  const book = blankBook();
+  const methods = [["银行卡", "payment"], ["微信", "chat"], ["支付宝", "alipay"], ["现金", "cash"]];
+  book.paymentMethods = methods.map(([name], i) => ({
+    id: String(i), name, isActive: true, isBuiltIn: true, color: 0, createdAt: now,
+  }));
+  const app = await android({ book, reducedMotion: true });
+  await app.press("记一笔");
+  for (const [name, icon] of methods) {
+    await app.press("entry-payment");
+    expect(app.layout(name + " >> id:icon-" + icon)?.clipped).toBe(false);
+    await app.press(name);
+    expect(app.shows(name)).toBe(true);
+    expect(app.layout("id:entry-payment >> id:icon-" + icon)?.clipped).toBe(false);
+  }
+});
+
 test("微信停用后回退到可用来源，编辑已有记录不覆盖来源", async () => {
   const book = pickerBook();
   book.paymentMethods[1].isActive = false;

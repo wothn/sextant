@@ -7,7 +7,7 @@ import { kinds } from "./domain";
 import { CalendarPage, createEntryForm, paymentOptions, type EntryForm } from "./EntryEditor";
 import { CategoryPicker, entryCategories, QuickCategories, type Directory } from "./EntryCategories";
 import { enterAmount, EntryKeypad } from "./EntryKeypad";
-import { Icon } from "./icons";
+import { Icon, paymentSymbol } from "./icons";
 import type { EntryRoute, LedgerState, SheetRoute } from "./ledger";
 import { between, Button, center, Circle, Field, Hint, isDark, Line, numeric, OptionList, palette, press, row,
   Segment, usableWidth } from "./ui";
@@ -237,7 +237,7 @@ function Details(p: { s: LedgerState; f: EntryForm; open: (next: Pane) => void; 
         <View role="button" testID="entry-payment" accessibilityLabel="支付来源" accessibilityValue={{ text: payment() }}
           pressedStyle={press()} onPress={() => p.open("payment")}
           style={{ ...row, height: h(), gap: narrow() ? 5 : 8, flex: 1 }}>
-          <Icon name={payment().startsWith("微信") ? "chat" : "payment"} color={palette().muted} size={19} />
+          <Icon name={paymentSymbol(payment())} color={palette().muted} size={19} />
           <Text adjustsFontSizeToFit minimumFontScale={0.85} style={{ flex: 1, numberOfLines: 1,
             color: palette().ink, fontWeight: "500", fontSize: narrow() ? 13.5 : 14.5 }}>{payment()}</Text>
           <Icon name="down" color={palette().subtle} size={13} />

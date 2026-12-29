@@ -6,7 +6,7 @@ import { emptyFilter, type Entry } from "./model";
 import type { EntryRoute, LedgerState, Option } from "./ledger";
 import { entryCategories, QuickCategories, type Directory } from "./EntryCategories";
 import { EntryList, MonthPicker } from "./Home";
-import { symbol } from "./icons";
+import { paymentSymbol, symbol } from "./icons";
 import { between, Button, Cell, center, Circle, Field, Footer, Hint, Line, numeric, palette, Panel, press, row, Segment, Title } from "./ui";
 
 type Props = { s: LedgerState };
@@ -32,7 +32,7 @@ export function categoryOptions(s: LedgerState, kind: Kind | "", budget = false,
 export function paymentOptions(s: LedgerState, filter = false): Option[] {
   return [
     { id: "", label: filter ? "全部来源" : "未设置" },
-    ...s.book().paymentMethods.filter(i => filter || i.isActive).map(i => ({ id: i.id, label: i.name, icon: "payment" })),
+    ...s.book().paymentMethods.filter(i => filter || i.isActive).map(i => ({ id: i.id, label: i.name, icon: paymentSymbol(i.name) })),
   ];
 }
 function categorySheet(s: LedgerState, directory: Directory) {
@@ -43,13 +43,14 @@ function categorySheet(s: LedgerState, directory: Directory) {
 }
 
 export function Links(p: Props & { kind: Kind | ""; cat: Signal<string>; pay: Signal<string>; filter?: boolean; openCategory?: () => void }) {
+  const payment = () => p.s.cat().payment(p.pay());
   return <>
     <If when={p.kind !== "transfer"}>
       <Cell label="分类" icon="category" value={p.s.cat().category(p.cat(), p.filter ? "全部分类" : "不选分类")}
         press={p.openCategory ?? (() => chooseCategory(p.s, p.cat, p.kind))} />
       <Line />
     </If>
-    <Cell label="支付来源" icon="payment" value={p.s.cat().payment(p.pay()) || (p.filter ? "全部来源" : "未设置")}
+    <Cell label="支付来源" icon={paymentSymbol(payment())} value={payment() || (p.filter ? "全部来源" : "未设置")}
       press={() => choose(p.s, "支付来源", p.pay, paymentOptions(p.s, p.filter))} />
   </>;
 }
