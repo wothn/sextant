@@ -1,23 +1,15 @@
-import { cleanup, computed, effect, Keyboard, reduceMotion, Scroll, signal, Text, View, type InputRef, type ScrollRef } from "nsh";
+import { cleanup, computed, effect, Keyboard, List, reduceMotion, Scroll, signal, Text, View, type InputRef, type ListRef } from "nsh";
 import { AgentComposer, ComposerMenu } from "./AgentComposer";
 import { money, timestamp } from "./domain";
 import { errorText, type LedgerState } from "./ledger";
-import { AssistantSettings, configState, importSkill, openSkill, type Skill } from "./AssistantSettings";
-import { call, ChatMessage, DraftCard, Markdown, Picture, QuotePreview, quotePrefix, splitQuote,
-  type Attachment, type Draft, type Message } from "./AgentMessage";
+import { AssistantSettings, configState, importSkill, openSkill } from "./AssistantSettings";
+import { call, ChatMessage, DraftCard, Markdown, Picture, QuotePreview, quotePrefix, splitQuote } from "./AgentMessage";
+import { chatSession, type Session } from "./agentSession";
 import { between, Button, Cell, Circle, Empty, Field, glass, headerHeight, Hint, Line, PageBody, palette, Panel, row, Title } from "./ui";
 import { quickDraft } from "./quick";
 
 type Props = { s: LedgerState };
-interface Session {
-  activeModel?: string; awaitingDraft?: boolean;
-  queue?: { id: string; text: string; model: string; steer: boolean; active: boolean }[];
-  id?: string; ready: boolean; running: boolean; runId?: string; status: string; activity: string; temporary: boolean;
-  messages: Message[]; drafts: Draft[]; lastUser?: string; images: string[]; documents: Attachment[]; input: string;
-  total: number; stream: string; speaking?: string; error?: string; problem?: string; importing: boolean; submitting: boolean;
-  approval?: { id: string; title: string; text: string };
-  proposal?: Skill & { run: string }; suggestions: { name: string; url: string }[];
-}
+const bottomThreshold = 24;
 interface Conversation { id: string; title: string; preview: string; time: number; pinned?: boolean; archived?: boolean }
 
 function Summary(props: Props) {
@@ -159,7 +151,7 @@ function History(props: Props) {
 function Chat(props: Props) {
   const s = props.s;
   const n = s.native!, config = configState(s);
-  const state = signal<Session | null>(null), draft = signal(splitQuote("")), editing = signal("");
+  const draft = signal(splitQuote("")), editing = signal("");
   const input = () => draft().text;
   const quoted = computed(() => draft().quote);
   const prefix = computed(() => quotePrefix(quoted()));
@@ -169,18 +161,32 @@ function Chat(props: Props) {
   const topInset = () => s.error() ? 0 : headerHeight;
   const composerHeight = signal(68), chatHeight = signal(0), extrasHeight = signal(0);
   const panel = signal<"attachment" | "model" | null>(null);
-  let expanded: Record<string, boolean> = {};
   let revealing: string | undefined;
+  let pageAnchor: { id: string; offset: number } | undefined;
   const follow = signal(true);
-  let scroll: ScrollRef | undefined, alive = true, loading = false, pending = false, limit = 40;
+  let scroll: ListRef | undefined;
   let dragging = false, lastY = 0, inputTimer: ReturnType<typeof setTimeout> | undefined;
   let beforeEdit = splitQuote(""), editor: InputRef | undefined;
+  const queueOpen = signal(false);
+  const session = chatSession(n, (next, old) => {
+    if (old?.id !== next.id) {
+      revealing = undefined; pageAnchor = undefined; lastY = 0; dragging = false; follow.set(true);
+    }
+    if (!old || (old.id !== next.id && old.ready && !next.running)) {
+      clearTimeout(inputTimer); inputTimer = undefined;
+      draft.set(splitQuote(next.input ?? ""));
+      editing.set(""); panel.set(null); queueOpen.set(false);
+    } else if (next.input && next.input !== old.input && !inputTimer && !editing() && next.input !== outgoing()) {
+      draft.set(splitQuote(next.input));
+    }
+  }, e => { pageAnchor = undefined; s.error.set(errorText(e)); });
+  const { state, rows, stream } = session;
+  const hasStream = computed(() => !!stream());
   const problem = () => state()?.problem || state()?.error;
   const attachments = () => !!(state()?.images.length || state()?.documents.length);
   const empty = () => state()?.total === 0 && !state()?.running;
   const configured = () => config()?.configured === true;
   const queue = () => state()?.queue ?? [];
-  const queueOpen = signal(false);
   const scheduling = () => !!state()?.running && !!input().trim() && configured();
   const extras = () => !!(queue().length || editing() || state()?.importing || attachments() || quoted() || scheduling());
   function selectModel(model: string) {
@@ -196,42 +202,42 @@ function Chat(props: Props) {
     remember(beforeEdit.text, beforeEdit.quote);
   }
   function bottom(animated = true) {
+    pageAnchor = undefined;
     follow.set(true);
     scroll?.scrollToEnd({ animated: animated && !reduceMotion() });
   }
   function expand(runId: string, open: boolean) {
-    expanded[runId] = open;
     revealing = open ? runId : undefined;
-    void load();
+    session.expand(runId, open);
+  }
+  async function earlier() {
+    const position = await scroll?.measureScrollPosition();
+    const row = position && rows()[position.index];
+    if (row) pageAnchor = { id: row.id, offset: position.offset };
+    follow.set(false);
+    session.earlier();
   }
   function layoutChat(height: number) {
+    // At offset zero the list keeps the header in place. When prepending a page,
+    // keep the first message the reader could see at the same screen position.
+    if (pageAnchor && rows()[0]?.id !== pageAnchor.id) {
+      const index = rows().findIndex(row => row.id === pageAnchor?.id);
+      if (index >= 0) scroll?.scrollToIndex({ index, viewOffset: -pageAnchor.offset, animated: false });
+      pageAnchor = undefined;
+      return;
+    }
     // Keep the beginning of an explicitly opened process in view, even when
     // the last reply was previously at the bottom of the chat.
-    if (revealing && state()?.messages.some(m => m.process?.steps && m.process.id === revealing)) {
+    if (revealing && rows().some(row => {
+      const process = row.message().process;
+      return process?.steps && process.id === revealing;
+    })) {
       revealing = undefined;
-      if (chatHeight()) follow.set(height - chatHeight() - lastY < 24);
+      if (chatHeight()) follow.set(height - chatHeight() - lastY < bottomThreshold);
+      if (!dragging) scroll?.scrollToOffset({ offset: lastY, animated: false });
     } else if (chatHeight() && height <= chatHeight()) {
       follow.set(true);
-    } else if (follow() && !dragging) bottom(false);
-  }
-  async function load() {
-    if (!alive) return;
-    if (loading) { pending = true; return; }
-    loading = true;
-    try {
-      const next = await n.agent<Session>("state", { limit, expanded });
-      if (!alive) return;
-      const old = state();
-      if (old?.id !== next.id) { expanded = {}; revealing = undefined; }
-      if (!old || (old.id !== next.id && old.ready && !next.running)) {
-        draft.set(splitQuote(next.input ?? ""));
-        editing.set(""); panel.set(null); queueOpen.set(false); follow.set(true);
-      } else if (next.input && next.input !== old.input && !inputTimer && !editing() && next.input !== outgoing()) {
-        draft.set(splitQuote(next.input));
-      }
-      state.set(next);
-    } catch (e) { if (alive) s.error.set(errorText(e)); }
-    finally { loading = false; if (pending && alive) { pending = false; void load(); } }
+    }
   }
   function remember(text: string, quote = quoted()) {
     draft.set({ text, quote });
@@ -254,7 +260,6 @@ function Chat(props: Props) {
     editor?.focus();
     bottom();
   }
-  const off = n.on("agentChanged", load);
   const accepted = n.on<string>("agentAccepted", text => {
     const restore = editing() ? beforeEdit : splitQuote("");
     editing.set("");
@@ -263,9 +268,9 @@ function Chat(props: Props) {
     panel.set(null); bottom();
   });
   void call(s, "visible", { value: true });
-  void load();
+  void session.load();
   cleanup(() => {
-    alive = false; off(); accepted();
+    accepted();
     clearTimeout(inputTimer);
     void n.agent("input", { text: editing() ? quotePrefix(beforeEdit.quote) + beforeEdit.text : outgoing() });
     void n.agent("visible", { value: false });
@@ -292,26 +297,28 @@ function Chat(props: Props) {
       interrupt: mode === "interrupt" ? data.runId : null });
     if (mode === "interrupt") {
       s.confirm({ title: "中断回复并发送？", message: "队列将暂停，待确认的草稿将失效。已确认的变更会保留。", submit: "发送", confirm: submit });
-    } else if (data.awaitingDraft || data.messages.some(m => m.drafts.some(d => d.status === "pending" || d.status === "candidate"))) {
+    } else if (data.awaitingDraft || rows().some(row => row.message().drafts.some(d => d.status === "pending" || d.status === "candidate"))) {
       s.confirm({ title: "继续发送？", message: "待确认的草稿将失效，尚未入账的内容不会保存。", submit: "发送", confirm: submit });
     } else void submit();
   }
   function pick(kind: string) { Keyboard.dismiss(); void call(s, "pick", { kind }); }
   function approve(approve: boolean) { void call(s, "approve", { id: state()?.approval?.id, approve }); }
-  return <View style={{ flex: 1, width: "100%", maxWidth: 660, alignSelf: "center" }}>
-    <Scroll ref={ref => { scroll = ref; }} style={{ flex: 1, marginTop: -topInset() }} testID="chat"
+  function timeline() {
+    return <List ref={ref => { scroll = ref; }} style={{ flex: 1, marginTop: -topInset() }} testID="chat"
+      each={rows()} keyExtractor={row => row.id} estimatedItemSize={128} initialScrollAtEnd
+      maintainVisibleContentPosition={{ autoscrollToBottomThreshold: bottomThreshold }}
+      contentStyle={{ gap: 16, paddingHorizontal: 18, paddingTop: topInset() + 10, paddingBottom: composerHeight() + 24 }}
       keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled"
       scrollbarInset={{ top: topInset(), bottom: composerHeight() + 20 }}
-      onLayout={e => { chatHeight.set(e.bounds.size.height - topInset()); if (follow() && !dragging) bottom(false); }}
-      onScrollDragStart={e => { dragging = true; lastY = e.offset.y; }}
+      onLayout={e => chatHeight.set(e.bounds.size.height - topInset())}
+      onContentSizeChange={e => layoutChat(e.size.height - topInset())}
+      onScrollDragStart={e => { dragging = true; lastY = e.offset.y; pageAnchor = undefined; }}
       onScrollDragEnd={() => { dragging = false; }}
       onScroll={e => {
-        if (e.contentSize.height - e.size.height - e.offset.y < 24) follow.set(true);
-        else if (dragging && e.offset.y < lastY) follow.set(false);
         lastY = e.offset.y;
-      }}>
-      <View style={{ gap: 16, paddingHorizontal: 18, paddingTop: topInset() + 10, paddingBottom: composerHeight() + 24 }}
-        onLayout={e => layoutChat(e.bounds.size.height - topInset())}>
+        follow.set(e.contentSize.height - e.size.height - lastY < bottomThreshold);
+      }}
+      header={() => <View style={{ gap: 16 }}>
         <If when={empty()}>
           <Empty icon="agent" text={configured() ? "想聊点什么？" : "本机查账与记账"}
             detail={configured() ? "可以查账、整理报告，或先帮你拟一笔流水。" : "输入「午餐」查流水，或用「午餐 26.5」生成草稿。"} />
@@ -326,21 +333,16 @@ function Chat(props: Props) {
             </If>
           </Panel>
         </If>
-        <If when={(state()?.total ?? 0) > (state()?.messages.length ?? 0)}>
-          <Button label="更早的消息" small press={() => { limit += 40; follow.set(false); void load(); }} />
+        <If when={(state()?.total ?? 0) > rows().length}>
+          <Button label="更早的消息" small press={earlier} />
         </If>
-        <Each of={state()?.messages ?? []} key={m => m.id}>{m => (
-          <ChatMessage s={s} message={m()} speaking={state()?.speaking === m().id} running={!!state()?.running}
-            expand={expand} activity={state()?.running && !state()?.stream && state()?.runId === m().process?.id ? state()?.activity : undefined}
-            canQuote={configured() && !editing() && !state()?.submitting} quote={() => quote(m().text)}
-            editable={!editing() && !attachments() && !state()?.importing && !state()?.submitting && !state()?.running && state()?.lastUser === m().id}
-            edit={body => { beforeEdit = draft(); editing.set(m().id); draft.set(body); panel.set(null); }} />
-        )}</Each>
+      </View>}
+      footer={() => <View style={{ gap: 16 }}>
         <Each of={state()?.drafts ?? []} key={d => d.id}>{d => <DraftCard s={s} draft={d()} running={!!state()?.running} />}</Each>
-        <If when={state()?.running && !state()?.stream && !state()?.messages.at(-1)?.process}>
+        <If when={state()?.running && !hasStream() && !rows().at(-1)?.message().process}>
           <Hint text={state()?.activity || "正在输入…"} />
         </If>
-        <If when={state()?.stream}><Markdown s={s} text={state()?.stream ?? ""} /></If>
+        <If when={hasStream()}><Markdown s={s} text={stream()} streaming={state()?.running} /></If>
         <If when={state()?.approval}>
           <Panel>
             <Title text={state()?.approval?.title ?? ""} />
@@ -357,7 +359,7 @@ function Chat(props: Props) {
             <Button label="忽略" press={() => call(s, "dismissSkill", { id: state()?.proposal?.run })} />
           </Panel>
         </If>
-        <Each of={state()?.suggestions ?? []}>{item => (
+        <Each of={state()?.suggestions ?? []} key={item => item.url}>{item => (
           <Cell label={item().name} detail={item().url} press={() => importSkill(s, item().url)} />
         )}</Each>
         <If when={problem()}>
@@ -366,8 +368,17 @@ function Chat(props: Props) {
             <If when={state()?.problem}><Button label="知道了" small press={() => call(s, "dismiss")} /></If>
           </View>
         </If>
-      </View>
-    </Scroll>
+      </View>}>
+      {item => <ChatMessage s={s} message={item().message()} speaking={state()?.speaking === item().id} running={!!state()?.running}
+        expand={expand} activity={state()?.running && !hasStream() && state()?.runId === item().message().process?.id ? state()?.activity : undefined}
+        canQuote={configured() && !editing() && !state()?.submitting} quote={() => quote(item().message().text)}
+        editable={!editing() && !attachments() && !state()?.importing && !state()?.submitting && !state()?.running && state()?.lastUser === item().id}
+        edit={body => { beforeEdit = draft(); editing.set(item().id); draft.set(body); panel.set(null); }} />}
+    </List>;
+  }
+  return <View style={{ flex: 1, width: "100%", maxWidth: 660, alignSelf: "center" }}>
+    {/* Each conversation owns its scroll position and recycled cells. */}
+    <Each of={state() ? [state()?.id ?? ""] : []} key={id => id}>{timeline}</Each>
     <If when={!follow()}><View style={{ position: "absolute", bottom: composerHeight() + 22, alignSelf: "center" }}>
       <Circle label="回到底部" size={38} icon="down" press={() => bottom()} />
     </View></If>

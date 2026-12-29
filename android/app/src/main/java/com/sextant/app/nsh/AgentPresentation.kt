@@ -37,15 +37,22 @@ private fun AgentDraft.card(): Map<String, Any?> {
     })
 }
 
-// The trace is already bounded by AgentTraceRecorder. Only send the display fields
-// for open rows, never the protocol, raw tool calls or a second copy of the reply.
-private fun List<AgentTraceEntry>.process(expanded: Boolean): Map<String, Any?>? {
+internal typealias AgentFields = Map<String, Any?>
+
+// Never expose raw tool inputs, results or a second copy of the model response.
+internal data class AgentProcess(
+  val id: String, val elapsed: Long, val thinking: Boolean, val steps: List<AgentFields>?,
+) {
+  fun fields() = mapOf("id" to id, "elapsed" to elapsed, "thinking" to thinking, "steps" to steps)
+}
+
+private fun List<AgentTraceEntry>.process(expanded: Boolean): AgentProcess? {
   val entries = filter { it.kind == "tool" || it.kind == "model" && (it.reasoning.isNotBlank() || it.summary.isNotBlank()) }
   if (entries.isEmpty()) return null
-  return mapOf(
-    "id" to first().runId, "elapsed" to sumOf { it.elapsedMillis },
-    "thinking" to entries.any { it.kind == "model" && it.reasoning.isNotBlank() },
-    "steps" to if (!expanded) null else entries.map { entry ->
+  return AgentProcess(
+    id = first().runId, elapsed = sumOf { it.elapsedMillis },
+    thinking = entries.any { it.kind == "model" && it.reasoning.isNotBlank() },
+    steps = if (!expanded) null else entries.map { entry ->
       mapOf("id" to entry.id, "status" to entry.status, "summary" to entry.summary,
         "tool" to entry.title.takeIf { entry.kind == "tool" },
         "reasoning" to entry.reasoning.takeIf { entry.kind == "model" },
@@ -53,32 +60,37 @@ private fun List<AgentTraceEntry>.process(expanded: Boolean): Map<String, Any?>?
     })
 }
 
-internal fun AgentConversation.presentation(limit: Int, expanded: Map<String, Boolean> = emptyMap()): Map<String, Any?> {
-  val all = agentVisibleMessages(messages)
-  val groups = agentDraftsByMessage(all, drafts)
-  val visible = all.takeLast(limit)
-  val byRun = trace.groupBy { it.runId }
-  // A turn ends at the latest user/steering message until the assistant reply
-  // arrives. Anchor to the reply itself so paging out the question is safe.
-  val lastByRun = visible.associateBy { it.runId }
-  return mapOf(
-    "total" to all.size, "running" to running, "runId" to runId, "status" to status,
-    "activeModel" to messages.lastOrNull { it.runId == runId && it.role == "user" }?.model,
-    "awaitingDraft" to drafts.any { it.awaitingInput },
-    "queue" to queue.map { item -> mapOf("id" to item.id, "text" to item.text, "model" to item.model,
-      "steer" to item.steer, "active" to (running && item.owner == runId)) },
-    "activity" to activity, "temporary" to temporaryMemory, "error" to error,
-    "stream" to if (running || status in setOf("interrupted", "failed", "cancelled"))
-      stickerPreview(agentStreamPreview(byRun[runId].orEmpty(), running), running) else "",
-    "lastUser" to all.lastOrNull { it.role == "user" || it.role == "steering" }?.takeIf { it.role == "user" }?.id,
-    "messages" to visible.map { message ->
+// AgentTraceRecorder updates only the owning run. Keep its process separate so
+// publishing a token doesn't rebuild history, split bubbles or copy report previews.
+internal class AgentWindow(conversation: AgentConversation, limit: Int, val expanded: Map<String, Boolean>) {
+  private val messages = conversation.messages
+  private val drafts = conversation.drafts
+  private val runId = conversation.runId
+  val anchor: String?
+  val rows: Map<String, AgentFields>
+  val fields: AgentFields
+
+  init {
+    val all = agentVisibleMessages(messages)
+    val groups = agentDraftsByMessage(all, drafts)
+    val visible = all.takeLast(limit)
+    val byRun = conversation.trace.groupBy { it.runId }
+    // A turn's process follows its last visible message, including steering.
+    val lastByRun = visible.associateBy { it.runId }
+    anchor = runId?.let { lastByRun[it]?.id }
+    fields = mapOf("total" to all.size,
+      "activeModel" to messages.lastOrNull { it.runId == runId && it.role == "user" }?.model,
+      "awaitingDraft" to drafts.any { it.awaitingInput },
+      "lastUser" to all.lastOrNull { it.role == "user" || it.role == "steering" }?.takeIf { it.role == "user" }?.id,
+      "drafts" to groups[null].orEmpty().map { it.card() })
+    rows = visible.associate { message ->
       val cards = groups[message.id].orEmpty()
-      val process = message.runId?.takeIf { lastByRun[it] === message }?.let { run ->
-        byRun[run]?.process(expanded[run] ?: (running && run == runId))
+      val process = message.runId?.takeIf { it != runId && lastByRun[it] === message }?.let { run ->
+        byRun[run]?.process(expanded[run] == true)
       }
-      mapOf("id" to message.id, "role" to if (message.role == "steering") "user" else message.role,
+      message.id to mapOf("id" to message.id, "role" to if (message.role == "steering") "user" else message.role,
         "text" to message.text, "model" to message.model, "steering" to (message.role == "steering"),
-        "process" to process,
+        "process" to process?.fields(),
         "parts" to message.displayParts(cards.isEmpty()).map { mapOf("text" to it.text, "sticker" to it.sticker) },
         "images" to message.images, "documents" to message.documents.map { it.fields() },
         "sources" to message.sources.map { mapOf("title" to it.title, "url" to it.url) },
@@ -86,8 +98,42 @@ internal fun AgentConversation.presentation(limit: Int, expanded: Map<String, Bo
         "reports" to message.reports.map { mapOf("title" to it.title, "format" to it.format.label,
           "count" to it.rowCount, "preview" to it.content.take(520)) },
         "drafts" to cards.map { it.card() })
-    },
-    "drafts" to groups[null].orEmpty().map { it.card() },
-    "proposal" to skillProposal?.let { it.content.fields() + ("run" to it.runId) },
-    "suggestions" to skillResults?.candidates.orEmpty().map { mapOf("name" to it.name, "url" to it.url) })
+    }
+  }
+
+  fun matches(next: AgentConversation) =
+    messages === next.messages && drafts === next.drafts && runId == next.runId
 }
+
+internal class AgentFrame(conversation: AgentConversation, val window: AgentWindow, extras: AgentFields) {
+  val process: AgentProcess?
+  val stream: String
+  val fields: AgentFields
+
+  init {
+    with(conversation) {
+      val current = trace.filter { it.runId == runId }
+      process = if (window.anchor == null) null else current.process(window.expanded[runId] ?: running)
+      stream = if (running || status in setOf("interrupted", "failed", "cancelled"))
+        stickerPreview(agentStreamPreview(current, running), running) else ""
+      fields = window.fields + mapOf(
+        "running" to running, "runId" to runId, "status" to status,
+        "queue" to queue.map { item -> mapOf("id" to item.id, "text" to item.text, "model" to item.model,
+          "steer" to item.steer, "active" to (running && item.owner == runId)) },
+        "activity" to activity, "temporary" to temporaryMemory, "error" to error,
+        "proposal" to skillProposal?.let { it.content.fields() + ("run" to it.runId) },
+        "suggestions" to skillResults?.candidates.orEmpty().map { mapOf("name" to it.name, "url" to it.url) }
+      ) + extras
+    }
+  }
+
+  fun row(id: String): AgentFields {
+    val row = window.rows.getValue(id)
+    return if (id == window.anchor && process != null) row + ("process" to process.fields()) else row
+  }
+
+  fun snapshot() = fields + mapOf("stream" to stream, "messages" to window.rows.keys.map(::row))
+}
+
+internal fun AgentConversation.presentation(limit: Int, expanded: Map<String, Boolean> = emptyMap()): AgentFields =
+  AgentFrame(this, AgentWindow(this, limit, expanded), emptyMap()).snapshot()

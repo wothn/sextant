@@ -24,6 +24,7 @@ internal class AgentAttachments(
   private val agent: AgentCoordinator,
   state: Bundle?,
   private val emit: (String, Any?) -> Unit,
+  private val changed: () -> Unit,
 ) {
   private val scope = activity.lifecycleScope
   private val cameraDir = File(activity.cacheDir, "agent-camera")
@@ -74,7 +75,7 @@ internal class AgentAttachments(
   fun import(uris: List<Uri>, image: Boolean, own: File? = null) {
     if (uris.isEmpty()) return
     imports++
-    emit("agentChanged", null)
+    changed()
     scope.launch {
       try {
         for (uri in uris.distinct()) {
@@ -95,7 +96,7 @@ internal class AgentAttachments(
       finally {
         own?.delete()
         imports--
-        emit("agentChanged", null)
+        changed()
       }
     }
   }
@@ -137,7 +138,7 @@ internal class AgentAttachments(
   fun remove(id: String) {
     if (images.remove(id)) agent.discardPendingImage(id)
     if (documents.removeAll { it.id == id }) agent.discardPendingDocument(id)
-    emit("agentChanged", null)
+    changed()
   }
 
   fun clear(discard: Boolean) {
@@ -154,7 +155,7 @@ internal class AgentAttachments(
     if (attach) {
       check(documents.size < AgentDocumentStore.MAX_FILES) { "每条消息最多 4 个文件" }
       documents.add(agent.documents.copyReport(report))
-      emit("agentChanged", null)
+      changed()
     } else {
       reportId = message.id
       reportIndex = index

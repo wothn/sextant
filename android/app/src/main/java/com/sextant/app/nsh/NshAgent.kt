@@ -22,7 +22,8 @@ internal class NshAgent(
   private val agent = app.agentCoordinator
   private val preferences = AgentPreferences(agent)
   private val scope = activity.lifecycleScope
-  private val files = AgentAttachments(activity, agent, saved, emit)
+  private val updates = AgentUpdates(emit)
+  private val files = AgentAttachments(activity, agent, saved, emit, ::changed)
   private var sharedText = saved?.getString("sharedText").orEmpty()
   private var open = saved?.getBoolean("agentOpen") == true
   private var speech: Job? = null
@@ -36,7 +37,7 @@ internal class NshAgent(
       merge(agent.state.map { }, agent.history.map { }, agent.ready.map { }, agent.conversationId.map { },
         agent.memory.state.map { }, agent.error.map { if (it != null) submitting = false },
         agent.memoryApproval.request.map { }, agent.mcpApproval.request.map { })
-        .conflate().collect { if (open) emit("agentChanged", null); delay(70) }
+        .conflate().collect { changed(); delay(70) }
     }
     scope.launch { agent.memoryEvents.collect { emit("message", "已更新一条长期记忆，可在助手设置中管理") } }
   }
@@ -50,7 +51,7 @@ internal class NshAgent(
   fun receive(text: String, uri: Uri?) {
     sharedText = (sharedText + "\n" + text).trim().take(6000)
     if (uri != null) files.import(listOf(uri), true)
-    emit("agentChanged", null)
+    changed()
   }
 
   private fun prompt(): Map<String, String>? {
@@ -75,15 +76,24 @@ internal class NshAgent(
     }
   }
 
-  private fun state(args: JsonObject): Map<String, Any?> {
+  private fun extras() = mapOf(
+    "ready" to agent.ready.value, "id" to agent.conversationId.value,
+    "problem" to agent.error.value, "approval" to prompt(), "speaking" to speaking,
+    "images" to files.images.toList(), "documents" to files.documents.map { it.fields() },
+    "importing" to files.importing, "submitting" to submitting, "input" to sharedText)
+
+  private fun changed() {
+    if (open) updates.publish(agent.state.value, extras())
+  }
+
+  private fun state(args: JsonObject): AgentFields {
     val limit = args["limit"]?.jsonPrimitive?.int?.coerceAtLeast(10) ?: 40
     val expanded = args["expanded"]?.jsonObject?.mapValues { it.value.jsonPrimitive.boolean }.orEmpty()
     val conversation = agent.state.value
-    return conversation.presentation(limit, expanded) + mapOf(
-      "ready" to agent.ready.value, "id" to agent.conversationId.value,
-      "problem" to agent.error.value, "approval" to prompt(), "speaking" to speaking,
-      "images" to files.images.toList(), "documents" to files.documents.map { it.fields() },
-      "importing" to files.importing, "submitting" to submitting, "input" to sharedText)
+    // A one-off read from History must not replace the chat's page or subscription.
+    if (args["watch"]?.jsonPrimitive?.boolean != true || !open) return conversation.presentation(limit, expanded) + extras()
+    return if (args.optional("id") == agent.conversationId.value) updates.watch(conversation, extras(), limit, expanded)
+    else updates.watch(conversation, extras(), 40, emptyMap())
   }
 
   private fun send(args: JsonObject) {
@@ -109,7 +119,7 @@ internal class NshAgent(
       submitting = false
       if (text == sharedText) sharedText = ""
       emit("agentAccepted", text)
-      emit("agentChanged", null)
+      changed()
     }
     submitting = true
     when {
@@ -122,15 +132,15 @@ internal class NshAgent(
 
   private fun speak(message: AgentMessage) {
     speech?.cancel()
-    if (speaking == message.id) { speaking = null; emit("agentChanged", null); return }
+    if (speaking == message.id) { speaking = null; changed(); return }
     require(message.role == "assistant" && message.text.isNotBlank())
     speaking = message.id
-    emit("agentChanged", null)
+    changed()
     speech = scope.launch {
       try { AgentSpeech(activity, agent.settings).readAloud(message.text) }
       catch (e: CancellationException) { throw e }
       catch (_: Exception) { emit("message", "朗读失败，请检查模型设置和网络") }
-      finally { if (speaking == message.id) { speaking = null; emit("agentChanged", null) } }
+      finally { if (speaking == message.id) { speaking = null; changed() } }
     }
   }
 
@@ -140,7 +150,10 @@ internal class NshAgent(
     fun index() = args.getValue("index").jsonPrimitive.int
     fun message() = requireNotNull(agent.state.value.messages.find { it.id == id() && it.role != "receipt" }) { "消息已更新" }
     when (val op = args.text("op")) {
-      "visible" -> { open = args.flag("value"); if (!open) speech?.cancel() }
+      "visible" -> {
+        open = args.flag("value")
+        if (!open) { updates.close(); speech?.cancel() }
+      }
       "state" -> return state(args)
       "history" -> return agent.searchHistory(args.optional("query").orEmpty().take(200)).map {
         mapOf("id" to it.id, "title" to it.title, "preview" to it.preview, "time" to it.updatedAt,
@@ -155,7 +168,7 @@ internal class NshAgent(
         speech?.cancel()
         files.clear(true)
         sharedText = ""
-        if (op == "new") agent.newConversation() else agent.openConversation(id()) { emit("agentChanged", null) }
+        if (op == "new") agent.newConversation() else agent.openConversation(id(), onOpened = ::changed)
       }
       "temporary" -> agent.temporary(args.flag("enabled"))
       "input" -> sharedText = args.text("text").take(6000)
@@ -178,7 +191,7 @@ internal class NshAgent(
         val doc = files.documents[position]
         require(doc.supportsLocalAnalysis && !submitting)
         files.documents[position] = doc.copy(localAnalysis = !doc.localAnalysis)
-        emit("agentChanged", null)
+        changed()
       }
       "report" -> files.report(message(), index(), args.flag("attach"))
       "detail" -> return app.repository.detailTransactions(message().details[index()]).map { it.transaction.id }

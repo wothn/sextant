@@ -42,7 +42,9 @@ nsh dev crossplatform/embedded/Live.tsx --server-only --host 127.0.0.1 --port 18
 - `Android.tsx` 由 `MainActivity` 内的 `NshView` 加载。`embedded/nsh.json` 只声明状态栏和 `ledger`、`system`、`agent` 三组宿主调用。
 - `android/app/src/main/java/com/sextant/app/nsh/` 连接 Room、系统选取文件、自动记账、通知、小组件跳转、版本更新和在线助手。模型密钥由 Android 保管，读取偏好只返回是否已经配置。
 - `AgentPresentation.kt` 按 `runId` 把执行过程挂在本轮最后一条可见消息上。生成时默认展开，完成后默认收起。当前页面按轮保留手动开合状态。只有展开时才向界面传递供应商返回的思考正文和工具摘要，省略协议记录、工具原始参数和结果。
-- `src/Agent.tsx` 让消息滑过顶栏和浮动输入栏背后。列表按顶栏高度和输入栏实测高度留白，宿主报错时避开重试栏。`src/AgentMessage.tsx` 将引用和追问分别显示，保存草稿及提交时沿用原有的分行引用格式，历史消息也按同一规则还原。
+- `AgentUpdates.kt` 与 `src/agentSession.ts` 同步聊天页。打开对话、加载更早的消息或开合思考时用 `state({ watch: true })` 读取一页快照。普通 `state` 查询不改变订阅。后续 `agentDelta` 带对话 ID 和递增序号，正文及思考优先追加，重试改写时替换。消息顺序变化、思考归属和预览清除在同一批次生效。界面忽略重复事件，在缺号、对话切换或目标消息缺失时重新读取快照。返回前台时若仍显示任务进行中，也会重新同步。
+- `src/Agent.tsx` 用 NSH `List` 按消息 ID 复用视口附近的行。正文预览独立于列表，生成中启用 `TextView` 的流式 Markdown 模式。用户上滑暂停跟随，加载旧消息时按消息 ID 和偏移量恢复位置。列表按顶栏高度和输入栏实测高度留白，宿主报错时避开重试栏。
+- `src/AgentMessage.tsx` 按贴纸名和附件 ID 复用缩略图。引用和追问分别显示，保存草稿及提交时沿用原有的分行引用格式，历史消息也按同一规则还原。
 - `src/ui.tsx` 的 `GlassButtonGroup` 让相邻图标共用一层 NSH 玻璃，每个按钮保留独立的 44×44 点击区和读屏名称。Android 13 及以上使用 `regular`，按钮底色比输入栏薄。旧版 Android 使用模糊和不透明度更高的底色，便于阅读。
 - `src/ledger.ts` 处理导航、未保存提示、异步保存、撤销和刷新。`src/domain.ts`、`src/dates.ts`、`src/insights.ts` 负责整数分、当地日期和统计口径。转账单独展示。本月预算覆盖持续预算，额度为零表示停用。
 - `src/Home.tsx` 按本地日界汇总今日支出，预算始终采用整月支出。

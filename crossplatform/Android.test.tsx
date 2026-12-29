@@ -1270,6 +1270,251 @@ test("思考随生成更新，手动展开在流式回复落盘后保留且只�
   expect(sent(app, "speech")[1]).toEqual({ op: "speech", id: "a" });
 });
 
+test("流式回复和结束时复用已显示的贴纸，贴纸改变后才重新加载", async () => {
+  const base = { images: [], documents: [], drafts: [], sources: [], details: [], reports: [], parts: [] };
+  const pixel = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+  let stream = "", running = true, sticker = "递茶";
+  const app = await android({ reducedMotion: true, agent: msg => {
+    if (msg.op === "preferences") return { configured: true, models: [] };
+    if (msg.op === "thumbnail") return pixel;
+    if (msg.op !== "state") return;
+    const history = { ...base, id: "old", role: "assistant", text: "辛苦了", parts: [{ text: "辛苦了" }, { text: "", sticker }] };
+    const question = { ...base, id: "q", role: "user", text: "今天花了多少？" };
+    const answer = { ...base, id: "a", role: "assistant", text: "今天花了 20 元", parts: [{ text: "今天花了 20 元" }] };
+    const messages = running ? [history, question] : [history, question, answer];
+    return { id: "c", ready: true, running, stream, total: messages.length, messages,
+      images: [], documents: [], drafts: [], suggestions: [] };
+  } });
+  await app.press("六分仪助手");
+  await app.waitFor("label:递茶");
+  for (const text of ["今天", "今天花了", "今天花了 20"]) {
+    stream = text;
+    await app.host.send("agentChanged");
+    await app.waitFor(stream);
+    expect(app.shows("label:递茶")).toBe(true);
+  }
+  running = false;
+  stream = "";
+  await app.host.send("agentChanged");
+  await app.waitFor("今天花了 20 元");
+  expect(app.count("label:递茶")).toBe(1);
+  expect(sent(app, "thumbnail")).toEqual([{ op: "thumbnail", id: "递茶", sticker: true, full: false }]);
+  sticker = "收到";
+  await app.host.send("agentChanged");
+  await app.waitFor("label:收到");
+  expect(app.shows("label:递茶")).toBe(false);
+  expect(sent(app, "thumbnail").map(m => m.id)).toEqual(["递茶", "收到"]);
+});
+
+test("助手刷新相同内容不重建历史卡片，内容变化后按最新顺序打开", async () => {
+  const base = { images: [], documents: [], drafts: [], sources: [], details: [], reports: [], parts: [] };
+  let stream = "正在";
+  const app = await android({ reducedMotion: true, agent: msg => {
+    if (msg.op === "preferences") return { configured: true, models: [] };
+    if (msg.op === "detail") return [];
+    if (msg.op !== "state") return;
+    const order = stream === "正在" ? ["餐饮", "交通"] : ["交通", "餐饮"];
+    const messages = [
+      { ...base, id: "q", role: "user", text: "汇总", documents: [{ id: "doc", name: "账单.csv", local: true }] },
+      { ...base, id: "a", role: "assistant", text: "上月支出",
+        details: order.map(name => ({ title: name + "明细", amount: 100, count: 1 })),
+        reports: [{ title: "月报", format: "CSV", count: 2, preview: order.join("、") }],
+        sources: order.map(name => ({ title: name + "来源", url: "https://example.org/" + name })) },
+      { ...base, id: "next", role: "user", text: "本月呢？" },
+    ];
+    return { id: "c", ready: true, running: true, stream, total: messages.length, messages, images: [], documents: [],
+      drafts: [], suggestions: [{ name: "月度复盘", url: "https://example.org/review" }] };
+  } });
+  await app.setViewport(390, 1400);
+  await app.press("六分仪助手");
+  await app.waitFor("餐饮、交通");
+  const mounted = app.workCounts().mountItems;
+  await app.host.send("agentChanged");
+  expect(app.workCounts().mountItems).toBe(mounted);
+  stream = "正在汇总";
+  await app.host.send("agentChanged");
+  await app.waitFor("交通、餐饮");
+  await app.press("餐饮来源");
+  await app.press("作为附件");
+  await app.press("餐饮明细");
+  expect(sent(app, "source")).toEqual([{ op: "source", id: "a", index: 1 }]);
+  expect(sent(app, "report")).toEqual([{ op: "report", id: "a", index: 0, attach: true }]);
+  expect(sent(app, "detail")).toEqual([{ op: "detail", id: "a", index: 1 }]);
+});
+
+test("增量思考、正文和最终消息只更新对应内容，已显示的贴纸只加载一次", async () => {
+  const base = { images: [], documents: [], drafts: [], sources: [], details: [], reports: [], parts: [] };
+  const history = { ...base, id: "old", role: "assistant", text: "休息一下", parts: [{ text: "休息一下" }, { sticker: "递茶" }] };
+  const step = { id: "step", reasoning: "先按月" };
+  const process = { id: "run", thinking: true, elapsed: 120, steps: [step] };
+  const question = { ...base, id: "q", role: "user", text: "本月呢？", process };
+  const app = await android({ reducedMotion: true, agent: msg => {
+    if (msg.op === "preferences") return { configured: true, models: [] };
+    if (msg.op === "thumbnail") return "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+    if (msg.op === "state") return { id: "c", revision: 1, ready: true, running: true, runId: "run", activity: "正在思考",
+      total: 2, messages: [history, question], stream: "", images: [], documents: [], drafts: [], suggestions: [] };
+  } });
+  await app.setViewport(390, 1040);
+  await app.press("六分仪助手");
+  await app.waitFor("label:递茶");
+  const send = (revision: number, change: object) => app.host.send("agentDelta", { id: "c", revision, ...change });
+  const tool = { id: "tool", tool: "query_ledger", summary: "共两笔", elapsed: 180 };
+  await send(2, { process: { ...process, messageId: "q", elapsed: 300, steps: [{ id: "step", append: "汇总" }, tool] } });
+  await app.waitFor("先按月汇总");
+  expect(app.shows("共两笔")).toBe(true);
+  await send(3, { append: "本月**餐饮" });
+  await app.waitFor("本月餐饮");
+  await send(3, { append: "重复" });
+  await send(4, { append: "**合计 20 元。", process: { ...process, messageId: "q", elapsed: 560, steps: [] } });
+  await app.waitFor("本月餐饮合计 20 元。");
+  expect(app.shows("先按月汇总")).toBe(true);
+  await send(5, { stream: "重新核对中" });
+  await app.waitFor("重新核对中");
+  const answer = { ...base, id: "a", role: "assistant", text: "餐饮共 20 元。", parts: [{ text: "餐饮共 20 元。" }],
+    process: { ...process, steps: [{ ...step, reasoning: "先按月汇总" }, tool] } };
+  await send(6, { fields: { running: false, total: 3 }, order: ["old", "q", "a"],
+    stream: "", messages: [{ ...question, process: null }, answer] });
+  await app.waitFor("餐饮共 20 元。");
+  expect(app.shows("重新核对中")).toBe(false);
+  expect(app.count("process-run")).toBe(1);
+  expect(app.shows("id:message-a >> text:先按月汇总")).toBe(true);
+  expect(sent(app, "thumbnail").length).toBe(1);
+  expect(sent(app, "state").map(msg => msg.watch)).toEqual([true]);
+});
+
+test("增量漏包时重读对话，切换后丢弃迟到的旧回复并清除待确认请求", async () => {
+  let id = "first", revision = 1, stream = "上一次";
+  const app = await android({ reducedMotion: true, agent: msg => {
+    if (msg.op === "preferences") return { configured: true, models: [] };
+    if (msg.op === "state") return { id, revision, stream, ready: true, running: true, total: 0, images: [],
+      documents: [], drafts: [], suggestions: [], messages: [] };
+  } });
+  await app.press("六分仪助手");
+  await app.waitFor(stream);
+  revision = 4;
+  stream = "已恢复的正文";
+  await app.host.send("agentDelta", { id, revision: 3, append: "缺少开头" });
+  await app.waitFor(stream);
+  expect(sent(app, "state").length).toBe(2);
+  await app.host.send("agentDelta", { id, revision: 5, fields: { approval: { id: "approval", title: "需要授权", text: "读取文件" } } });
+  await app.waitFor("仅允许这次");
+  await app.host.send("agentDelta", { id, revision: 6, fields: { approval: null } });
+  expect(app.shows("仅允许这次")).toBe(false);
+  id = "second";
+  revision = 7;
+  stream = "新对话";
+  await app.host.send("agentChanged");
+  await app.waitFor(stream);
+  await app.host.send("agentDelta", { id: "first", revision: 6, append: "旧内容" });
+  await app.host.send("agentDelta", { id, revision: 8, append: "继续" });
+  await app.waitFor("新对话继续");
+  expect(sent(app, "state").length).toBe(3);
+  expect(sent(app, "approve").length).toBe(0);
+});
+
+test("长对话只挂载附近的消息，向上读、流式追加和加载旧消息时保留阅读位置", async () => {
+  const base = { role: "assistant", images: [], documents: [], drafts: [], sources: [], details: [], reports: [] };
+  const messages = Array.from({ length: 100 }, (_, i) => ({ ...base, id: "m" + i, text: "答复 " + i, parts: [{ text: "答复 " + i }] }));
+  let revision = 0, stream = "今天";
+  const app = await android({ reducedMotion: true, agent: msg => {
+    if (msg.op === "preferences") return { configured: true, models: [] };
+    if (msg.op === "state") return { id: "c", ready: true, running: true, revision: ++revision, total: messages.length,
+      images: [], documents: [], drafts: [], suggestions: [], messages: messages.slice(-Number(msg.limit)), stream };
+  } });
+  await app.setViewport(360, 640);
+  await app.press("六分仪助手");
+  await app.waitFor("答复 99");
+  expect(app.count("label:复制") < 40).toBe(true);
+  expect(app.shows("message-m60")).toBe(false);
+  await app.scroll("chat", -580);
+  await app.waitFor("回到底部");
+  const y = app.layout("message-m93")!.y;
+  const append = "的收入是 123 元。".repeat(40);
+  stream += append;
+  await app.host.send("agentDelta", { id: "c", revision: ++revision, append });
+  expect(app.layout("message-m93")!.y).toBe(y);
+  await app.wheel("chat", { y: -7000 });
+  const first = app.layout("message-m60")!.y;
+  await app.press("更早的消息");
+  expect(sent(app, "state").map(msg => msg.limit)).toEqual([40, 80]);
+  expect(app.layout("message-m60")!.y).toBe(first);
+  await app.wheel("chat", { y: -7000 });
+  await app.waitFor("答复 20");
+  await app.press("id:message-m20 >> label:朗读");
+  expect(sent(app, "speech")).toEqual([{ op: "speech", id: "m20" }]);
+  await app.press("回到底部");
+  expect(app.shows("回到底部")).toBe(false);
+  expect(app.layout(stream)!.y + app.layout(stream)!.height <= app.layout("composer-surface")!.y).toBe(true);
+});
+
+test("长对话切换到等长对话时从末条开始，不沿用上一段对话的滚动位置", async () => {
+  const base = { role: "assistant", images: [], documents: [], drafts: [], sources: [], details: [], reports: [] };
+  let id = "甲", revision = 0;
+  const app = await android({ reducedMotion: true, agent: msg => {
+    if (msg.op === "preferences") return { configured: true, models: [] };
+    if (msg.op === "state") return { id, ready: true, running: false, revision: ++revision, total: 40,
+      images: [], documents: [], drafts: [], suggestions: [], messages: Array.from({ length: 40 }, (_, i) => ({ ...base,
+        id: id + i, text: id + i, parts: [{ text: id + i }] })), stream: "" };
+  } });
+  await app.setViewport(360, 640);
+  await app.press("六分仪助手");
+  await app.waitFor("甲39");
+  const bottom = app.layout("甲39")!.y;
+  await app.scroll("chat", -500);
+  expect(app.shows("回到底部")).toBe(true);
+  id = "乙";
+  await app.host.send("agentChanged");
+  await app.waitFor("乙39");
+  expect(app.layout("乙39")!.y).toBe(bottom);
+  expect(app.shows("回到底部")).toBe(false);
+});
+
+test("读取对话期间缓存增量，只回放快照之后的新文字并持续跟随", async () => {
+  let finish: (() => void) | undefined;
+  const app = await android({ reducedMotion: true, agent: msg => {
+    if (msg.op === "preferences") return { configured: true, models: [] };
+    if (msg.op === "state") return new Promise(resolve => {
+      finish = () => resolve({ id: "c", revision: 2, ready: true, running: true, total: 0,
+        images: [], documents: [], drafts: [], suggestions: [], messages: [], stream: "摘要" });
+    });
+  } });
+  await app.setViewport(360, 640);
+  await app.press("六分仪助手");
+  await app.waitUntil(() => !!finish);
+  await app.host.send("agentDelta", { id: "c", revision: 2, append: "快照已含" });
+  await app.host.send("agentDelta", { id: "c", revision: 3, append: "如下" });
+  finish!();
+  await app.waitFor("摘要如下");
+  const more = "早餐和午餐共 28 元。".repeat(80);
+  await app.host.send("agentDelta", { id: "c", revision: 4, append: more });
+  const text = app.layout("摘要如下" + more)!;
+  const composer = app.layout("composer-surface")!;
+  expect(text.y < 0 && text.y + text.height <= composer.y).toBe(true);
+  expect(app.shows("回到底部")).toBe(false);
+  expect(sent(app, "state").length).toBe(1);
+});
+
+test("助手在后台完成且没有后续增量时，回到前台补齐最终消息", async () => {
+  const answer = { id: "a", role: "assistant", text: "后台汇总完成", parts: [{ text: "后台汇总完成" }],
+    images: [], documents: [], drafts: [], sources: [], details: [], reports: [] };
+  let running = true;
+  const app = await android({ reducedMotion: true, agent: msg => {
+    if (msg.op === "preferences") return { configured: true, models: [] };
+    if (msg.op === "state") return { id: "c", ready: true, running, revision: running ? 1 : 3, total: running ? 0 : 1,
+      images: [], documents: [], drafts: [], suggestions: [], messages: running ? [] : [answer], stream: running ? "正在汇总" : "" };
+  } });
+  await app.press("六分仪助手");
+  await app.waitFor("正在汇总");
+  await app.setLifecycle("background");
+  running = false;
+  await app.setLifecycle("active");
+  await app.waitFor("后台汇总完成");
+  expect(app.shows("正在汇总")).toBe(false);
+  await app.setLifecycle("background");
+  await app.setLifecycle("active");
+  expect(sent(app, "state").length).toBe(2);
+});
+
 test("手动展开很长的思考内容时保留开头，收起后继续跟随末条消息", async () => {
   const app = await android({ reducedMotion: true, agent: msg => {
     if (msg.op === "preferences") return { configured: true, models: [] };

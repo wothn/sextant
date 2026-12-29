@@ -12,7 +12,7 @@ export interface Draft {
   previous?: { amount: number; category?: string; description: string };
 }
 export interface Attachment { id: string; name: string; local: boolean; canUseLocal: boolean }
-interface Process {
+export interface Process {
   id: string; thinking: boolean; elapsed: number;
   steps: { id: string; status: string; tool?: string; summary: string; reasoning?: string; elapsed: number; truncated: boolean }[] | null;
 }
@@ -45,8 +45,8 @@ export function Picture(p: Props & { id: string; sticker?: boolean; full?: boole
 function copyText(s: LedgerState, text: string, success = "已复制") {
   void s.native!.system("copyText", { text }).then(() => s.toast(success)).catch(e => s.toast(errorText(e)));
 }
-export function Markdown(p: Props & { text: string }) {
-  return <TextView markdown={p.text} selectable links="report" tableScrollbar codeBlockScrollbar
+export function Markdown(p: Props & { text: string; streaming?: boolean }) {
+  return <TextView markdown={p.text} options={{ streaming: !!p.streaming }} selectable links="report" tableScrollbar codeBlockScrollbar
     renderImage={img => <Hint text={img.alt || "外部图片"} />}
     onLinkPress={e => copyText(p.s, e.url, "已复制链接")}
     styles={{ root: { color: palette().ink, fontSize: 16, lineHeight: 25 },
@@ -225,7 +225,7 @@ export function ChatMessage(p: Props & { message: Message; speaking: boolean; ed
   function copy() {
     copyText(s, m().text);
   }
-  return <View style={{ gap: 9 }}>
+  return <View testID={"message-" + m().id} style={{ gap: 9 }}>
     <If when={m().steering}><View style={{ alignSelf: "flex-end" }}><Hint text="追加指令" /></View></If>
     <If when={!user() && m().model && !m().process}><Hint text={m().model ?? ""} /></If>
     <If when={m().images.length}>
@@ -233,7 +233,9 @@ export function ChatMessage(p: Props & { message: Message; speaking: boolean; ed
         <Each of={m().images} key={id => id}>{id => <Picture s={s} id={id()} />}</Each>
       </View>
     </If>
-    <Each of={m().documents}>{doc => <Hint text={doc().name + (doc().local ? " · 本机分析" : " · 云端解析")} />}</Each>
+    <Each of={m().documents} key={doc => doc.id}>{doc => (
+      <Hint text={doc().name + (doc().local ? " · 本机分析" : " · 云端解析")} />
+    )}</Each>
     <If when={user() && !!m().text}>
       <View style={{ alignSelf: "flex-end", maxWidth: "90%", width: body().quote ? "90%" : undefined,
         paddingHorizontal: 17, paddingVertical: 12, gap: 8,
@@ -248,7 +250,8 @@ export function ChatMessage(p: Props & { message: Message; speaking: boolean; ed
       <If when={m().process}><AgentProcess process={m().process!} model={m().model} expand={p.expand} /></If>
       <If when={m().parts.length} else={<Markdown s={s} text={m().text} />}>
         <View selectable style={{ gap: 9 }}>
-          <Each of={m().parts}>{part => (
+          {/* Snapshots and recycled rows can replace parts. Picture loads its sticker ID only on mount. */}
+          <Each of={m().parts} key={(part, index) => part.sticker ?? index}>{part => (
             <If when={part().sticker} else={<View style={{ backgroundColor: palette().panel, paddingVertical: 12,
               paddingHorizontal: 16, borderRadius: 22, borderBottomLeftRadius: 7, alignSelf: "flex-start" }}>
               <Text style={{ fontSize: 16, color: palette().ink, lineHeight: 24 }}>{part().text}</Text>
@@ -259,11 +262,11 @@ export function ChatMessage(p: Props & { message: Message; speaking: boolean; ed
         </View>
       </If>
     </If>
-    <Each of={m().details}>{(detail, i) => (
+    <Each of={m().details} key="index">{(detail, i) => (
       <Panel padding={12}><Cell icon="note" label={detail().title} value={money(detail().amount)}
         detail={detail().count + " 笔"} press={() => openDetail(i())} /></Panel>
     )}</Each>
-    <Each of={m().reports}>{(report, i) => (
+    <Each of={m().reports} key="index">{(report, i) => (
       <Panel>
         <Title text={report().title || "账本报告"} sub={report().format + " · " + report().count + " 行"} />
         <If when={report().preview}><Hint text={report().preview} /></If>
@@ -274,7 +277,7 @@ export function ChatMessage(p: Props & { message: Message; speaking: boolean; ed
       </Panel>
     )}</Each>
     <If when={m().sources.length}>
-      <Panel gap={0}><Each of={m().sources}>{(source, i) => (
+      <Panel gap={0}><Each of={m().sources} key={source => source.url}>{(source, i) => (
         <Cell label={source().title} detail={source().url} press={() => call(s, "source", { id: m().id, index: i() })} />
       )}</Each></Panel>
     </If>
