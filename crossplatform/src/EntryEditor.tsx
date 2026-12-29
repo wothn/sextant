@@ -4,6 +4,7 @@ import { calendarAmount, kinds, money, parseCents, period, type Kind } from "./d
 import { checkFilter, groupDays, inRange } from "./insights";
 import { emptyFilter, type Entry } from "./model";
 import type { EntryRoute, LedgerState, Option } from "./ledger";
+import { entryCategories, QuickCategories } from "./EntryCategories";
 import { EntryList, MonthPicker } from "./Home";
 import { symbol } from "./icons";
 import { between, Button, Cell, center, Circle, Field, Footer, Hint, Line, numeric, palette, Panel, press, row, Segment, Title } from "./ui";
@@ -34,11 +35,11 @@ export function paymentOptions(s: LedgerState, filter = false): Option[] {
     ...s.book().paymentMethods.filter(i => filter || i.isActive).map(i => ({ id: i.id, label: i.name, icon: "payment" })),
   ];
 }
-export function Links(p: Props & { kind: Kind | ""; cat: Signal<string>; pay: Signal<string>; filter?: boolean }) {
+export function Links(p: Props & { kind: Kind | ""; cat: Signal<string>; pay: Signal<string>; filter?: boolean; openCategory?: () => void }) {
   return <>
     <If when={p.kind !== "transfer"}>
       <Cell label="分类" icon="category" value={p.s.cat().category(p.cat(), p.filter ? "全部分类" : "不选分类")}
-        press={() => chooseCategory(p.s, p.cat, p.kind)} />
+        press={p.openCategory ?? (() => chooseCategory(p.s, p.cat, p.kind))} />
       <Line />
     </If>
     <Cell label="支付来源" icon="payment" value={p.s.cat().payment(p.pay()) || (p.filter ? "全部来源" : "未设置")}
@@ -64,7 +65,6 @@ export function createEntryForm(s: LedgerState, route: EntryRoute) {
   if (entry) s.watchDraft(() => [amount(), kind(), note(), when(), time(), cat(), pay(), remember()]);
   const eligible = () => !!entry?.merchantName && entry.automationKind === "purchase" && kind() === "expense" && !!cat();
   const message = signal("");
-  const quick = computed(() => s.book().categories.filter(c => !c.parentCategoryId && c.isActive && c.type === kind()));
   function change(value: Kind) {
     if (kind() !== value) { kind.set(value); cat.set(""); remember.set(false); }
   }
@@ -92,14 +92,19 @@ export function createEntryForm(s: LedgerState, route: EntryRoute) {
       if (entry || draft || s.tab() !== "home") s.toast(entry ? "已更新流水" : "已记账");
     });
   }
-  return { kind, amount, note, when, time, cat, pay, remember, eligible, message, quick, now, change, save };
+  return { kind, amount, note, when, time, cat, pay, remember, eligible, message, now, change, save };
 }
 export type EntryForm = ReturnType<typeof createEntryForm>;
 
 export function EntryEditor(props: Props & { route: EntryRoute }) {
   const s = props.s, entry = props.route.entry;
-  const { kind, amount, note, when, time, cat, pay, remember, eligible, message, quick, now, change, save } =
-    createEntryForm(s, props.route);
+  const form = createEntryForm(s, props.route);
+  const { kind, amount, note, when, time, cat, pay, remember, eligible, message, now, change, save } = form;
+  const directory = entryCategories(s, form);
+  function openCategory() {
+    Keyboard.dismiss();
+    s.go({ page: "entryCategory", directory });
+  }
   function remove() {
     if (!entry) return;
     s.confirm({ title: "删除这笔流水？", message: shortDate(entry.transactionDate) + " · " +
@@ -112,15 +117,11 @@ export function EntryEditor(props: Props & { route: EntryRoute }) {
       <Field label="金额（元）" hint="0.00" id="amount" amount limit={12} value={amount} />
       <Field label="备注" id="note" hint="备注（选填）" limit={Math.max(120, entry?.description.length ?? 0)} value={note} hideLabel />
       <If when={kind() !== "transfer"}>
-        <View style={{ ...row, flexWrap: "wrap", gap: 6 }}>
-          <Each of={quick().slice(0, 4)} key={c => c.id}>{c => (
-            <Button label={c().name} small primary={cat() === c().id} press={() => cat.set(cat() === c().id ? "" : c().id)} />
-          )}</Each>
-        </View>
+        <QuickCategories directory={directory} open={openCategory} dense={false} compact />
       </If>
     </Panel>
     <Panel gap={0} style={{ paddingVertical: 4 }}>
-      <Links s={s} kind={kind()} cat={cat} pay={pay} />
+      <Links s={s} kind={kind()} cat={cat} pay={pay} openCategory={openCategory} />
       <If when={eligible()}>
         <Line /><Cell label="记住商户分类" detail={entry?.merchantName ?? ""} toggle={remember()} press={() => remember.set(!remember())} />
       </If>
