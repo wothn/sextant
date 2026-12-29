@@ -104,11 +104,11 @@ function EntryPanel(p: PanelProps & { route: SheetRoute; zoom: AnimatedValue }) 
   </View>;
 }
 
-function PaneHeader(p: { title: string; back: () => void; clear?: () => void }) {
+function PaneHeader(p: { title: string; back: () => void; clear?: { label: string; press: () => void } }) {
   return <View style={row}>
     <Circle label="返回" size={40} icon="back" press={p.back} />
     <Text role="header" style={{ flex: 1, color: palette().ink, fontSize: 19, fontWeight: "650" }}>{p.title}</Text>
-    <If when={p.clear}><Button label="不选分类" small plain press={p.clear!} /></If>
+    <If when={p.clear}><Button label={p.clear!.label} small plain press={p.clear!.press} /></If>
   </View>;
 }
 
@@ -118,7 +118,9 @@ function CategoryPane(p: { directory: Directory; size: Size; back: () => void })
     p.back();
   }
   return <View style={{ flex: 1, gap: 10 }}>
-    <If when={!p.size.short}><PaneHeader title={titles.category} back={p.back} clear={() => choose("")} /></If>
+    <If when={!p.size.short}>
+      <PaneHeader title={titles.category} back={p.back} clear={{ label: p.directory.clearLabel, press: () => choose("") }} />
+    </If>
     <CategoryPicker directory={p.directory} width={p.size.width - p.size.padding * 2 - 2} short={p.size.short}
       back={p.back} choose={choose} />
   </View>;

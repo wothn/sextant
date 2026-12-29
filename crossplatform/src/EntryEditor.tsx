@@ -4,7 +4,7 @@ import { calendarAmount, kinds, money, parseCents, period, type Kind } from "./d
 import { checkFilter, groupDays, inRange } from "./insights";
 import { emptyFilter, type Entry } from "./model";
 import type { EntryRoute, LedgerState, Option } from "./ledger";
-import { entryCategories, QuickCategories } from "./EntryCategories";
+import { entryCategories, QuickCategories, type Directory } from "./EntryCategories";
 import { EntryList, MonthPicker } from "./Home";
 import { symbol } from "./icons";
 import { between, Button, Cell, center, Circle, Field, Footer, Hint, Line, numeric, palette, Panel, press, row, Segment, Title } from "./ui";
@@ -35,6 +35,13 @@ export function paymentOptions(s: LedgerState, filter = false): Option[] {
     ...s.book().paymentMethods.filter(i => filter || i.isActive).map(i => ({ id: i.id, label: i.name, icon: "payment" })),
   ];
 }
+function categorySheet(s: LedgerState, directory: Directory) {
+  return () => {
+    Keyboard.dismiss();
+    s.go({ page: "entryCategory", directory });
+  };
+}
+
 export function Links(p: Props & { kind: Kind | ""; cat: Signal<string>; pay: Signal<string>; filter?: boolean; openCategory?: () => void }) {
   return <>
     <If when={p.kind !== "transfer"}>
@@ -101,10 +108,7 @@ export function EntryEditor(props: Props & { route: EntryRoute }) {
   const form = createEntryForm(s, props.route);
   const { kind, amount, note, when, time, cat, pay, remember, eligible, message, now, change, save } = form;
   const directory = entryCategories(s, form);
-  function openCategory() {
-    Keyboard.dismiss();
-    s.go({ page: "entryCategory", directory });
-  }
+  const openCategory = categorySheet(s, directory);
   function remove() {
     if (!entry) return;
     s.confirm({ title: "删除这笔流水？", message: shortDate(entry.transactionDate) + " · " +
@@ -167,6 +171,8 @@ export function FilterEditor(props: Props) {
   const s = props.s;
   const f = s.filter();
   const query = signal(f.query), type = signal(f.type), cat = signal(f.categoryId), pay = signal(f.paymentId);
+  const directory = entryCategories(s, { kind: type, cat, filter: true });
+  const openCategory = categorySheet(s, directory);
   const from = signal(f.from), to = signal(f.to), min = signal(f.min), max = signal(f.max);
   const whole = signal(f.allTime), message = signal("");
   function apply() {
@@ -179,7 +185,15 @@ export function FilterEditor(props: Props) {
   return <>
     <Field label="搜索" id="query" hint="备注、分类、商户或来源" value={query} submit={apply} hideLabel />
     <Segment options={{ "": "全部", ...kinds }} selected={type()} change={v => { type.set(v); cat.set(""); }} />
-    <Panel gap={0} style={{ paddingVertical: 5 }}><Links s={s} kind={type()} cat={cat} pay={pay} filter /></Panel>
+    <Panel gap={0} style={{ paddingVertical: 5 }}>
+      <If when={type() !== "transfer"}>
+        <View style={{ paddingVertical: 10 }}>
+          <QuickCategories directory={directory} open={openCategory} dense={false} compact />
+        </View>
+        <Line />
+      </If>
+      <Links s={s} kind={type()} cat={cat} pay={pay} openCategory={openCategory} filter />
+    </Panel>
     <Panel>
       <View style={between}>
         <Hint text="记账日期" />
