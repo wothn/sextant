@@ -1,5 +1,6 @@
 import { batch, cleanup, computed, effect, lifecycle, setColorScheme, signal, untracked, type JSX } from "nsh";
 import { createNavStack } from "nsh/base";
+import type { Directory } from "./EntryCategories";
 import { period } from "./domain";
 import { byTime, budgets, catalog, filtered, inRange, report, sum } from "./insights";
 import { blankBook, emptyFilter, type Category, type Entry, type Intent, type Interval, type Item,
@@ -10,6 +11,7 @@ export type Route =
   | { page: "main" | "calendar" | "filter" | "categories" | "payments" | "merchants" | "automation" |
     "backup" | "appearance" | "agent" | "agentSettings" | "agentModel" | "history" | "memory" | "skills" | "servers" | "about" }
   | { page: "entry"; entry?: Entry; day?: number; plan?: Plan; draft?: QuickDraft; onSaved?: () => void; fromDock?: boolean }
+  | { page: "entryCategory"; directory: Directory }
   | { page: "form"; title: string; render: () => JSX.Element }
   | { page: "date"; initial: number; choose: (day: number) => void }
   | { page: "budget"; category?: string }
@@ -21,6 +23,7 @@ export type Route =
   | { page: "choice"; title: string; selected: string; options: Option[]; choose: (value: string) => void };
 export type Option = { id: string; label: string; detail?: string; icon?: string };
 export type EntryRoute = Extract<Route, { page: "entry" }>;
+export type SheetRoute = Extract<Route, { page: "entry" | "entryCategory" }>;
 export type QuickDraft = Pick<Entry, "amountCents" | "type" | "description" | "categoryId">;
 export interface Prompt {
   title: string;
@@ -38,9 +41,9 @@ export function errorText(cause: unknown) {
 export function createLedger(platform: Platform) {
   const { storage, native } = platform;
   const nav = createNavStack<Route>([{ page: "main" }]);
-  // A new entry overlays the current page. Editing a saved entry still pushes
-  // a page, so the underlying scroll position and form state stay intact.
-  const sheet = signal<EntryRoute | null>(null);
+  // New entries and the editor’s category picker overlay the current page.
+  // The saved entry stays on the navigation stack with its draft intact.
+  const sheet = signal<SheetRoute | null>(null);
   const tab = signal<Tab>("home");
   const now = signal(Date.now()), anchor = signal(Date.now()), analysisDate = signal(Date.now());
   const mode = signal<Interval>("month"), metric = signal<"expense" | "income">("expense");
@@ -73,7 +76,7 @@ export function createLedger(platform: Platform) {
   function go(route: Route) {
     if (busy() || sheet()) return;
     error.set("");
-    if (route.page === "entry" && !route.entry) sheet.set(route);
+    if (route.page === "entryCategory" || (route.page === "entry" && !route.entry)) sheet.set(route);
     else nav.push(route);
   }
   function back() {
@@ -120,7 +123,7 @@ export function createLedger(platform: Platform) {
     if (!incoming.length) return;
     const req = incoming.shift()!;
     const pushes = ["agent", "transaction", "entry"].includes(req.destination);
-    if (sheet() && req.destination === "entry") return;
+    if (sheet()?.page === "entry" && req.destination === "entry") return;
     if (!pushes && nav.routes().some(dirty)) {
       confirm({ title: "放弃修改并跳转？", message: "从小组件打开新页面后，正在编辑的内容会丢失。",
         submit: "放弃并前往", confirm: () => navigate(req) });

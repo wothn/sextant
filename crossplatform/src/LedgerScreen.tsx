@@ -18,7 +18,7 @@ import { money } from "./domain";
 import { sum } from "./insights";
 
 const titles: Record<Route["page"], string> = {
-  main: "六分仪", entry: "记一笔", calendar: "收支日历", date: "选择日期", choice: "选择", filter: "筛选流水",
+  main: "六分仪", entry: "记一笔", entryCategory: "选择分类", calendar: "收支日历", date: "选择日期", choice: "选择", filter: "筛选流水",
   budget: "月度预算", plan: "周期支出", category: "编辑分类", categories: "分类管理", payment: "编辑来源",
   payments: "支付来源", merchants: "商户规则", merchant: "商户分类", detail: "流水明细", automation: "自动记账",
   backup: "备份与恢复", appearance: "外观", agent: "六分仪助手", history: "历史对话", memory: "长期记忆",

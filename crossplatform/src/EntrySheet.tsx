@@ -5,10 +5,10 @@ import { dayText, parseTime, plusDays } from "./dates";
 import { addOrigin } from "./Dock";
 import { kinds } from "./domain";
 import { CalendarPage, createEntryForm, paymentOptions, type EntryForm } from "./EntryEditor";
-import { CategoryPicker, entryCategories, QuickCategories } from "./EntryCategories";
+import { CategoryPicker, entryCategories, QuickCategories, type Directory } from "./EntryCategories";
 import { enterAmount, EntryKeypad } from "./EntryKeypad";
 import { Icon, paymentSymbol } from "./icons";
-import type { EntryRoute, LedgerState } from "./ledger";
+import type { EntryRoute, LedgerState, SheetRoute } from "./ledger";
 import { between, Button, center, Circle, Field, Hint, isDark, Line, numeric, OptionList, palette, press, row,
   Segment, usableWidth } from "./ui";
 
@@ -43,11 +43,11 @@ export function EntrySheet(p: { s: LedgerState }) {
   const s = p.s;
   // Keep the outgoing form through the closing animation, but give a new
   // request its own form even if it interrupts that animation.
-  const panels = computed<EntryRoute[]>(previous => {
+  const panels = computed<SheetRoute[]>(previous => {
     const route = s.sheet();
     return route ? [route] : previous ?? [];
   });
-  const pane = linkedSignal<Pane>(() => { panels(); return "amount"; });
+  const pane = linkedSignal<Pane>(() => panels()[0]?.page === "entryCategory" ? "category" : "amount");
   const size = computed(dimensions);
   const zoom = createAnimatedValue(0);
   effect(() => {
@@ -59,7 +59,7 @@ export function EntrySheet(p: { s: LedgerState }) {
   function back(dismiss = false) {
     if (!s.sheet() || s.busy() || s.prompt()) return;
     Keyboard.dismiss();
-    if (!dismiss && pane() !== "amount") pane.set("amount");
+    if (!dismiss && s.sheet()?.page === "entry" && pane() !== "amount") pane.set("amount");
     else s.back();
   }
   return <Sheet open={!!s.sheet()} accessibilityLabel={titles[pane()]} closeOnSwipe={!s.busy()} autoFocus={false}
@@ -72,12 +72,13 @@ export function EntrySheet(p: { s: LedgerState }) {
   </Sheet>;
 }
 
-type PanelProps = { s: LedgerState; route: EntryRoute; pane: Signal<Pane>; size: Size; back: () => void };
+type PanelProps = { s: LedgerState; pane: Signal<Pane>; size: Size; back: () => void };
 
-function EntryPanel(p: PanelProps & { zoom: AnimatedValue }) {
+function EntryPanel(p: PanelProps & { route: SheetRoute; zoom: AnimatedValue }) {
   // Retain the opening source until Sheet finishes sliding out. It owns the
   // vertical slide and interactive drag. Scale around the button as it moves.
-  const fromDock = p.route.fromDock;
+  const route = p.route;
+  const fromDock = route.page === "entry" && route.fromDock;
   const zoom = p.zoom;
   const shape = computed(() => {
     if (!fromDock || reduceMotion()) return undefined;
@@ -95,11 +96,37 @@ function EntryPanel(p: PanelProps & { zoom: AnimatedValue }) {
     <View testID="entry-grip" style={{ ...center, height: 23 }}>
       <View style={{ width: 38, height: 4, borderRadius: 4, backgroundColor: isDark() ? "#FFFFFF43" : "#14172235" }} />
     </View>
-    <EntryBody s={p.s} route={p.route} pane={p.pane} size={p.size} back={p.back} />
+    <View style={{ flex: 1, paddingHorizontal: p.size.padding, paddingBottom: p.size.padding }}>
+      {route.page === "entryCategory"
+        ? <CategoryPane directory={route.directory} size={p.size} back={p.back} />
+        : <EntryBody s={p.s} route={route} pane={p.pane} size={p.size} back={p.back} />}
+    </View>
   </View>;
 }
 
-function EntryBody(p: PanelProps) {
+function PaneHeader(p: { title: string; back: () => void; clear?: { label: string; press: () => void } }) {
+  return <View style={row}>
+    <Circle label="返回" size={40} icon="back" press={p.back} />
+    <Text role="header" style={{ flex: 1, color: palette().ink, fontSize: 19, fontWeight: "650" }}>{p.title}</Text>
+    <If when={p.clear}><Button label={p.clear!.label} small plain press={p.clear!.press} /></If>
+  </View>;
+}
+
+function CategoryPane(p: { directory: Directory; size: Size; back: () => void }) {
+  function choose(id: string) {
+    p.directory.pick(id);
+    p.back();
+  }
+  return <View style={{ flex: 1, gap: 10 }}>
+    <If when={!p.size.short}>
+      <PaneHeader title={titles.category} back={p.back} clear={{ label: p.directory.clearLabel, press: () => choose("") }} />
+    </If>
+    <CategoryPicker directory={p.directory} width={p.size.width - p.size.padding * 2 - 2} short={p.size.short}
+      back={p.back} choose={choose} />
+  </View>;
+}
+
+function EntryBody(p: PanelProps & { route: EntryRoute }) {
   const { s, pane } = p;
   const f = createEntryForm(s, p.route);
   const directory = entryCategories(s, f);
@@ -116,84 +143,73 @@ function EntryBody(p: PanelProps) {
   const amountFont = () => Math.min(issue() || p.size.short ? 28 : p.size.compact ? 44 : 54,
     Math.floor(amountHeight() * 0.8),
     Math.floor((p.size.width * (p.size.wide ? 0.5 : 1) - 95) / Math.max(1, f.amount().length * 0.61)));
-  return <View style={{ flex: 1, paddingHorizontal: p.size.padding, paddingBottom: p.size.padding }}>
-    <If when={pane() === "amount"} else={
+  return <If when={pane() === "amount"} else={
+    <If when={pane() === "category"} else={
       <View style={{ flex: 1, gap: 10 }}>
-        <If when={pane() !== "category" || !p.size.short}>
-          <View style={row}>
-            <Circle label="返回" size={40} icon="back" press={p.back} />
-            <Text role="header" style={{ flex: 1, color: palette().ink, fontSize: 19, fontWeight: "650" }}>{titles[pane()]}</Text>
-            <If when={pane() === "category"}>
-              <Button label="不选分类" small plain press={() => { f.cat.set(""); select("amount"); }} />
+        <PaneHeader title={titles[pane()]} back={p.back} />
+        <Scroll testID="entry-options" keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" style={{ flex: 1 }}>
+          <View style={{ gap: 12, paddingBottom: 8 }}>
+            <If when={pane() === "date"} else={
+              <OptionList options={paymentOptions(s)} selected={f.pay()}
+                choose={value => { f.pay.set(value); select("amount"); }} />
+            }>
+              <EntryDate s={s} f={f} done={() => select("amount")} />
             </If>
-          </View>
-        </If>
-        <If when={pane() === "category"} else={
-          <Scroll testID="entry-options" keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" style={{ flex: 1 }}>
-            <View style={{ gap: 12, paddingBottom: 8 }}>
-              <If when={pane() === "date"} else={
-                <OptionList options={paymentOptions(s)} selected={f.pay()}
-                  choose={value => { f.pay.set(value); select("amount"); }} />
-              }>
-                <EntryDate s={s} f={f} done={() => select("amount")} />
-              </If>
-            </View>
-          </Scroll>
-        }>
-          <CategoryPicker directory={directory} width={p.size.width - p.size.padding * 2 - 2} short={p.size.short} back={p.back}
-            choose={value => { f.cat.set(value); select("amount"); }} />
-        </If>
-      </View>
-    }>
-      <View style={{ flex: 1, flexDirection: p.size.wide ? "row" : "column", gap: p.size.gap }}>
-        <Scroll style={{ flex: 1 }} testID="entry-fields" keyboardShouldPersistTaps="handled" scrollbar={false}>
-          <View style={{ gap: p.size.spacing }}>
-            <If when={!p.size.short}>
-              <View style={{ ...row, gap: 12 }}>
-                <View style={{ flex: 1 }}><Segment options={kinds} selected={f.kind()} change={f.change} /></View>
-                <Circle label="返回" icon="close" size={42} press={p.back} />
-              </View>
-            </If>
-            <View style={{ height: amountHeight(), justifyContent: "center", paddingHorizontal: 6 }}>
-              <View style={{ ...row, gap: 9 }}>
-                <Text style={{ ...numeric, fontSize: p.size.short ? 22 : 32, color: palette().ink }}>¥</Text>
-                <Input accessibilityLabel="金额（元）" testID="amount" value={f.amount()} placeholder="0.00"
-                  keyboardType="decimal-pad" maxLength={12} onChange={e => setAmount(e.value)} onSubmit={Keyboard.dismiss}
-                  style={{ ...numeric, flex: 1, color: palette().ink, placeholderColor: palette().dim,
-                    fontSize: amountFont(), letterSpacing: -1 }} />
-                <If when={directory.selected() && f.amount().length < 7}>
-                  <Text style={{ maxWidth: "44%", color: palette().muted, fontSize: 13, numberOfLines: 1 }}>{s.cat().category(f.cat())}</Text>
-                </If>
-              </View>
-              <If when={issue()}><View role="alert"><Hint danger text={issue()} /></View></If>
-            </View>
-            <If when={!p.size.keyboard}>
-              <If when={f.kind() !== "transfer"} else={
-                <View style={{ ...row, height: p.size.dense ? 52 : p.size.compact ? 60 : 74, paddingHorizontal: 6 }}>
-                  <Icon name="transfer" color={palette().muted} size={18} />
-                  <Hint text="转账不计入收支" />
-                </View>
-              }>
-                <QuickCategories directory={directory} open={() => select("category")}
-                  dense={p.size.dense} compact={p.size.compact} />
-              </If>
-            </If>
-            <Details s={s} f={f} open={select} size={p.size} />
           </View>
         </Scroll>
-        <If when={!p.size.keyboard} else={
-          <View style={row}>
-            <Button label="收起键盘" icon="down" press={Keyboard.dismiss} />
-            <Button label="保存" primary grow disabled={s.busy()} press={f.save} />
-          </View>
-        }>
-          <View style={{ width: p.size.wide ? "48%" : "100%", alignSelf: "center" }}>
-            <EntryKeypad height={p.size.keypad} disabled={s.busy()} input={value => setAmount(enterAmount(f.amount(), value))} save={f.save} />
-          </View>
-        </If>
       </View>
+    }>
+      <CategoryPane directory={directory} size={p.size} back={p.back} />
     </If>
-  </View>;
+  }>
+    <View style={{ flex: 1, flexDirection: p.size.wide ? "row" : "column", gap: p.size.gap }}>
+      <Scroll style={{ flex: 1 }} testID="entry-fields" keyboardShouldPersistTaps="handled" scrollbar={false}>
+        <View style={{ gap: p.size.spacing }}>
+          <If when={!p.size.short}>
+            <View style={{ ...row, gap: 12 }}>
+              <View style={{ flex: 1 }}><Segment options={kinds} selected={f.kind()} change={f.change} /></View>
+              <Circle label="返回" icon="close" size={42} press={p.back} />
+            </View>
+          </If>
+          <View style={{ height: amountHeight(), justifyContent: "center", paddingHorizontal: 6 }}>
+            <View style={{ ...row, gap: 9 }}>
+              <Text style={{ ...numeric, fontSize: p.size.short ? 22 : 32, color: palette().ink }}>¥</Text>
+              <Input accessibilityLabel="金额（元）" testID="amount" value={f.amount()} placeholder="0.00"
+                keyboardType="decimal-pad" maxLength={12} onChange={e => setAmount(e.value)} onSubmit={Keyboard.dismiss}
+                style={{ ...numeric, flex: 1, color: palette().ink, placeholderColor: palette().dim,
+                  fontSize: amountFont(), letterSpacing: -1 }} />
+              <If when={directory.selected() && f.amount().length < 7}>
+                <Text style={{ maxWidth: "44%", color: palette().muted, fontSize: 13, numberOfLines: 1 }}>{s.cat().category(f.cat())}</Text>
+              </If>
+            </View>
+            <If when={issue()}><View role="alert"><Hint danger text={issue()} /></View></If>
+          </View>
+          <If when={!p.size.keyboard}>
+            <If when={f.kind() !== "transfer"} else={
+              <View style={{ ...row, height: p.size.dense ? 52 : p.size.compact ? 60 : 74, paddingHorizontal: 6 }}>
+                <Icon name="transfer" color={palette().muted} size={18} />
+                <Hint text="转账不计入收支" />
+              </View>
+            }>
+              <QuickCategories directory={directory} open={() => select("category")}
+                dense={p.size.dense} compact={p.size.compact} />
+            </If>
+          </If>
+          <Details s={s} f={f} open={select} size={p.size} />
+        </View>
+      </Scroll>
+      <If when={!p.size.keyboard} else={
+        <View style={row}>
+          <Button label="收起键盘" icon="down" press={Keyboard.dismiss} />
+          <Button label="保存" primary grow disabled={s.busy()} press={f.save} />
+        </View>
+      }>
+        <View style={{ width: p.size.wide ? "48%" : "100%", alignSelf: "center" }}>
+          <EntryKeypad height={p.size.keypad} disabled={s.busy()} input={value => setAmount(enterAmount(f.amount(), value))} save={f.save} />
+        </View>
+      </If>
+    </View>
+  </If>;
 }
 
 function Details(p: { s: LedgerState; f: EntryForm; open: (next: Pane) => void; size: Size }) {

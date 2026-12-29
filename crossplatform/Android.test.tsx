@@ -831,6 +831,125 @@ test("全部分类按大类浏览，跨组搜索后仍可返回修改或仅选�
   expect((sent(app, "add")[0].entry as Entry).categoryId).toBe("food");
 });
 
+test("编辑流水沿用记账的快捷分类和分组搜索，返回保留草稿，保存才修改原流水", async () => {
+  const book = pickerBook();
+  book.transactions = [{ ...lunch, categoryId: "taxi" }];
+  const app = await android({ book, reducedMotion: true, write: () => null });
+  await app.setViewport(360, 800);
+  await app.press("entry-lunch");
+  await app.waitFor("编辑流水");
+  expect(app.layout("交通")!.x < app.layout("餐饮")!.x).toBe(true);
+  expect(app.shows("公交地铁")).toBe(true);
+  expect(app.shows("已停用")).toBe(false);
+  await app.press("打车");
+  expect(app.shows("交通 · 打车")).toBe(false);
+  await app.press("餐饮");
+  await app.press("奶茶咖啡");
+  await app.type("note", "加菜");
+  await app.press("全部分类");
+  await app.waitFor("pick-child-drink");
+  await app.press("group-travel");
+  await app.back();
+  await app.waitUntil(() => !app.layout("entry-sheet"));
+  expect(app.texts()).toContain("餐饮 · 奶茶咖啡");
+  expect(app.shows("放弃这笔记录？")).toBe(false);
+  await app.press("label:分类");
+  await app.type("搜索选项", "书籍");
+  await app.press("pick-child-reading");
+  await app.waitUntil(() => !app.layout("entry-sheet"));
+  expect(app.layout("学习成长")!.clipped).toBe(false);
+  expect(app.texts()).toContain("学习成长 · 书籍资料");
+  expect(app.value("amount")).toBe("16.80");
+  expect(app.value("note")?.includes("加菜")).toBe(true);
+  expect(sent(app, "edit").length).toBe(0);
+  await app.press("保存");
+  await app.waitUntil(() => sent(app, "edit").length > 0);
+  const saved = sent(app, "edit")[0].entry as Entry;
+  expect([saved.id, saved.categoryId, saved.amountCents]).toEqual([lunch.id, "reading", 1680]);
+  expect(sent(app, "add").length).toBe(0);
+});
+
+test("编辑流水可只选大类或清空分类，切到转账后隐藏分类", async () => {
+  const book = pickerBook();
+  book.transactions = [{ ...lunch, categoryId: "drink" }];
+  const app = await android({ book, reducedMotion: true, write: () => null });
+  await app.press("entry-lunch");
+  await app.press("label:分类");
+  await app.press("group-travel");
+  await app.press("pick-root-travel");
+  expect(app.shows("打车")).toBe(true);
+  await app.back();
+  await app.waitFor("放弃这笔记录？");
+  await app.back();
+  await app.press("全部分类");
+  await app.press("不选分类");
+  expect(app.shows("不选分类")).toBe(true);
+  expect(!!app.layout("entry-subcategories")).toBe(false);
+  await app.press("餐饮");
+  await app.press("转账");
+  expect(!!app.layout("entry-categories")).toBe(false);
+  expect(app.shows("分类")).toBe(false);
+  await app.press("支出");
+  await app.press("保存");
+  await app.waitUntil(() => sent(app, "edit").length > 0);
+  expect((sent(app, "edit")[0].entry as Entry).categoryId).toBe(null);
+});
+
+test("筛选页的快捷分类和分组搜索共用选择，按大类包含子类，按子类只匹配该项", async () => {
+  const book = pickerBook();
+  book.transactions = [{ ...lunch, categoryId: "drink" }, { ...lunch, id: "meal", categoryId: "eat" },
+    { ...lunch, id: "taxi", categoryId: "taxi" }];
+  const app = await android({ book, reducedMotion: true });
+  await app.press("筛选");
+  await app.press("餐饮");
+  await app.press("应用筛选");
+  await app.waitFor("筛选结果");
+  expect(app.shows("entry-lunch") && app.shows("entry-meal")).toBe(true);
+  expect(app.shows("entry-taxi")).toBe(false);
+  await app.press("筛选");
+  await app.press("label:分类");
+  await app.waitFor("pick-child-drink");
+  await app.press("group-travel");
+  await app.back();
+  expect(app.shows("日常用餐")).toBe(true);
+  await app.press("label:全部分类");
+  await app.type("搜索选项", "奶茶");
+  await app.press("pick-child-drink");
+  expect(app.texts()).toContain("餐饮 · 奶茶咖啡");
+  await app.press("应用筛选");
+  expect(app.shows("entry-lunch")).toBe(true);
+  expect(app.shows("entry-meal") || app.shows("entry-taxi")).toBe(false);
+});
+
+test("筛选全部收支时可选收入分类，清除分类保留其他条件，切换类型重置分类", async () => {
+  const book = pickerBook();
+  book.categories.push({ ...book.categories[0], id: "wages", name: "工资", type: "income" });
+  const app = await android({ book, reducedMotion: true });
+  await app.press("筛选");
+  await app.type("query", "奖金");
+  await app.type("最低金额", "20");
+  await app.press("label:分类");
+  expect(app.shows("group-food") && app.shows("group-wages")).toBe(true);
+  await app.press("group-wages");
+  expect(app.layout("工资")!.clipped).toBe(false);
+  await app.press("label:分类");
+  await app.press("id:entry-sheet >> 全部分类");
+  expect(app.texts()).toContain("全部分类");
+  expect(app.value("query")).toBe("奖金");
+  expect(app.value("最低金额")).toBe("20");
+  await app.press("收入");
+  expect(app.shows("餐饮")).toBe(false);
+  await app.press("工资");
+  await app.press("支出");
+  expect(app.texts()).toContain("全部分类");
+  await app.press("label:分类");
+  expect(app.shows("group-food")).toBe(true);
+  expect(app.shows("group-wages")).toBe(false);
+  await app.back();
+  await app.press("转账");
+  expect(app.shows("entry-categories") || app.shows("label:分类")).toBe(false);
+});
+
 test("多分类横屏搜索时首个匹配就在键盘上方，选到末尾的大类也能直接找回", async () => {
   const book = pickerBook();
   for (let i = 0; i < 3; i++) book.categories.push({ ...book.categories[1], id: "extra" + i, name: "子类" + i });

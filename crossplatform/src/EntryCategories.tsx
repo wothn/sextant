@@ -1,7 +1,7 @@
-import { computed, createAnimatedValue, Keyboard, LayoutAnimation, reduceMotion, Scroll, signal, Text, View,
-  type AnimatedNode, type ScrollRef } from "nsh";
+import { computed, createAnimatedValue, Keyboard, LayoutAnimation, linkedSignal, reduceMotion, Scroll, signal, Text, View,
+  type AnimatedNode, type ScrollRef, type Signal } from "nsh";
 import { Input } from "nsh/base";
-import type { EntryForm } from "./EntryEditor";
+import type { Kind } from "./domain";
 import { categorySymbol, Icon, symbol } from "./icons";
 import type { LedgerState } from "./ledger";
 import type { Category } from "./model";
@@ -10,25 +10,30 @@ import { center, Circle, duration, Empty, isDark, palette, press, row } from "./
 type Group = { root: Category; children: Category[] };
 
 // Rank shortcuts by actual use, but leave the complete directory in book order.
-export function entryCategories(s: LedgerState, f: EntryForm) {
+export function entryCategories(s: LedgerState, f: { kind: () => Kind | ""; cat: Signal<string>; filter?: boolean }) {
+  const clearLabel = f.filter ? "全部分类" : "不选分类";
   const groups = computed(() => {
+    const kind = f.kind();
+    const roots: Category[] = [];
     const byParent = new Map<string, Category[]>();
     for (const c of s.book().categories) {
-      if (!c.isActive || c.type !== f.kind() || !c.parentCategoryId) continue;
+      if (!c.isActive || (kind && c.type !== kind)) continue;
+      if (!c.parentCategoryId) { roots.push(c); continue; }
       const siblings = byParent.get(c.parentCategoryId) ?? [];
       siblings.push(c);
       byParent.set(c.parentCategoryId, siblings);
     }
-    return f.quick().map(root => ({ root, children: byParent.get(root.id) ?? [] }));
+    return roots.map(root => ({ root, children: byParent.get(root.id) ?? [] }));
   });
   const selected = computed(() => {
     const id = s.cat().root(f.cat())?.id;
     return groups().find(g => g.root.id === id);
   });
   const frequent = computed(() => {
+    const kind = f.kind();
     const count = new Map<string, number>();
     for (const e of s.book().transactions.slice(0, 60)) {
-      if (e.type !== f.kind()) continue;
+      if (kind && e.type !== kind) continue;
       const id = s.cat().root(e.categoryId)?.id;
       if (id) count.set(id, (count.get(id) ?? 0) + 1);
     }
@@ -36,10 +41,16 @@ export function entryCategories(s: LedgerState, f: EntryForm) {
   });
   // Remember the browsing position in this form while another pane covers it.
   // Changing the transaction type starts an independent list.
-  const position = computed(() => ({ kind: f.kind(), first: 0 }));
-  return { groups, selected, frequent, value: f.cat, position };
+  const position = linkedSignal(() => ({ kind: f.kind(), first: 0 }));
+  function pick(id: string) {
+    f.cat.set(id);
+    // The editor stays mounted behind the picker. Lay out both strips again
+    // so an offscreen selection is revealed just as it is on the add sheet.
+    position.set({ ...position() });
+  }
+  return { groups, selected, frequent, value: f.cat, position, pick, clearLabel };
 }
-type Directory = ReturnType<typeof entryCategories>;
+export type Directory = ReturnType<typeof entryCategories>;
 
 function CategoryTile(p: { label: string; icon: string; selected: boolean; size: number; width: number;
   more?: boolean; captionOpacity?: AnimatedNode; choose: () => void }) {
@@ -75,16 +86,18 @@ export function QuickCategories(p: { directory: Directory; open: () => void; den
   const layout = computed(() => stripLayout(width(), d.frequent().length));
   const diameter = () => p.dense ? 32 : p.compact ? 38 : 46;
   return <View testID="entry-categories" onLayout={e => width.set(e.bounds.size.width)} style={{ gap: p.dense ? 2 : 7 }}>
-    <View style={{ ...row, gap: 0, height: p.dense ? 52 : p.compact ? 60 : 74 }}>
-      <Each of={width() ? [d.position()] : []}>{position =>
-        <RootStrip directory={d} layout={layout()} size={diameter()} position={position()} />
+    <Each of={[d.position()]}>{position => <>
+      <View style={{ ...row, gap: 0, height: p.dense ? 52 : p.compact ? 60 : 74 }}>
+        <If when={width()}>
+          <RootStrip directory={d} layout={layout()} size={diameter()} position={position()} />
+        </If>
+        <View style={{ width: 1, height: "57%", backgroundColor: palette().line }} />
+        <CategoryTile label="全部" icon="category" size={diameter()} width={layout().more} selected={false} more choose={p.open} />
+      </View>
+      <Each of={d.selected()?.children.length ? [d.selected()!] : []} key={g => g.root.id}>{g =>
+        <ChildStrip group={g()} directory={d} width={width()} dense={p.dense} />
       }</Each>
-      <View style={{ width: 1, height: "57%", backgroundColor: palette().line }} />
-      <CategoryTile label="全部" icon="category" size={diameter()} width={layout().more} selected={false} more choose={p.open} />
-    </View>
-    <Each of={d.selected()?.children.length ? [d.selected()!] : []} key={g => g.root.id}>{g =>
-      <ChildStrip group={g()} directory={d} width={width()} dense={p.dense} />
-    }</Each>
+    </>}</Each>
   </View>;
 }
 
