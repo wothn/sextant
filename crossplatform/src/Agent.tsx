@@ -1,4 +1,5 @@
-import { cleanup, computed, effect, Keyboard, List, reduceMotion, Scroll, signal, Text, View, type InputRef, type ListRef } from "nsh";
+import { cleanup, computed, effect, Keyboard, List, reduceMotion, Scroll, signal, Text, View,
+  type AnimatedValue, type InputRef, type ListRef } from "nsh";
 import { openMemorySource, SavedMemory } from "./AgentMemory";
 import { AgentComposer, ComposerMenu } from "./AgentComposer";
 import { money, timestamp } from "./domain";
@@ -6,10 +7,11 @@ import { errorText, type LedgerState } from "./ledger";
 import { AssistantSettings, configState, importSkill, openSkill } from "./AssistantSettings";
 import { call, ChatMessage, DraftCard, Markdown, Picture, QuotePreview, quotePrefix, splitQuote } from "./AgentMessage";
 import { chatSession, type Session } from "./agentSession";
-import { between, Button, Cell, Circle, Empty, Field, glass, headerHeight, Hint, Line, PageBody, palette, Panel, row, Title } from "./ui";
+import { between, Button, Cell, Circle, Empty, Field, glass, headerHeight, Hint, Line, PageBody, palette, Panel, row, scrollEdge, Title } from "./ui";
 import { quickDraft } from "./quick";
 
 type Props = { s: LedgerState };
+type ConversationProps = Props & { scroll?: AnimatedValue };
 const bottomThreshold = 24;
 interface Conversation { id: string; title: string; preview: string; time: number; pinned?: boolean; archived?: boolean }
 
@@ -17,7 +19,7 @@ function Summary(props: Props) {
   const s = props.s;
   return <Panel>
     <Title text={s.month().label} sub="当前账本" />
-    <View style={between}>
+    <View style={{ ...between, flexWrap: "wrap" }}>
       <Text style={{ color: palette().ink, fontSize: 15 }}>收入 {money(s.summary().income)}</Text>
       <Text style={{ color: palette().ink, fontSize: 15 }}>支出 {money(s.summary().expense)}</Text>
     </View>
@@ -40,10 +42,10 @@ function findEntries(s: LedgerState, input: string) {
     cat.payment(e.paymentMethodId)].some(value => value?.toLowerCase().includes(q)));
   s.detail(q ? "查流水 · " + input.trim().slice(0, 30) : "全部流水", rows);
 }
-function LocalAssistant(props: Props) {
+function LocalAssistant(props: ConversationProps) {
   const s = props.s;
   const input = signal("");
-  return <PageBody>
+  return <PageBody overlap={s.error() ? 0 : headerHeight} scroll={props.scroll}>
     <Summary s={s} />
     <Panel>
       <Title text="本机助手" sub="填入用途和金额生成草稿，也可以按关键字查账。" />
@@ -149,7 +151,7 @@ function History(props: Props) {
   </>;
 }
 
-function Chat(props: Props) {
+function Chat(props: ConversationProps) {
   const s = props.s;
   const n = s.native!, config = configState(s);
   const draft = signal(splitQuote("")), editing = signal("");
@@ -192,6 +194,7 @@ function Chat(props: Props) {
   const problem = () => state()?.problem || state()?.error;
   const attachments = () => !!(state()?.images.length || state()?.documents.length);
   const empty = () => state()?.total === 0 && !state()?.running;
+  const welcome = computed(() => empty() && !state()?.drafts.length);
   const configured = () => config()?.configured === true;
   const queue = () => state()?.queue ?? [];
   const scheduling = () => !!state()?.running && !!input().trim() && configured();
@@ -317,12 +320,16 @@ function Chat(props: Props) {
   function pick(kind: string) { Keyboard.dismiss(); void call(s, "pick", { kind }); }
   function approve(approve: boolean) { void call(s, "approve", { id: state()?.approval?.id, approve }); }
   function timeline() {
+    // Start the welcome screen at the top, even when it overflows by a few
+    // pixels. Existing conversations and pending drafts open at the latest item.
     return <List ref={ref => { scroll = ref; }} style={{ flex: 1, marginTop: -topInset() }} testID="chat"
-      each={rows()} keyExtractor={row => row.id} estimatedItemSize={128} initialScrollAtEnd={!focus}
-      maintainVisibleContentPosition={{ autoscrollToBottomThreshold: bottomThreshold }}
+      each={rows()} keyExtractor={row => row.id} estimatedItemSize={128}
+      initialScrollAtEnd={!focus && !welcome()}
+      maintainVisibleContentPosition={welcome() ? undefined : { autoscrollToBottomThreshold: bottomThreshold }}
       contentStyle={{ gap: 16, paddingHorizontal: 18, paddingTop: topInset() + 10, paddingBottom: composerHeight() + 24 }}
       keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled"
       scrollbarInset={{ top: topInset(), bottom: composerHeight() + 20 }}
+      scrollValue={props.scroll} fadingEdgeLength={{ start: scrollEdge }}
       onLayout={e => chatHeight.set(e.bounds.size.height - topInset())}
       onContentSizeChange={e => layoutChat(e.size.height - topInset())}
       onScrollDragStart={e => { dragging = true; lastY = e.offset.y; pageAnchor = undefined; }}
@@ -399,7 +406,7 @@ function Chat(props: Props) {
   return <View style={{ flex: 1, width: "100%", maxWidth: 660, alignSelf: "center" }}>
     {/* Each conversation owns its scroll position and recycled cells. */}
     <Each of={state() ? [state()?.id ?? ""] : []} key={id => id}>{timeline}</Each>
-    <If when={!follow()}><View style={{ position: "absolute", bottom: composerHeight() + 22, alignSelf: "center" }}>
+    <If when={!follow() && !welcome()}><View style={{ position: "absolute", bottom: composerHeight() + 22, alignSelf: "center" }}>
       <Circle label="回到底部" size={38} icon="down" press={() => bottom()} />
     </View></If>
     <View testID="composer-surface" onLayout={e => composerHeight.set(Math.ceil(e.bounds.size.height))}
@@ -503,10 +510,10 @@ function Chat(props: Props) {
   </View>;
 }
 
-export function AgentPage(props: Props & { page: string }) {
+export function AgentPage(props: ConversationProps & { page: string }) {
   const s = props.s, page = props.page;
-  if (!s.native) return <LocalAssistant s={s} />;
-  if (page === "agent") return <Chat s={s} />;
+  if (!s.native) return <LocalAssistant s={s} scroll={props.scroll} />;
+  if (page === "agent") return <Chat s={s} scroll={props.scroll} />;
   if (page === "history") return <History s={s} />;
   return <AssistantSettings s={s} page={page} />;
 }

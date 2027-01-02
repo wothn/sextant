@@ -1,4 +1,4 @@
-import { computed, createAnimatedValue, Easing, effect, Keyboard, keyboardFrame, linkedSignal, reduceMotion, safeArea, Scroll,
+import { computed, createAnimatedValue, Easing, effect, fontScale, Keyboard, keyboardFrame, linkedSignal, reduceMotion, safeArea, Scroll,
   signal, Text, View, windowSize, type AnimatedValue, type InputRef, type Signal } from "nsh";
 import { Input, Sheet } from "nsh/base";
 import { dayText, parseTime, plusDays } from "./dates";
@@ -9,20 +9,23 @@ import { CategoryPicker, entryCategories, QuickCategories, type Directory } from
 import { enterAmount, EntryKeypad } from "./EntryKeypad";
 import { Icon, paymentSymbol } from "./icons";
 import type { EntryRoute, LedgerState, SheetRoute } from "./ledger";
-import { between, Button, center, Circle, Field, Hint, isDark, Line, numeric, OptionList, palette, press, row,
-  Segment, usableWidth } from "./ui";
+import { Button, center, Circle, Field, Hint, iconButtonSize, isDark, Line, numeric, OptionList, palette, press, row,
+  scrollEdge, Segment, usableWidth } from "./ui";
 
 type Pane = "amount" | "category" | "payment" | "date";
 const titles = { amount: "记一笔", category: "选择分类", payment: "支付来源", date: "日期和时间" };
 
-function dimensions() {
+function dimensions(pane: Pane) {
   const keyboard = keyboardFrame().height;
-  // Sheet already lifts its popup by the system keyboard height.
-  const bottom = Math.max(0, safeArea().bottom - keyboard) + 8;
-  const available = windowSize().height - bottom - safeArea().top - 12 - keyboard;
+  const room = windowSize().height - safeArea().top - Math.max(safeArea().bottom, keyboard);
+  // A tall landscape keyboard can leave room for just the search and one row.
+  const tight = pane === "category" && !!keyboard && room < 160;
+  // Sheet lifts the popup by the part of the keyboard above the bottom inset.
+  const bottom = safeArea().bottom + (tight ? 0 : 8);
+  const available = room - 20;
   const wide = usableWidth() >= 520 && available < 590 && !keyboard;
   const portrait = Math.min(674, Math.max(548, windowSize().height * 0.8));
-  const height = Math.min(Math.max(available, 140), keyboard ? 344 : wide ? 362 : portrait);
+  const height = tight ? room : Math.min(Math.max(available, 140), keyboard ? 344 : wide ? 362 : portrait);
   const keypad = wide ? Math.min(height - 44, 280) : Math.max(216, Math.min(252, height - 400));
   const width = Math.min(wide ? 850 : 504, usableWidth() - 16);
   const padding = height >= 648 ? 18 : 12;
@@ -34,7 +37,7 @@ function dimensions() {
   const noteOnly = !!keyboard && fields < 134;
   const details = noteOnly ? 44 : dense ? 88 : compact ? 92 : 100;
   const spacing = dense ? 4 : compact ? 7 : 10;
-  return { height, bottom, keypad, width, wide, keyboard, padding, gap, fields, dense, compact, short, noteOnly, details, spacing };
+  return { height, bottom, keypad, width, wide, keyboard, padding, gap, fields, dense, compact, short, tight, noteOnly, details, spacing };
 }
 
 type Size = ReturnType<typeof dimensions>;
@@ -48,7 +51,7 @@ export function EntrySheet(p: { s: LedgerState }) {
     return route ? [route] : previous ?? [];
   });
   const pane = linkedSignal<Pane>(() => panels()[0]?.page === "entryCategory" ? "category" : "amount");
-  const size = computed(dimensions);
+  const size = computed(() => dimensions(pane()));
   const zoom = createAnimatedValue(0);
   effect(() => {
     const show = !!s.sheet();
@@ -88,27 +91,21 @@ function EntryPanel(p: PanelProps & { route: SheetRoute; zoom: AnimatedValue }) 
       { scaleX: grow(60 / p.size.width, 1) }, { scaleY: grow(42 / p.size.height, 1) }];
   });
   return <View testID="entry-sheet" style={{ width: p.size.width, height: p.size.height,
-      borderRadius: 36, overflow: "hidden",
+      borderRadius: p.size.tight ? 22 : 36, overflow: "hidden",
       backgroundColor: isDark() ? "#1C1D20" : "#F6F7FA",
       borderWidth: 0.8, borderColor: isDark() ? "#FFFFFF26" : "#FFFFFFEF",
       transformOrigin: "50% 0%", transform: shape(),
       opacity: fromDock ? zoom.interpolate({ inputRange: [0, 0.5], outputRange: [0, 1] }) : 1 }}>
-    <View testID="entry-grip" style={{ ...center, height: 23 }}>
-      <View style={{ width: 38, height: 4, borderRadius: 4, backgroundColor: isDark() ? "#FFFFFF43" : "#14172235" }} />
-    </View>
-    <View style={{ flex: 1, paddingHorizontal: p.size.padding, paddingBottom: p.size.padding }}>
+    <If when={!p.size.tight}>
+      <View testID="entry-grip" style={{ ...center, height: 23 }}>
+        <View style={{ width: 38, height: 4, borderRadius: 4, backgroundColor: isDark() ? "#FFFFFF43" : "#14172235" }} />
+      </View>
+    </If>
+    <View style={{ flex: 1, paddingHorizontal: p.size.padding, paddingBottom: p.size.tight ? 0 : p.size.padding }}>
       {route.page === "entryCategory"
         ? <CategoryPane directory={route.directory} size={p.size} back={p.back} />
         : <EntryBody s={p.s} route={route} pane={p.pane} size={p.size} back={p.back} />}
     </View>
-  </View>;
-}
-
-function PaneHeader(p: { title: string; back: () => void; clear?: { label: string; press: () => void } }) {
-  return <View style={row}>
-    <Circle label="返回" size={40} icon="back" press={p.back} />
-    <Text role="header" style={{ flex: 1, color: palette().ink, fontSize: 19, fontWeight: "650" }}>{p.title}</Text>
-    <If when={p.clear}><Button label={p.clear!.label} small plain press={p.clear!.press} /></If>
   </View>;
 }
 
@@ -117,13 +114,8 @@ function CategoryPane(p: { directory: Directory; size: Size; back: () => void })
     p.directory.pick(id);
     p.back();
   }
-  return <View style={{ flex: 1, gap: 10 }}>
-    <If when={!p.size.short}>
-      <PaneHeader title={titles.category} back={p.back} clear={{ label: p.directory.clearLabel, press: () => choose("") }} />
-    </If>
-    <CategoryPicker directory={p.directory} width={p.size.width - p.size.padding * 2 - 2} short={p.size.short}
-      back={p.back} choose={choose} />
-  </View>;
+  return <CategoryPicker directory={p.directory} width={p.size.width - p.size.padding * 2 - 2} short={p.size.short}
+    back={p.back} choose={choose} />;
 }
 
 function EntryBody(p: PanelProps & { route: EntryRoute }) {
@@ -145,10 +137,14 @@ function EntryBody(p: PanelProps & { route: EntryRoute }) {
     Math.floor((p.size.width * (p.size.wide ? 0.5 : 1) - 95) / Math.max(1, f.amount().length * 0.61)));
   return <If when={pane() === "amount"} else={
     <If when={pane() === "category"} else={
-      <View style={{ flex: 1, gap: 10 }}>
-        <PaneHeader title={titles[pane()]} back={p.back} />
-        <Scroll testID="entry-options" keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" style={{ flex: 1 }}>
+      <View style={{ flex: 1 }}>
+        <Scroll testID="entry-options" keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" style={{ flex: 1 }}
+          scrollbarInset={{ top: iconButtonSize }} fadingEdgeLength={{ start: scrollEdge, end: 12 }}>
           <View style={{ gap: 12, paddingBottom: 8 }}>
+            <View testID="entry-options-title" style={{ minHeight: iconButtonSize, paddingLeft: iconButtonSize + 10, justifyContent: "center" }}>
+              <Text role="header" adjustsFontSizeToFit minimumFontScale={0.7}
+                style={{ color: palette().ink, fontSize: 19, fontWeight: "650", numberOfLines: 1 }}>{titles[pane()]}</Text>
+            </View>
             <If when={pane() === "date"} else={
               <OptionList options={paymentOptions(s)} selected={f.pay()}
                 choose={value => { f.pay.set(value); select("amount"); }} />
@@ -157,6 +153,9 @@ function EntryBody(p: PanelProps & { route: EntryRoute }) {
             </If>
           </View>
         </Scroll>
+        <View style={{ position: "absolute", top: 0, left: 0 }}>
+          <Circle label="返回" icon="back" press={p.back} />
+        </View>
       </View>
     }>
       <CategoryPane directory={directory} size={p.size} back={p.back} />
@@ -279,11 +278,15 @@ function EntryDate(p: { s: LedgerState; f: EntryForm; done: () => void }) {
     p.done();
   }
   return <>
-    <View style={between}>
-      <View style={{ flex: 1 }}><Field label="时间" id="time" value={time} limit={5} hideLabel keyboard="numbers-and-punctuation" /></View>
-      <Button label="昨天" small press={() => pick(plusDays(f.now, -1))} />
-      <Button label="今天" small press={() => pick(f.now)} />
-      <Button label="完成" primary small press={() => pick(parseTime(f.when()) ?? f.now)} />
+    <View style={{ ...row, flexWrap: "wrap" }}>
+      <View style={{ flexGrow: 1, flexBasis: 28 + 52 * fontScale() }}>
+        <Field label="时间" id="time" value={time} limit={5} hideLabel keyboard="numbers-and-punctuation" />
+      </View>
+      <View style={{ ...row, flexGrow: 1 }}>
+        <Button label="昨天" small grow press={() => pick(plusDays(f.now, -1))} />
+        <Button label="今天" small grow press={() => pick(f.now)} />
+        <Button label="完成" primary small grow press={() => pick(parseTime(f.when()) ?? f.now)} />
+      </View>
     </View>
     <If when={error()}><Hint danger text={error()} /></If>
     <CalendarPage s={p.s} initial={parseTime(f.when()) ?? f.now} choose={pick} />

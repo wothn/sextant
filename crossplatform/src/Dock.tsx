@@ -4,7 +4,7 @@ import { Haptics } from "nsh/mobile";
 import type { LedgerState, Tab } from "./ledger";
 import { DockIcon, Icon } from "./icons";
 import { dockLens, dragLens } from "./dockLens";
-import { center, isDark, palette, press, row, sideNavigation, usableWidth } from "./ui";
+import { center, controlGlass, isDark, palette, press, row, sideNavigation, usableWidth } from "./ui";
 
 export const tabs: Record<Tab, string> = { home: "概览", analytics: "分析", plans: "计划", settings: "设置" };
 const keys = ["home", "analytics", "add", "plans", "settings"] as const;
@@ -26,6 +26,9 @@ export function addOrigin() {
 }
 const last = keys.length - 1;
 const clamp = (n: number, max: number) => Math.max(0, Math.min(max, n));
+const overrun = 80;
+const cancelDistance = 64;
+const followSpring = { stiffness: 560, damping: 34, mass: 0.75 };
 
 function GlassTabs(props: { s: LedgerState }) {
   const s = props.s;
@@ -55,22 +58,43 @@ function GlassTabs(props: { s: LedgerState }) {
   }
 
   // Native pan drives both the lens and the highlighted glyphs on the same frame.
-  const base = createAnimatedValue(0), travel = createAnimatedValue(0), lift = createAnimatedValue(0);
+  const base = createAnimatedValue(0), travel = createAnimatedValue(0), elevation = createAnimatedValue(0);
+  const engaged = createAnimatedValue(1);
+  const lift = elevation.mul(engaged);
   // Let the glass follow a small pull off-axis. Only the material moves, so
   // dragging diagonally never shifts the buttons or their hit targets.
   const pull = createAnimatedValue(0);
-  const sway = lift.mul(pull.interpolate({ inputRange: [-54, -18, 0, 18, 54], outputRange: [-5, -3, 0, 3, 5] }));
+  const sway = lift.mul(pull.interpolate({ inputRange: [-60, -18, 0, 18, 60], outputRange: [-5, -3, 0, 3, 5] }));
   const distance = base.add(travel);
   const offset = computed(() => {
     const bound = Math.max(1, last * step());
-    return distance.interpolate({ inputRange: [0, bound], outputRange: [0, bound] });
+    const rest = selected() * step();
+    const position = distance.sub(rest).mul(engaged).add(rest);
+    if (reduceMotion()) return position.interpolate({ inputRange: [0, bound], outputRange: [0, bound] });
+    // Resist a pull past either end without changing which page will open.
+    return position.interpolate({
+      inputRange: [-overrun, -20, 0, bound, bound + 20, bound + overrun],
+      outputRange: [-6, -3, 0, bound, bound + 3, bound + 6],
+    });
   });
-  // One expansion per gesture. Crossing other slots must not re-pulse the glass.
   const progress = computed(() => offset().div(Math.max(1, last * step())));
-  const across = lift.mul(20 / height).add((height - 2) / height);
-  const along = lift.mul(0.41).add(0.96);
+  // The trailing spring stretches the contour along the drag axis. Keep
+  // its face flat and ease the stretch at either end to fit the screen.
+  const tail = createAnimatedValue(0);
+  const stretch = lift.mul(distance.sub(tail).interpolate({
+    inputRange: [-48, -4, 4, 48], outputRange: [1, 0, 0, 1],
+  }));
+  const across = lift.mul(8 / height).add((height - 2) / height).sub(stretch.mul(0.06));
+  const along = computed(() => {
+    const bound = Math.max(40, last * step());
+    const room = offset().interpolate({
+      inputRange: [-6, 0, 16, bound - 16, bound, bound + 6], outputRange: [0, 0.6, 1, 1, 0.6, 0],
+    });
+    const extra = lift.mul(20).add(room.mul(lift.add(stretch)).mul(12));
+    return extra.div(Math.max(1, step())).add(0.96);
+  });
   // Both rendering paths use the same dimensions, including during a reversal.
-  const halfSpan = computed(() => along.mul(step() / 2));
+  const halfSpan = computed(() => along().mul(step() / 2));
   const halfDepth = across.mul(height / 2);
   let animation: CompositeAnimation | undefined;
   function interrupt() {
@@ -83,14 +107,16 @@ function GlassTabs(props: { s: LedgerState }) {
     void next.start().then(({ finished }) => {
       if (!finished || animation !== next) return;
       animation = undefined;
+      engaged.set(1);
       material.set("rest");
     });
   }
   function raise(slot: number) {
     if (preview() === null) {
       interrupt();
+      engaged.set(1);
       material.set("drag");
-      if (!reduceMotion()) void lift.spring(1, { stiffness: 520, damping: 31, mass: 0.8 });
+      if (!reduceMotion()) void elevation.spring(1, { stiffness: 650, damping: 32, mass: 0.75 });
     }
     preview.set(slot);
   }
@@ -99,40 +125,53 @@ function GlassTabs(props: { s: LedgerState }) {
   function glide(target: number, slots: number) {
     const ms = 300 + 42 * (slots - 1);
     const rise = 100, fall = 140;
+    engaged.set(1);
     material.set("tap");
     play(Animated.parallel([
       Animated.timing(base, { toValue: target, duration: ms, easing: Easing.bezier(0.32, 0.08, 0.40, 1) }),
+      Animated.timing(tail, { toValue: target, duration: ms, easing: Easing.bezier(0.45, 0.04, 0.48, 1) }),
       Animated.sequence([
-        Animated.timing(lift, { toValue: 0.94, duration: rise, easing: Easing.out(Easing.quad) }),
+        Animated.timing(elevation, { toValue: 0.94, duration: rise, easing: Easing.out(Easing.quad) }),
         Animated.delay(ms - rise - fall),
-        Animated.timing(lift, { toValue: 0, duration: fall, easing: Easing.inOut(Easing.quad) }),
+        Animated.timing(elevation, { toValue: 0, duration: fall, easing: Easing.inOut(Easing.quad) }),
       ]),
     ]));
   }
-  let finger: { id: number; slot: number; start: number; origin: number } | undefined;
+  let finger: { id: number; slot: number; start: number; cross: number; origin: number;
+    position: number; trailing: number; velocity: number } | undefined;
   let hold: ReturnType<typeof setTimeout> | undefined;
   function align(animate: boolean, slots = 0) {
     clearTimeout(hold);
+    const drag = dragFrom() !== null ? finger : undefined;
     finger = undefined;
     dragFrom.set(null);
-    const wasRaised = preview() !== null;
+    const wasRaised = drag !== undefined || preview() !== null;
     preview.set(null);
     interrupt();
-    travel.set(0);
     const target = selected() * step();
+    // Transfer the entire pull (including the resisted part) to the landing
+    // spring before clearing the native pan, even on a system cancellation.
+    if (drag) base.set(clamp(drag.position + overrun, last * step() + 2 * overrun) - overrun);
+    travel.set(0);
     if (!animate || reduceMotion()) {
       base.set(target);
+      tail.set(target);
       pull.set(0);
-      lift.set(0);
+      elevation.set(0);
+      engaged.set(1);
       material.set("rest");
     } else if (slots && !wasRaised) {
       pull.set(0);
       glide(target, slots);
     } else {
+      const delta = drag ? target - drag.position : 0;
+      const velocity = drag && delta * drag.velocity > 0 ?
+        Math.sign(delta) * Math.min(Math.abs(delta) * 16, Math.abs(drag.velocity), 520) : 0;
       play(Animated.parallel([
-        Animated.spring(base, { toValue: target, stiffness: 440, damping: 35, mass: 0.85 }),
+        Animated.spring(base, { toValue: target, stiffness: 470, damping: 31, mass: 0.85, velocity }),
+        Animated.spring(tail, { toValue: target, ...followSpring }),
         Animated.spring(pull, { toValue: 0, stiffness: 400, damping: 33, mass: 0.85 }),
-        Animated.spring(lift, { toValue: 0, stiffness: 470, damping: 34, mass: 0.8 }),
+        Animated.spring(elevation, { toValue: 0, stiffness: 470, damping: 34, mass: 0.8 }),
       ]));
     }
   }
@@ -152,14 +191,20 @@ function GlassTabs(props: { s: LedgerState }) {
     clearTimeout(hold);
     pull.set(0);
     const local = sideNavigation() ? e.locationY : e.locationX;
-    finger = { id: e.identifier, slot, start: sideNavigation() ? e.pageY : e.pageX,
-      origin: (slot - 0.5) * step() + clamp(local, step()) };
-    hold = setTimeout(() => {
+    const origin = (slot - 0.5) * step() + clamp(local, step());
+    finger = { id: e.identifier, slot, start: sideNavigation() ? e.pageY : e.pageX, cross: sideNavigation() ? e.pageX : e.pageY,
+      origin, position: origin, trailing: slot * step(), velocity: 0 };
+    const pressIn = () => {
       if (!finger || dragFrom() !== null) return;
       raise(slot);
       if (reduceMotion()) base.set(slot * step());
-      else void base.spring(slot * step(), { stiffness: 430, damping: 35 });
-    }, slot === selected() ? 95 : 200);
+      else {
+        void base.spring(slot * step(), { stiffness: 660, damping: 39, mass: 0.75 });
+        void tail.spring(slot * step(), followSpring);
+      }
+    };
+    if (slot === selected()) pressIn();
+    else hold = setTimeout(pressIn, 145);
   }
   function up() {
     if (!finger || dragFrom() !== null) return;
@@ -177,29 +222,51 @@ function GlassTabs(props: { s: LedgerState }) {
     clearTimeout(hold);
     if (!finger || finger.slot !== slot || !step()) return;
     dragFrom.set(slot);
-    raise(target(finger.origin + displacement(e)));
-    base.set(finger.origin);
+    finger.position = finger.origin + displacement(e);
+    finger.trailing = finger.position;
+    const attached = preview() === slot;
+    raise(target(finger.position));
+    updatePreview(finger.position, sideNavigation() ? e.translation.x : e.translation.y);
+    if (reduceMotion() || !attached) base.set(finger.origin);
+    else void base.spring(finger.origin, { stiffness: 950, damping: 44, mass: 0.7 });
+    if (!reduceMotion()) void tail.spring(finger.position, followSpring);
+  }
+  // Pulling well clear of the bar withdraws the preview immediately. Keep
+  // tracking the same pointer so returning to the bar resumes the gesture.
+  function updatePreview(position: number, drift: number) {
+    const next = Math.abs(drift) > cancelDistance ? null : target(position);
+    if (next === preview()) return;
+    if (next === null || preview() === null) {
+      const active = next === null ? 0 : 1;
+      if (reduceMotion()) engaged.set(active);
+      else void engaged.spring(active, followSpring);
+    }
+    preview.set(next);
+    if (next !== null && !reduceMotion()) Haptics.selection();
   }
   function move(e: GestureResponderEvent) {
     if (!finger || dragFrom() === null || e.identifier !== finger.id) return;
-    const next = target(finger.origin + (sideNavigation() ? e.pageY : e.pageX) - finger.start);
-    if (next !== preview()) {
-      preview.set(next);
-      if (!reduceMotion()) Haptics.selection();
+    finger.position = finger.origin + (sideNavigation() ? e.pageY : e.pageX) - finger.start;
+    if (!reduceMotion() && Math.abs(finger.position - finger.trailing) > 4) {
+      finger.trailing = finger.position;
+      void tail.spring(finger.position, followSpring);
     }
+    updatePreview(finger.position, (sideNavigation() ? e.pageX : e.pageY) - finger.cross);
   }
   function end(slot: number, e: PanEvent) {
     const drift = sideNavigation() ? e.translation.x : e.translation.y;
     if (!finger || dragFrom() !== slot || !step()) { settle(); return; }
-    const position = clamp(finger.origin + displacement(e), last * step());
-    base.set(position);
-    if (e.cancelled || Math.abs(drift) > 64) settle();
-    else select(target(position));
+    finger.position = finger.origin + displacement(e);
+    if (e.cancelled || Math.abs(drift) > cancelDistance) settle();
+    else {
+      finger.velocity = sideNavigation() ? e.velocity.y : e.velocity.x;
+      select(target(finger.position));
+    }
   }
   function select(slot: number) {
     const key = keys[slot];
     if (key === "add" || slot === selected() || s.busy()) {
-      if (preview() !== null) settle();
+      if (dragFrom() !== null || preview() !== null) settle();
     } else s.page(key);
   }
   function label(tab: Tab) {
@@ -217,7 +284,8 @@ function GlassTabs(props: { s: LedgerState }) {
       const color = () => filled() ? palette().ink : muted();
       return <View style={{ ...center, gap: 2, pointerEvents: "none" }}>
         <DockIcon tab={tab} color={color()} selected={filled()} />
-        <Text style={{ color: color(), fontWeight: filled() ? "700" : "500", fontSize: 12 }}>{tabs[tab]}</Text>
+        <Text maxFontSizeMultiplier={1.5} style={{ color: color(), fontWeight: filled() ? "700" : "500", fontSize: 12,
+          numberOfLines: 1 }}>{tabs[tab]}</Text>
       </View>;
     };
     return <View role="tab" testID={"tab-" + tab} accessibilityLabel={tabs[tab]}
@@ -228,7 +296,7 @@ function GlassTabs(props: { s: LedgerState }) {
       onPanStart={e => start(slot, e)} onPanEnd={e => end(slot, e)}
       onPress={() => select(slot)}
       style={{ ...center, flex: 1, height, width: sideNavigation() ? "100%" : undefined }}>
-      <If when={dragFrom() !== null} else={glyph(highlighted)}>
+      <If when={material() === "drag"} else={glyph(highlighted)}>
         <View accessibilityElementsHidden style={{ pointerEvents: "none", opacity: ink().mul(-1).add(1) }}>{glyph(() => false)}</View>
         <View accessibilityElementsHidden style={{ ...center, pointerEvents: "none", position: "absolute", top: 0, bottom: 0,
           left: 0, right: 0, opacity: ink() }}>{glyph(() => true)}</View>
@@ -236,8 +304,7 @@ function GlassTabs(props: { s: LedgerState }) {
     </View>;
   }
   return <View role="tablist" testID="dock" style={{
-    width: "100%", padding, borderRadius: 40, borderCurve: "continuous", backdropFilter: "blur(10px)",
-    backgroundColor: isDark() ? "#16171ABD" : "#FFFFFFAB",
+    ...controlGlass(), width: "100%", padding, borderRadius: 40, borderWidth: 0,
     boxShadow: isDark() ? "0 6px 20px #0000004D, inset 0 1px 1px #FFFFFF30" :
       "0 6px 22px #20253518, inset 0 1px 1px #FFFFFFE6" }}>
     <View onLayout={e => width.set(e.bounds.size.width)} style={{ width: "100%",
@@ -246,8 +313,8 @@ function GlassTabs(props: { s: LedgerState }) {
         <View testID="dock-indicator" style={{ position: "absolute", left: 0, top: 0, pointerEvents: "none",
           width: sideNavigation() ? height : step(), height: sideNavigation() ? step() : height,
           transform: sideNavigation() ?
-            [{ translateY: offset() }, { translateX: sway }, { scaleY: along }, { scaleX: across }] :
-            [{ translateX: offset() }, { translateY: sway }, { scaleX: along }, { scaleY: across }] }}>
+            [{ translateY: offset() }, { translateX: sway }, { scaleY: along() }, { scaleX: across }] :
+            [{ translateX: offset() }, { translateY: sway }, { scaleX: along() }, { scaleY: across }] }}>
           <View testID="dock-glass" style={{ flex: 1, borderRadius: 50,
             backgroundColor: preview() !== null ? (isDark() ? "#FFFFFF47" : "#151A2333") :
               isDark() ? "#FFFFFF2A" : "#151A2319" }}>

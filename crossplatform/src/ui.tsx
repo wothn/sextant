@@ -1,4 +1,4 @@
-import { colorScheme, platform, reduceMotion, safeArea, Scroll, signal, Text, View, windowSize, type JSX, type Signal, type ViewStyle, type KeyboardType } from "nsh";
+import { colorScheme, platform, reduceMotion, safeArea, Scroll, signal, Text, View, windowSize, type AnimatedValue, type JSX, type Signal, type ViewStyle, type KeyboardType } from "nsh";
 import { Input } from "nsh/base";
 import { Icon } from "./icons";
 import type { LedgerState, Option } from "./ledger";
@@ -24,7 +24,11 @@ export function sideNavigation() {
   return w >= 640 && h >= 310 && (w > h || w >= 880);
 }
 export const row = { flexDirection: "row", alignItems: "center", gap: 10 } as const;
+export const pageFrame = { width: "100%", maxWidth: 660, alignSelf: "center", paddingHorizontal: 18 } as const;
+export const pageTop = 8;
+export const iconButtonSize = 44;
 export const headerHeight = 62;
+export const scrollEdge = 24;
 export const between = { ...row, justifyContent: "space-between" } as const;
 export const center = { justifyContent: "center", alignItems: "center" } as const;
 export const numeric = { fontVariant: "tabular-nums", fontWeight: "600" } as const;
@@ -42,7 +46,7 @@ export const glass = (interactive = false): ViewStyle => ({
   boxShadow: `0 6px 22px ${palette().shadow}, inset 0 1px 0 ${palette().rim}`,
   borderCurve: "continuous",
 });
-function buttonGlass(interactive = false): ViewStyle {
+export function controlGlass(interactive = false): ViewStyle {
   const base = glass(interactive);
   if (!nativeGlass) return base;
   return { ...base, glassTintColor: isDark() ? palette().tint : "#FFFFFF24",
@@ -115,14 +119,14 @@ export function Button(p: { label: string; press: Action; primary?: boolean; sma
 type IconAction = { icon: string; label: string; press: Action };
 export function Circle(p: IconAction & { plain?: boolean; primary?: boolean; size?: number }) {
   return <View role="button" accessibilityLabel={p.label} testID={p.label} pressedStyle={press()} onPress={p.press}
-    style={{ ...center, ...(p.primary ? { backgroundColor: palette().ink } : p.plain ? {} : buttonGlass(true)),
-      borderRadius: 40, flexShrink: 0, width: p.size ?? 44, height: p.size ?? 44 }}>
+    style={{ ...center, ...(p.primary ? { backgroundColor: palette().ink } : p.plain ? {} : controlGlass(true)),
+      borderRadius: 40, flexShrink: 0, width: p.size ?? iconButtonSize, height: p.size ?? iconButtonSize }}>
     <Icon name={p.icon} size={p.icon === "plus" ? 27 : 21} color={p.primary ? palette().inverse : palette().ink} />
   </View>;
 }
 export function GlassButtonGroup(p: { id: string; buttons: IconAction[] }) {
-  return <View testID={p.id} style={{ ...buttonGlass(), ...row, gap: 0, flexShrink: 0, height: 44,
-    paddingHorizontal: 2, borderRadius: 22 }}>
+  return <View testID={p.id} style={{ ...controlGlass(), ...row, gap: 0, flexShrink: 0, height: iconButtonSize,
+    paddingHorizontal: 2, borderRadius: iconButtonSize / 2 }}>
     <Each of={p.buttons} key={button => button.label}>{button => (
       <Circle plain icon={button().icon} label={button().label} press={button().press} />
     )}</Each>
@@ -217,10 +221,15 @@ export function Footer(p: { s: LedgerState; save: Action; label?: string }) {
     <Button label={p.label ?? "保存"} press={p.save} disabled={p.s.busy()} primary grow />
   </View>;
 }
-export function PageBody(p: { children?: JSX.Element; tab?: boolean; id?: string; refresh?: Action; refreshing?: boolean }) {
-  return <Scroll style={{ flex: 1 }} keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled"
+export function PageBody(p: { children?: JSX.Element; tab?: boolean; id?: string; overlap?: number;
+  scroll?: AnimatedValue; refresh?: Action; refreshing?: boolean }) {
+  const top = () => p.overlap ?? 0;
+  const aboveDock = () => p.tab && !sideNavigation();
+  return <Scroll style={{ flex: 1, marginTop: -top() }} keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled"
+    scrollbarInset={{ top: top(), bottom: aboveDock() ? 90 : 0 }}
+    scrollValue={p.scroll} fadingEdgeLength={{ start: scrollEdge, end: aboveDock() ? 36 : 12 }}
     testID={p.id ?? (p.tab ? "tab-body" : "page-body")} onRefresh={p.refresh} refreshing={p.refreshing}>
-    <View style={{ width: "100%", maxWidth: 660, alignSelf: "center", gap: 16, paddingHorizontal: 18,
-      paddingTop: 8, paddingBottom: p.tab && !sideNavigation() ? 122 : 36 }}>{p.children}</View>
+    <View style={{ ...pageFrame, gap: 16, paddingTop: top() + pageTop,
+      paddingBottom: aboveDock() ? 122 : 36 }}>{p.children}</View>
   </Scroll>;
 }

@@ -24,7 +24,7 @@ fn shade(uv: vec2f) -> vec4f {
   let size = nsh.size;
   let axis = vec2f(1.0 - uniforms.vertical, uniforms.vertical);
   let step = dot(size, axis) / 5.0;
-  let slot = clamp(nsh.progress, 0.0, 1.0) * 4.0;
+  let slot = nsh.progress * 4.0;
   let center = size * 0.5 + axis * ((slot - 2.0) * step) + axis.yx * uniforms.sway;
   let p = uv * size - center;
   let wide = uniforms.halfSpan;
@@ -32,12 +32,12 @@ fn shade(uv: vec2f) -> vec4f {
   let extent = mix(vec2f(tall), vec2f(wide), axis);
 
   // Capsule distance and outward normal, including its straight sides.
-  let radius = min(wide, tall);
+  let radius = min(wide, tall) * (1.0 - 0.15 * lift);
   let q = abs(p) - extent + vec2f(radius);
   let corner = max(q, vec2f(0.0));
   let len = length(corner);
   let edge = len + min(max(q.x, q.y), 0.0) - radius;
-  if (edge > 15.0 || (lift < 0.001 && edge > 0.55)) { return original; }
+  if (edge > 9.0 || (lift < 0.001 && edge > 0.55)) { return original; }
   let n = sign(p) * corner / max(0.001, len);
   let mask = 1.0 - smoothstep(-0.55, 0.55, edge);
   let neutral = mix(vec3f(0.082, 0.102, 0.137), vec3f(1.0), uniforms.dark);
@@ -45,59 +45,42 @@ fn shade(uv: vec2f) -> vec4f {
   let body = vec4f(neutral, mask * fill);
   if (lift < 0.001) { return over(original, body); }
 
-  let falloff = 1.0 - smoothstep(-2.0, 12.0, edge - 3.0 * n.y);
-  let shadow = vec4f(0.025, 0.038, 0.065, lift * (1.0 - mask) * falloff * mix(0.105, 0.39, uniforms.dark));
+  let falloff = 1.0 - smoothstep(-1.0, 7.0, edge - 2.0 * n.y);
+  let shadow = vec4f(0.025, 0.038, 0.065, lift * (1.0 - mask) * falloff * mix(0.065, 0.24, uniforms.dark));
   if (edge > 0.55) { return over(original, shadow); }
+  // Keep the face at its original scale. Ease in the pull at the rim so
+  // a stroke stays connected as it crosses the boundary.
   let depth = max(-edge, 0.0);
-  let bevel = 1.0 - smoothstep(0.0, 11.0, depth);
-
-  // Magnify the centre. Ease the displacement back to zero right at the
-  // silhouette so the strokes of a label can cross the rim continuously.
-  let shoulder = smoothstep(0.0, 4.0, depth) * bevel;
+  let bevel = smoothstep(0.0, 2.7, depth) * (1.0 - smoothstep(2.7, 12.0, depth));
+  let amount = lift * mask;
   // Text stays in the lower half of each *button*, even if the glass is
   // pulled off-axis or dragged vertically on a landscape display.
   let rows = 1.0 + 4.0 * uniforms.vertical;
   let rowY = (fract(uv.y * rows) - 0.5) * size.y / rows;
   let label = smoothstep(1.0, 8.0, rowY);
-  let glyphBend = n * (5.6 * shoulder) - p * (0.104 * (1.0 - bevel));
-  let textBend = n * (0.85 * shoulder) - p * (0.085 * smoothstep(0.0, 21.0, depth));
-  let bend = mix(glyphBend, textBend, label);
-  // During a tap the whole page behind the dock changes. Limit refraction
-  // to the glyphs and soften the split while the lens passes several icons.
-  let power = lift * ${drag ? "1.0" : "0.55"};
-  let at = uv + power * bend / size;
-  let delta = n * ((1.42 - 1.12 * label) * power * shoulder) / size;
-  let c = sample_content(at);
-  let r = sample_content(at + delta);
-  let b = sample_content(at - delta);
-  let alpha = max(r.a, max(c.a, b.a));
-  let paper = mix(0.985, 0.095, uniforms.dark);
-  let split = vec3f(r.r * r.a, c.g * c.a, b.b * b.a)
-    + (vec3f(alpha) - vec3f(r.a, c.a, b.a)) * paper;
-  let ink = mix(c.rgb * c.a + vec3f((alpha - c.a) * paper), split, 0.62);
+  // The passing ends stretch the icon along the wall. Let the solid add
+  // button pass through with a smaller displacement to preserve its outline.
+  let side = dot(n, axis);
+  let reach = clamp(dot(p, axis.yx) / tall * 1.6, -1.0, 1.0);
+  let pull = axis * side * mix(5.2, 2.3, label)
+    + axis.yx * (dot(n, axis.yx) * 1.1 + abs(side) * reach * mix(6.0, 2.4, label));
+  let shift = pull * (amount * bevel) / size;
+  let fromAdd = abs(dot(uv * size - size * 0.5, axis)) / step;
+  let strength = mix(0.26, 1.0, smoothstep(0.4, 0.6, fromAdd));
+  let ink = sample_content(uv - shift * strength * ${drag ? "1.0" : "0.5"});
+  // At either end sample just inside the base. Otherwise the base's rim
+  // gets drawn a second time inside the lifted glass.
+  let inset = (axis * 16.0 + axis.yx * 4.0) / size;
+  let under = ${drag ? "sample_backdrop(clamp(uv - shift, inset, vec2f(1.0) - inset))" : "vec4f(0.0)"};
+  let clearance = dot(min(uv, vec2f(1.0) - uv) * size, axis);
+  let film = vec4f(under.rgb, under.a * amount * mix(1.0, 0.55 + 0.22 * bevel, smoothstep(2.0, 16.0, clearance)));
 
-  // Light grazes the top left. The opposite side catches a second, cooler
-  // line of light. Keep these arcs independent of the brightness of the page.
+  // A single fine highlight travels with the glass.
   let light = normalize(vec2f(-0.66 + 0.54 * (nsh.progress - 0.5), -0.80) + axis * (0.076 * uniforms.sway));
-  let angle = dot(n, light);
-  let shine = pow(abs(angle), 4.0);
-  let hairline = 1.0 - smoothstep(0.24, 1.24, abs(depth - 0.83));
-  let inner = 1.0 - smoothstep(0.0, 2.7, abs(depth - 2.65));
-  let shadeAlpha = (0.035 * bevel + inner * (0.13 - 0.09 * shine)) * (1.0 - alpha);
-  let tint = mix(vec3f(0.22, 0.29, 0.35), vec3f(0.74, 0.79, 0.87), uniforms.dark);
-  let reflection = (hairline * (0.36 + 0.60 * shine) + 0.39 * shoulder * shine) * (1.0 - 0.68 * alpha);
-  let rim = mix(vec3f(0.64, 0.90, 1.0), vec3f(1.0), 0.5 + 0.5 * angle);
-  let under = ${drag ? "sample_backdrop(uv + lift * (n * (9.0 * bevel) - p * 0.15) / size)" : "vec4f(0.0)"};
-  // A grazing ray can pick up a narrow reflection of the next icon before
-  // the main lens reaches it. Keep that reflection away from the labels.
-  let echo = ${drag ? "sample_content(uv + n * (13.0 * bevel) / size)" : "vec4f(0.0)"};
-  let reflected = echo.a * (0.48 * inner * (1.0 - label)) * (1.0 - alpha - shadeAlpha);
-  let transmission = under.a * (0.65 + 0.25 * bevel) * (1.0 - alpha - shadeAlpha - reflected);
-  let amount = lift * mask;
-  let a = mix(original.a, mix(alpha + shadeAlpha + reflected + transmission, 1.0, reflection), amount);
-  let surface = ink + tint * shadeAlpha + echo.rgb * reflected + under.rgb * transmission;
-  let rgb = mix(original.rgb * original.a, mix(surface, rim, reflection), amount);
-  return over(vec4f(rgb / max(a, 0.0001), a), over(body, shadow));
+  let shine = pow(abs(dot(n, light)), 4.0);
+  let hairline = 1.0 - smoothstep(0.1, 1.1, abs(depth - 0.6));
+  let rim = vec4f(vec3f(1.0), amount * hairline * (0.22 + 0.55 * shine) * mix(1.0, 0.5, uniforms.dark) * (1.0 - 0.7 * ink.a));
+  return over(rim, over(ink, over(film, over(body, shadow))));
 }
 `;
 

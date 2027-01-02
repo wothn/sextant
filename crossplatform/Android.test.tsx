@@ -1,4 +1,4 @@
-import { expect, open, test, type App } from "nsh/test";
+import { expect, open, test, type App, type SafeArea } from "nsh/test";
 import { blankBook, type Book, type Entry } from "./src/model";
 import { clockText } from "./src/dates";
 
@@ -18,8 +18,8 @@ function sent(app: App, op: string) {
 // Run the production Android entry in NSH. Only Room and the OS service endpoints
 // are substituted here. None of these tests need a phone, network or API key.
 async function android(options: { book?: Book; read?: () => Book; time?: number; reducedMotion?: boolean; write?: (req: Request) => unknown;
-  system?: (req: Request) => unknown; agent?: (req: Request) => unknown } = {}) {
-  const app = await open("./Android.tsx", { reducedMotion: options.reducedMotion,
+  system?: (req: Request) => unknown; agent?: (req: Request) => unknown; fontScale?: number; safeArea?: SafeArea } = {}) {
+  const app = await open("./Android.tsx", { reducedMotion: options.reducedMotion, fontScale: options.fontScale, safeArea: options.safeArea,
     clock: options.time ? { time: options.time } : undefined, host: {
     params: { version: "0.0.1-test", theme: "system" },
     handlers: {
@@ -164,6 +164,16 @@ test("概览和助手的右侧图标共用玻璃胶囊，两边可单独点按�
   await app.waitFor("历史对话");
   checkIconGroup(app, "header-actions", "历史对话", "助手设置");
   expect(app.count("id:header-actions >> label:返回")).toBe(0);
+  await app.waitFor("想聊点什么？");
+  const actions = app.layout("header-actions")!, welcome = app.layout("想聊点什么？")!;
+  expect(welcome.y >= actions.y + actions.height).toBe(true);
+  await app.setKeyboardHeight(280);
+  await app.setKeyboardHeight(0);
+  expect(app.layout("想聊点什么？")!.y).toBe(welcome.y);
+  expect(app.shows("回到底部")).toBe(false);
+  await app.scroll("chat", 120);
+  expect(app.layout("想聊点什么？")!.y < actions.y + actions.height).toBe(true);
+  expect(app.layout("header-actions")).toEqual(actions);
   await app.press("历史对话");
   await app.waitFor("新建对话");
   await app.back();
@@ -189,6 +199,96 @@ function checkIconGroup(app: App, id: string, left: string, right: string) {
     expect(!!app.viewStyle(label)?.backgroundColor).toBe(false);
   }
 }
+
+test("主页面标题随正文滚动，概览仅固定右上角操作，进入日历再返回仍可继续浏览", async () => {
+  const book = blankBook();
+  book.transactions = Array.from({ length: 18 }, (_, i) => ({ ...lunch, id: "row-" + i }));
+  const app = await android({ book, reducedMotion: true, safeArea: { top: 26, bottom: 18 } });
+  for (const [w, h] of [[320, 640], [844, 390]]) {
+    await app.setViewport(w, h);
+    await app.press("tab-home");
+    const actions = app.layout("header-actions")!, start = app.layout("tab-body")!;
+    const month = app.layout("回到本月")!;
+    expect(start.y).toBe(26);
+    expect(actions.y >= start.y).toBe(true);
+    expect(actions.x).toBe(app.layout("month-actions")!.x);
+    expect(app.count("id:tab-body >> id:header-actions")).toBe(0);
+    expect(app.layout("tab-title")!.y < actions.y + actions.height).toBe(true);
+    expect(month.y >= actions.y + actions.height).toBe(true);
+    await app.scroll("tab-body", 52);
+    const under = app.layout("回到本月")!;
+    expect(under.y < actions.y + actions.height && !under.clipped).toBe(true);
+    expect(app.layout("header-actions")).toEqual(actions);
+    await app.scroll("tab-body", 380);
+    expect(app.layout("header-actions")).toEqual(actions);
+    const first = app.layout("entry-row-0")!;
+    await app.press("收支日历");
+    await app.waitFor("补记一笔");
+    expect(app.layout("page-body")!.y <= app.layout("返回")!.y).toBe(true);
+    await app.press("返回");
+    expect(app.layout("header-actions")).toEqual(actions);
+    expect(app.layout("entry-row-0")!.y).toBe(first.y);
+    await app.press("tab-settings");
+    expect(app.shows("header-actions")).toBe(false);
+    const title = app.layout("tab-title")!;
+    await app.scroll("tab-body", 24);
+    expect(app.layout("tab-title")!.y < title.y).toBe(true);
+  }
+});
+
+test("窄屏大字时年月保留整行，回到本月提示换行，不挤压右侧按钮", async () => {
+  const app = await android({ reducedMotion: true, time: new Date(2027, 0, 2).getTime(), fontScale: 1.3 });
+  await app.setViewport(320, 680);
+  await app.press("上个月");
+  const date = app.layout("text:2026 年 12 月")!, hint = app.layout("text:回到本月")!;
+  const arrows = app.layout("month-actions")!, actions = app.layout("header-actions")!;
+  expect(hint.y >= date.y + date.height - 1).toBe(true);
+  expect(date.x + date.width < arrows.x && arrows.y >= actions.y + actions.height).toBe(true);
+  checkIconGroup(app, "month-actions", "上个月", "下个月");
+  await app.press("回到本月");
+  await app.waitFor("2027 年 1 月");
+});
+
+test("窄屏放大字体后首页将月度金额分行展示，预算说明仍在卡片内", async () => {
+  const book = blankBook();
+  book.transactions = [{ ...lunch, amountCents: 20500 }];
+  const app = await android({ book, reducedMotion: true, fontScale: 2 });
+  await app.setViewport(320, 800);
+  const expense = app.layout("monthly-expense")!, income = app.layout("monthly-income")!, net = app.layout("monthly-net")!;
+  expect(income.y >= expense.y + expense.height && net.y >= income.y + income.height).toBe(true);
+  const budget = app.layout("label:设置预算")!, hint = app.layout("text:规划这个月的开销")!;
+  expect(hint.x + hint.width <= budget.x + budget.width).toBe(true);
+  await app.setViewport(844, 390);
+  expect(app.layout("monthly-income")!.x > app.layout("monthly-expense")!.x).toBe(true);
+});
+
+test("日历在出现重试提示时让出空间，恢复后首行仍能点击", async () => {
+  let fail = false;
+  const app = await android({ reducedMotion: true, time: new Date(2027, 0, 2).getTime(), read: () => {
+    if (fail) throw new Error("无法更新流水");
+    return blankBook();
+  } });
+  await app.press("收支日历");
+  const start = app.layout("page-body")!.y;
+  const back = app.layout("返回")!;
+  expect(start <= back.y).toBe(true);
+  checkIconGroup(app, "calendar-actions", "上月", "下月");
+  expect(app.layout("calendar-actions")!.x > back.x + back.width).toBe(true);
+  fail = true;
+  await app.host.send("changed");
+  await app.waitFor("无法更新流水");
+  const retry = app.layout("重试")!;
+  expect(retry.y >= back.y + back.height).toBe(true);
+  expect(app.layout("page-body")!.y >= retry.y + retry.height).toBe(true);
+  fail = false;
+  await app.press("重试");
+  await app.waitUntil(() => !app.shows("重试"));
+  expect(app.layout("page-body")!.y).toBe(start);
+  await app.press("上月");
+  await app.waitFor("2026 年 12 月");
+  await app.press("返回");
+  await app.waitFor("当月支出");
+});
 
 test("概览和计划的月份胶囊可双向切月，回到本月入口独立", async () => {
   const app = await android({ reducedMotion: true, time: new Date(2026, 11, 18, 12).getTime() });
@@ -539,17 +639,36 @@ test("减少动态效果时保持五个独立的触控区域，支持横竖屏�
   }
 });
 
-test("按住玻璃选中项时系统取消手势，滑块回到当前页面", async () => {
-  const app = await android();
+test("按下已选页签立即浮起，被系统取消后回到当前页面", async () => {
+  const app = await android({ time: now });
+  app.clock!.pause();
   expect(!!app.layout("dock-rest")).toBe(true);
-  await app.touch([{ id: 1, actions: [{ type: "down", target: "tab-home" }, { type: "pause", duration: 220 }] }]);
-  await app.waitUntil(() => app.accessibility("tab-home")?.pressed === "true");
+  await app.touch([{ id: 1, actions: [{ type: "down", target: "tab-home" }] }]);
+  expect(app.accessibility("tab-home")?.pressed).toBe("true");
+  await app.clock!.runFor(220);
   expect(!!app.layout("dock-drag")).toBe(true);
   await app.touch([{ id: 1, actions: [{ type: "cancel" }] }]);
-  await app.waitUntil(() => !!app.layout("dock-rest"));
+  await app.clock!.runFor(700);
+  expect(!!app.layout("dock-rest")).toBe(true);
   expect(app.accessibility("tab-home")?.selected).toBe(true);
   await app.press("分析");
-  await app.waitFor("查看流水");
+  expect(app.shows("查看流水")).toBe(true);
+});
+
+test("按住其他页签时只预览，系统取消后不残留高亮", async () => {
+  const app = await android({ time: now });
+  const clock = app.clock!;
+  clock.pause();
+  await app.touch([{ id: 1, actions: [{ type: "down", target: "tab-settings" }] }]);
+  expect(!!app.layout("dock-rest")).toBe(true);
+  await clock.runFor(220);
+  expect(app.accessibility("tab-settings")?.pressed).toBe("true");
+  expect(app.accessibility("tab-home")?.selected).toBe(true);
+  await app.touch([{ id: 1, actions: [{ type: "cancel" }] }]);
+  await clock.runFor(900);
+  expect(!!app.layout("dock-rest")).toBe(true);
+  expect(app.accessibility("tab-settings")?.pressed).toBe("false");
+  expect(app.shows("今日支出")).toBe(true);
 });
 
 test("滑离导航取消选中，窄屏和横屏使用实际标签间距", async () => {
@@ -593,7 +712,10 @@ test("斜向拖动只牵动玻璃，标签位置不变，偏离太远时横竖�
     await app.drop();
     await app.waitFor("查看流水");
     await app.press("概览");
-    await app.drag("tab-home", diagonal(80));
+    await app.dragAndHold("tab-home", diagonal(80));
+    expect(app.accessibility("tab-analytics")?.pressed).toBe("false");
+    expect(app.accessibility("tab-home")?.selected).toBe(true);
+    await app.drop();
     expect(app.accessibility("tab-home")?.selected).toBe(true);
     expect(app.accessibility("tab-analytics")?.pressed).toBe("false");
   }
@@ -930,6 +1052,39 @@ test("子类横滑和大类横滑互不带动，金额与子类选择保持不�
   expect(app.texts()).toContain("餐饮 · 奶茶咖啡");
 });
 
+test("分类操作只占一行，大类、子类和搜索结果都能滚到操作后面", async () => {
+  const book = pickerBook();
+  for (let i = 0; i < 24; i++) {
+    book.categories.push({ ...book.categories[0], id: "root" + i, name: "大类" + i });
+    book.categories.push({ ...book.categories[1], id: "leaf" + i, name: "子类" + i });
+  }
+  const app = await android({ book, reducedMotion: true, fontScale: 1.3 });
+  await app.setViewport(320, 625);
+  await app.press("记一笔");
+  await app.press("分类");
+  const actions = app.layout("category-actions")!;
+  const back = app.layout("id:entry-sheet >> label:返回")!;
+  const input = app.layout("搜索选项")!, clear = app.layout("不选分类")!;
+  expect(actions.height).toBe(back.height);
+  expect(back.x + back.width < input.x && input.x + input.width < clear.x && !clear.clipped).toBe(true);
+  expect(input.y).toBe(back.y);
+  expect(clear.y).toBe(back.y);
+  const checkScroll = async (list: string, first: string) => {
+    expect(app.layout(list)!.y).toBe(actions.y);
+    expect(app.layout(first)!.y >= actions.y + actions.height).toBe(true);
+    await app.scroll(list, 44);
+    expect(app.layout(first)!.y < actions.y + actions.height).toBe(true);
+    expect(app.layout("category-actions")).toEqual(actions);
+  };
+  await checkScroll("category-groups", "group-food");
+  await checkScroll("category-children", "pick-root-food");
+  await app.type("搜索选项", "子类");
+  await checkScroll("category-search-results", "pick-root-food");
+  await app.press("清空搜索");
+  await app.press("不选分类");
+  expect(app.shows("entry-fields")).toBe(true);
+});
+
 test("全部分类按大类浏览，跨组搜索后仍可返回修改或仅选择大类", async () => {
   const app = await android({ book: pickerBook(), reducedMotion: true, write: () => null });
   await app.press("记一笔");
@@ -1080,7 +1235,7 @@ test("多分类横屏搜索时首个匹配就在键盘上方，选到末尾的�
     book.categories.push({ ...book.categories[0], id: "group" + i, name: "自定义大类" + i });
     book.categories.push({ ...book.categories[1], id: "leaf" + i, name: "自定义小类" + i, parentCategoryId: "group" + i });
   }
-  const app = await android({ book, reducedMotion: true });
+  const app = await android({ book, reducedMotion: true, safeArea: { top: 24, bottom: 24 } });
   await app.setViewport(914, 411);
   await app.press("记一笔");
   await app.press("分类");
@@ -1091,6 +1246,11 @@ test("多分类横屏搜索时首个匹配就在键盘上方，选到末尾的�
   await app.setKeyboardHeight(162);
   const match = app.layout("pick-child-leaf29")!;
   expect(!match.clipped && match.y + match.height <= 340 - 162).toBe(true);
+  await app.setViewport(720, 360);
+  await app.setKeyboardHeight(239);
+  const actions = app.layout("category-actions")!, first = app.layout("pick-child-leaf29")!;
+  expect(actions.y >= 24 && first.y >= actions.y + actions.height).toBe(true);
+  expect(!first.clipped && first.y + first.height <= 360 - 239).toBe(true);
   await app.press("pick-child-leaf29");
   await app.setKeyboardHeight(0);
   await app.setViewport(411, 914);
@@ -1101,6 +1261,41 @@ test("多分类横屏搜索时首个匹配就在键盘上方，选到末尾的�
   await app.press("不选分类");
   expect(!!app.layout("entry-subcategories")).toBe(false);
   expect(sent(app, "add").length).toBe(0);
+});
+
+test("支付来源和日期的标题随选项滚走，横屏时返回键原地可用", async () => {
+  const book = pickerBook();
+  for (let i = 0; i < 10; i++) book.paymentMethods.push({ ...book.paymentMethods[0], id: "pay" + i, name: "来源" + i });
+  const app = await android({ book, reducedMotion: true });
+  await app.setViewport(844, 390);
+  await app.press("记一笔");
+  await app.press("key-6");
+  const back = "id:entry-sheet >> label:返回";
+  for (const id of ["entry-payment", "entry-date"]) {
+    await app.press(id);
+    const button = app.layout(back)!, title = app.layout("entry-options-title")!;
+    expect(app.layout("entry-options")!.y).toBe(button.y);
+    expect(title.y).toBe(button.y);
+    await app.scroll("entry-options", 36);
+    expect(app.layout("entry-options-title")!.y < title.y).toBe(true);
+    expect(app.layout(back)).toEqual(button);
+    await app.press(back);
+    expect(app.value("amount")).toBe("6");
+  }
+});
+
+test("窄屏两倍字号时，日期快捷操作换行，时间和年月保留足够空间", async () => {
+  const app = await android({ reducedMotion: true, fontScale: 2, time: new Date(2027, 0, 2).getTime() });
+  await app.setViewport(320, 630);
+  await app.press("记一笔");
+  await app.press("entry-date");
+  const field = app.layout("time")!, yesterday = app.layout("昨天")!;
+  expect(!field.clipped && field.width > 120 && yesterday.y >= field.y + field.height).toBe(true);
+  await app.press("上月");
+  const month = app.layout("id:entry-sheet >> text:2026 年 12 月")!;
+  expect(month.width > 150 && month.x + month.width < app.layout("calendar-actions")!.x).toBe(true);
+  await app.press("完成");
+  expect(app.shows("entry-date")).toBe(true);
 });
 
 test("日期和时分跟随补记时间，备注独占一行且不覆盖其他字段", async () => {

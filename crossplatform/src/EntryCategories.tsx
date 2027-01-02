@@ -1,11 +1,11 @@
-import { computed, createAnimatedValue, Keyboard, LayoutAnimation, linkedSignal, reduceMotion, Scroll, signal, Text, View,
+import { computed, createAnimatedValue, fontScale, Keyboard, LayoutAnimation, linkedSignal, reduceMotion, Scroll, signal, Text, View,
   type AnimatedNode, type ScrollRef, type Signal } from "nsh";
 import { Input } from "nsh/base";
 import type { Kind } from "./domain";
 import { categorySymbol, Icon, symbol } from "./icons";
 import type { LedgerState } from "./ledger";
 import type { Category } from "./model";
-import { center, Circle, duration, Empty, isDark, palette, press, row } from "./ui";
+import { center, Circle, controlGlass, duration, Empty, iconButtonSize, isDark, palette, press, row, scrollEdge } from "./ui";
 
 type Group = { root: Category; children: Category[] };
 
@@ -190,7 +190,10 @@ function ChildStrip(p: { group: Group; directory: Directory; width: number; dens
 type PickerProps = { directory: Directory; choose: (id: string) => void; width: number; short: boolean; back: () => void };
 export function CategoryPicker(p: PickerProps) {
   const d = p.directory;
+  const top = () => iconButtonSize + (p.short ? 2 : 12);
   const narrow = () => p.width < 320;
+  const placeholder = () => fontScale() > 1.4 && narrow() ? "搜索" :
+    p.width < 360 || fontScale() > 1.4 ? "搜索分类" : "搜索大类或子类";
   const rail = () => narrow() ? 96 : 116;
   const gap = () => narrow() ? 8 : 14;
   const cardWidth = (searching: boolean) => {
@@ -208,6 +211,13 @@ export function CategoryPicker(p: PickerProps) {
   })).filter(g => g.children.length || g.root.name.toLowerCase().includes(query())));
   const selected = (id: string) => id === d.value();
   let groupsScroll: ScrollRef | undefined;
+  function empty(text: string, icon: string) {
+    return <If when={p.short} else={<Empty text={text} icon={icon} />}>
+      <View style={{ ...center, minHeight: iconButtonSize }}>
+        <Text style={{ fontSize: 14, color: palette().muted }}>{text}</Text>
+      </View>
+    </If>;
+  }
   function options(g: Group, searching = false) {
     return <View style={{ gap: 8, paddingBottom: 16 }}>
       <View role="button" testID={"pick-root-" + g.root.id} accessibilityLabel={g.root.name}
@@ -217,7 +227,7 @@ export function CategoryPicker(p: PickerProps) {
         <View style={{ ...row, gap: 3, paddingHorizontal: 10, height: 32, borderRadius: 17,
           backgroundColor: selected(g.root.id) ? palette().ink : palette().inset }}>
           <If when={selected(g.root.id)}><Icon name="check" size={13} color={palette().inverse} /></If>
-          <Text style={{ fontSize: 13, fontWeight: "550", color: selected(g.root.id) ? palette().inverse : palette().ink }}>
+          <Text maxFontSizeMultiplier={1.5} style={{ fontSize: 13, fontWeight: "550", color: selected(g.root.id) ? palette().inverse : palette().ink }}>
             {g.children.length ? "只选大类" : "选择"}
           </Text>
         </View>
@@ -247,27 +257,37 @@ export function CategoryPicker(p: PickerProps) {
       </View>
     </View>;
   }
-  return <View style={{ flex: 1, gap: p.short ? 5 : 12 }}>
-    <View style={row}>
-      <If when={p.short}><Circle label="返回" icon="back" size={40} press={p.back} /></If>
-      <View style={{ ...row, flex: 1, height: 44, paddingHorizontal: 14, borderRadius: 20, backgroundColor: palette().inset }}>
+  return <View style={{ flex: 1 }}>
+    <View testID="category-actions" style={{ ...row, gap: 8, position: "absolute", top: 0, left: 0, right: 0,
+      zIndex: 1, pointerEvents: "box-none" }}>
+      <Circle label="返回" icon="back" press={p.back} />
+      <View style={{ ...controlGlass(), ...row, gap: 6, flex: 1, height: iconButtonSize, paddingHorizontal: 10,
+        borderRadius: iconButtonSize / 2 }}>
         <Icon name="search" size={19} color={palette().muted} />
-        <Input accessibilityLabel="搜索选项" testID="搜索选项" value={search()} placeholder="搜索大类或子类"
+        <Input accessibilityLabel="搜索选项" testID="搜索选项" value={search()} placeholder={placeholder()}
           autoCorrect={false} onChange={e => search.set(e.value)} onSubmit={Keyboard.dismiss} returnKeyType="search"
-          style={{ flex: 1, height: 44, color: palette().ink, placeholderColor: palette().muted, fontSize: 15 }} />
+          style={{ flex: 1, height: iconButtonSize, color: palette().ink, placeholderColor: palette().muted, fontSize: 15 }} />
         <If when={search()}>
-          <View role="button" accessibilityLabel="清空搜索" onPress={() => search.set("")} style={{ ...center, width: 32, height: 44 }}>
+          <View role="button" accessibilityLabel="清空搜索" onPress={() => search.set("")} style={{ ...center, width: 32, height: iconButtonSize }}>
             <Icon name="close" size={17} color={palette().muted} />
           </View>
         </If>
       </View>
+      <View role="button" accessibilityLabel={d.clearLabel} pressedStyle={press()} onPress={() => p.choose("")}
+        style={{ ...controlGlass(true), ...center, height: iconButtonSize, paddingHorizontal: 10, borderRadius: iconButtonSize / 2 }}>
+        <Text maxFontSizeMultiplier={1.3} style={{ fontSize: 13, fontWeight: "550", color: palette().ink, numberOfLines: 1 }}>
+          {d.clearLabel}
+        </Text>
+      </View>
     </View>
     <If when={query()} else={
-      <If when={group()} else={<Empty text="还没有可用分类" icon="category" />}>
+      <If when={group()} else={<View style={{ paddingTop: top() }}>{empty("还没有可用分类", "category")}</View>}>
         <View style={{ flexDirection: "row", flex: 1, gap: gap() }}>
           <Scroll testID="category-groups" ref={r => { groupsScroll = r; }} scrollbar={false} keyboardShouldPersistTaps="handled"
-            style={{ width: rail(), backgroundColor: palette().inset, borderRadius: 22 }}>
-            <View style={{ gap: 2, padding: 5 }}>
+            style={{ width: rail() }} contentStyle={{ paddingTop: top(), flexGrow: 1 }}
+            fadingEdgeLength={{ start: scrollEdge, end: 12 }}>
+            <View style={{ flexGrow: 1, gap: 2, paddingHorizontal: 5, paddingVertical: p.short ? 2 : 5,
+              backgroundColor: palette().inset, borderRadius: 22 }}>
               <Each of={d.groups()} key={g => g.root.id}>{g => (
                 <View role="button" testID={"group-" + g().root.id} accessibilityLabel={g().root.name + "大类"}
                   accessibilityState={{ selected: group()?.root.id === g().root.id }} pressedStyle={press()}
@@ -279,21 +299,24 @@ export function CategoryPicker(p: PickerProps) {
                     borderRadius: 18, backgroundColor: group()?.root.id === g().root.id ? palette().ink : "transparent" }}>
                   <Icon name={symbol(g().root.name, "tag")} size={18}
                     color={group()?.root.id === g().root.id ? palette().inverse : palette().ink} />
-                  <Text adjustsFontSizeToFit minimumFontScale={0.85} style={{ flex: 1, fontSize: 14, fontWeight: "550", numberOfLines: 2,
+                  <Text adjustsFontSizeToFit minimumFontScale={0.85} maxFontSizeMultiplier={1.5}
+                    style={{ flex: 1, fontSize: 14, fontWeight: "550", numberOfLines: 2,
                     color: group()?.root.id === g().root.id ? palette().inverse : palette().ink }}>{g().root.name}</Text>
                 </View>
               )}</Each>
             </View>
           </Scroll>
           <Each of={[group()]}>{g => (
-            <Scroll testID="category-children" keyboardShouldPersistTaps="handled" style={{ flex: 1 }}>
+            <Scroll testID="category-children" keyboardShouldPersistTaps="handled" style={{ flex: 1 }}
+              contentStyle={{ paddingTop: top() }} scrollbarInset={{ top: top() }} fadingEdgeLength={{ start: scrollEdge, end: 12 }}>
               {options(g())}
             </Scroll>
           )}</Each>
         </View>
       </If>
     }>
-      <Scroll testID="category-search-results" keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" style={{ flex: 1 }}>
+      <Scroll testID="category-search-results" keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" style={{ flex: 1 }}
+        contentStyle={{ paddingTop: top() }} scrollbarInset={{ top: top() }} fadingEdgeLength={{ start: scrollEdge, end: 12 }}>
         <Each of={matches()}>{g => (
           <If when={p.short} else={options(g(), true)}>
             <View style={{ ...row, flexWrap: "wrap", alignItems: "flex-start", gap: 6, paddingBottom: 6 }}>
@@ -301,14 +324,14 @@ export function CategoryPicker(p: PickerProps) {
                 <View role="button" accessibilityLabel={c().name} testID={(c().parentCategoryId ? "pick-child-" : "pick-root-") + c().id}
                   pressedStyle={press()} onPress={() => p.choose(c().id)}
                   style={{ ...center, backgroundColor: c().parentCategoryId ? palette().inset : "transparent",
-                    width: "31%", borderRadius: 16, minHeight: 46, padding: 6 }}>
+                    width: "31%", borderRadius: 16, minHeight: iconButtonSize, padding: 6 }}>
                   <Text style={{ fontSize: 13, color: palette().ink, numberOfLines: 2 }}>{c().name}</Text>
                 </View>
               }</Each>
             </View>
           </If>
         )}</Each>
-        <If when={!matches().length}><Empty text="没有匹配的分类" icon="search" /></If>
+        <If when={!matches().length}>{empty("没有匹配的分类", "search")}</If>
       </Scroll>
     </If>
   </View>;

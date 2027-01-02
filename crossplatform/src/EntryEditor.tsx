@@ -1,4 +1,4 @@
-import { computed, Keyboard, signal, Text, View, type Signal } from "nsh";
+import { computed, fontScale, Keyboard, signal, Text, View, type Signal } from "nsh";
 import { clockText, dayText, parseTime, plusDays, plusMonths, calendar, weekdays, shortDate } from "./dates";
 import { calendarAmount, kinds, money, parseCents, period, type Kind } from "./domain";
 import { checkFilter, groupDays, inRange } from "./insights";
@@ -7,7 +7,8 @@ import type { EntryRoute, LedgerState, Option } from "./ledger";
 import { entryCategories, QuickCategories, type Directory } from "./EntryCategories";
 import { EntryList, MonthPicker } from "./Home";
 import { paymentSymbol, symbol } from "./icons";
-import { between, Button, Cell, center, Circle, Field, Footer, Hint, Line, numeric, palette, Panel, press, row, Segment, Title } from "./ui";
+import { between, Button, Cell, center, Circle, Field, Footer, GlassButtonGroup, Hint, iconButtonSize, Line, numeric,
+  palette, Panel, press, row, Segment, Title, usableWidth } from "./ui";
 
 type Props = { s: LedgerState };
 export function choose(s: LedgerState, title: string, selected: Signal<string>, options: Option[]) {
@@ -233,11 +234,16 @@ export function CalendarPage(p: Props & { initial?: number; choose?: (time: numb
   const move = (n: number) => { date.set(plusMonths(date(), n)); if (!p.choose) s.selectMonth(date()); };
   return <>
     <View style={between}>
-      <Circle label="上月" icon="back" press={() => move(-1)} />
-      <View role="button" accessibilityLabel="今天" onPress={() => pick(period(s.now()).today)}>
-        <Text style={{ fontSize: 20, color: palette().ink, fontWeight: "600" }}>{period(date()).label}</Text>
+      <View role="button" accessibilityLabel="今天" onPress={() => pick(period(s.now()).today)}
+        style={{ flex: 1, minHeight: iconButtonSize, justifyContent: "center",
+          paddingLeft: usableWidth() < 400 && fontScale() > 1.25 ? 0 : iconButtonSize + 10 }}>
+        <Text adjustsFontSizeToFit minimumFontScale={0.6} style={{ fontSize: 20, color: palette().ink,
+          fontWeight: "650", numberOfLines: 1 }}>{period(date()).label}</Text>
       </View>
-      <Circle label="下月" icon="next" press={() => move(1)} />
+      <GlassButtonGroup id="calendar-actions" buttons={[
+        { label: "上月", icon: "back", press: () => move(-1) },
+        { label: "下月", icon: "next", press: () => move(1) },
+      ]} />
     </View>
     <Panel gap={7} padding={10}>
       <View style={{ ...row, gap: 0, paddingVertical: 7 }}>

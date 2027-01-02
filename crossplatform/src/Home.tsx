@@ -1,4 +1,4 @@
-import { Canvas, computed, createAnimatedValue, Easing, effect, reduceMotion, signal, Text, View } from "nsh";
+import { Canvas, computed, createAnimatedValue, Easing, effect, fontScale, reduceMotion, signal, Text, View, type AnimatedValue } from "nsh";
 import { groupDate, plusMonths, clockText, shortDate } from "./dates";
 import { kinds, money, period } from "./domain";
 import { groupDays, inRange, sum } from "./insights";
@@ -6,7 +6,7 @@ import type { LedgerState } from "./ledger";
 import { emptyFilter, type Entry } from "./model";
 import { Icon, categorySymbol } from "./icons";
 import { OverviewAmount } from "./OverviewAmount";
-import { between, Button, center, Empty, GlassButtonGroup, Hint, Line, numeric, palette, Panel, press, row, Title } from "./ui";
+import { between, Button, center, Empty, GlassButtonGroup, Hint, iconButtonSize, Line, numeric, pageTop, palette, Panel, press, row, Title } from "./ui";
 
 type Props = { s: LedgerState };
 function entryAmount(entry: Entry) {
@@ -15,18 +15,34 @@ function entryAmount(entry: Entry) {
   return sign + whole.replace(/\B(?=(\d{3})+$)/g, ",") + "." + cents;
 }
 
-export function MonthPicker(p: Props) {
+export function MonthPicker(p: Props & { scroll?: AnimatedValue }) {
   const step = (offset: number) => p.s.selectMonth(plusMonths(p.s.anchor(), offset));
-  return <View style={between}>
-    <View role="button" accessibilityLabel="回到本月" onPress={() => p.s.selectMonth(Date.now())} style={{ ...row, flexShrink: 1 }}>
+  // As soon as the two capsules touch, tuck the arrows under the fixed
+  // actions. Measure the gap again when the month hint wraps or type grows.
+  const separation = signal(0);
+  const tuck = computed(() => {
+    if (!p.scroll || !separation()) return {};
+    const pull = reduceMotion() ? 0 : iconButtonSize / 2;
+    const progress = p.scroll.interpolate({
+      inputRange: [Math.max(0, separation() - iconButtonSize), separation() - pull], outputRange: [0, 1],
+    });
+    return { opacity: progress.mul(-1).add(1), transform: [{ translateY: progress.mul(-pull) }] };
+  });
+  return <View style={between} onLayout={p.scroll ? ({ bounds }) => {
+    separation.set(bounds.origin.y + (bounds.size.height - iconButtonSize) / 2 - pageTop);
+  } : undefined}>
+    <View role="button" accessibilityLabel="回到本月" onPress={() => p.s.selectMonth(Date.now())}
+      style={{ ...row, flex: 1, flexWrap: "wrap", rowGap: 0, minHeight: iconButtonSize, alignContent: "center" }}>
       <Text adjustsFontSizeToFit minimumFontScale={0.8} style={{ color: palette().ink, fontSize: 20, fontWeight: "650",
         flexShrink: 1, numberOfLines: 1 }}>{period(p.s.anchor()).label}</Text>
       <If when={period(p.s.now()).start !== period(p.s.anchor()).start}><Hint text="回到本月" /></If>
     </View>
-    <GlassButtonGroup id="month-actions" buttons={[
-      { label: "上个月", icon: "back", press: () => step(-1) },
-      { label: "下个月", icon: "next", press: () => step(1) },
-    ]} />
+    <View style={tuck()}>
+      <GlassButtonGroup id="month-actions" buttons={[
+        { label: "上个月", icon: "back", press: () => step(-1) },
+        { label: "下个月", icon: "next", press: () => step(1) },
+      ]} />
+    </View>
   </View>;
 }
 
@@ -85,7 +101,16 @@ function Overview(props: Props) {
     transform: [{ translateX: shift.mul(6) }] };
   const metrics = { expense: "支出", income: "收入", net: "结余" };
   const columns = () => current() ? ["expense", "income", "net"] as const : ["income", "net"] as const;
-  const stacked = () => columns().some(key => money(s.summary()[key]).length > 9);
+  const metricsWidth = signal(0);
+  const stacked = computed(() => {
+    const room = (metricsWidth() + 8) / columns().length - 8;
+    // Leave room for a four-character label and the fitted amount, including
+    // the sign. Switch to rows before large text loses the cents.
+    return columns().some(key => {
+      const length = money(s.summary()[key]).length;
+      return length > 9 || (room > 0 && room < Math.max(4 * 13, length * 7) * fontScale());
+    });
+  });
   const ratio = () => s.total() ? s.summary().expense / s.total()!.amountCents : 0;
   return <View style={{ borderRadius: 30, borderCurve: "continuous", overflow: "hidden", backgroundColor: "#161719",
     backgroundImage: "linear-gradient(125deg, #333537 0%, #151618 58%, #08090A 100%)", padding: 22, gap: 19,
@@ -95,9 +120,9 @@ function Overview(props: Props) {
       <Text style={{ color: "#E0E1E4", fontSize: 15, fontWeight: "500" }}>{current() ? "今日支出" : "当月支出"}</Text>
       <OverviewAmount cents={primary()} />
     </View>
-    <View style={{ flexDirection: stacked() ? "column" : "row", gap: 8 }}>
+    <View onLayout={e => metricsWidth.set(e.bounds.size.width)} style={{ flexDirection: stacked() ? "column" : "row", gap: 8 }}>
       <Each of={columns()}>{key => (
-        <View style={stacked() ? between : { flex: 1, gap: 5 }}>
+        <View style={stacked() ? { ...between, flexWrap: "wrap", rowGap: 3 } : { flex: 1, gap: 5 }}>
           <Text style={{ color: "#C4C6CA", fontSize: 13 }}>
             {(current() ? "本月" : "当月") + metrics[key()]}
           </Text>
@@ -111,13 +136,13 @@ function Overview(props: Props) {
     <View style={{ height: 1, backgroundColor: "#FFFFFF24" }} />
     <View role="button" accessibilityLabel={s.total() ? "调整预算" : "设置预算"} pressedStyle={press()}
       onPress={() => s.go({ page: "budget", category: "" })} style={{ gap: 10 }}>
-      <View style={between}>
-        <Text style={{ color: "#F3F3F4", fontSize: 13, fontWeight: "500" }}>{s.total() ?
-          (s.total()!.left < 0 ? "超出预算 " + money(-s.total()!.left) : "预算剩余 " + money(s.total()!.left)) : "设置预算"}</Text>
-        <View style={{ ...row, gap: 4 }}>
+      <View style={{ ...row, gap: 4 }}>
+        <View style={{ ...between, flex: 1, flexWrap: "wrap", rowGap: 4 }}>
+          <Text style={{ color: "#F3F3F4", fontSize: 13, fontWeight: "500" }}>{s.total() ?
+            (s.total()!.left < 0 ? "超出预算 " + money(-s.total()!.left) : "预算剩余 " + money(s.total()!.left)) : "设置预算"}</Text>
           <Text style={{ color: "#D6D6D9", fontSize: 12 }}>{s.total() ? "已用 " + Math.round(ratio() * 100) + "%" : "规划这个月的开销"}</Text>
-          <Icon name="next" color="#DFE0E2" size={14} />
         </View>
+        <Icon name="next" color="#DFE0E2" size={14} />
       </View>
       <If when={s.total()}>
         <View style={{ height: 4, borderRadius: 4, backgroundColor: "#FFFFFF33" }}>
@@ -204,10 +229,10 @@ export function EntryList(p: Props & { entries: Entry[]; empty?: string; flat?: 
     </If>
   </View>;
 }
-export function Home(props: Props) {
+export function Home(props: Props & { scroll?: AnimatedValue }) {
   const s = props.s;
   return <>
-    <MonthPicker s={s} />
+    <MonthPicker s={s} scroll={props.scroll} />
     <Overview s={s} />
     <Title text={s.filtering() ? "筛选结果" : "收支明细"} sub={s.filtering() ? `${s.rows().length} 笔` : undefined}>
       <If when={s.filtering()}><Button label="清除" small plain press={() => s.filter.set(emptyFilter())} /></If>
