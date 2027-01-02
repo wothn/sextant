@@ -12,9 +12,39 @@ Android 主应用与独立运行的 NSH 应用共享 `src/LedgerScreen.tsx`。�
 
 调试包路径为 `android/app/build/outputs/apk/debug/app-debug.apk`。调试版和热重载版支持 `arm64-v8a`、`armeabi-v7a` 和 `x86_64`，与正式版独立安装。正式版目前仅支持 `arm64-v8a`，包名仍为 `com.sextant.app`，账本仍为原来的 Room 数据库。符合架构要求的设备可以覆盖安装签名相同的新版。调试版可以通过设置里的备份与恢复手动导入账本。
 
-`android/app/nsh.gradle.kts` 固定 NSH 0.11.1。首次构建下载并校验对应平台的命令行工具和 Android AAR，缓存到 `.gradle/nsh/0.11.1/`。可设置 `NSH_CLI` 指向本地同版本的可执行文件。Android 构建不需要编译 Rust 扩展。
+`android/app/nsh.gradle.kts` 固定 NSH 0.12.0。首次构建下载并校验对应平台的命令行工具和 Android AAR，缓存到 `.gradle/nsh/0.12.0/`。可设置 `NSH_CLI` 指向本地同版本的可执行文件。Android 构建不需要编译 Rust 扩展。
 
 `testDebugUnitTest` 运行 Android 单元测试和 `testNshHost`。后者对内嵌项目做类型检查，用 `Android.test.tsx` 测试实际界面与宿主事件，用 `Ledger.test.ts` 验证共享的日历和统计规则。这些测试不需要编译 Rust 扩展。
+
+## Windows 离线检查
+
+已有依赖缓存时，在仓库根目录用 PowerShell 运行。脚本只在执行期间调整环境变量，临时文件放在项目的 `.gradle/dev-tmp`。
+
+| 命令 | 用途 |
+| --- | --- |
+| `.\scripts\dev.ps1 Doctor` | 查看工具路径、NSH 版本和临时目录 |
+| `.\scripts\dev.ps1 Test` | Android 单测和宿主测试 |
+| `.\scripts\dev.ps1 Android` | 同上，并构建 Debug APK |
+| `.\scripts\dev.ps1 Live` | 构建 USB 真机使用的 Live APK |
+| `.\scripts\dev.ps1 Standalone` | 独立版类型检查、Rust 和界面测试 |
+
+首次构建或更新依赖后可用 `.\scripts\dev.ps1 Android -Online` 下载依赖。只开发独立版时，先运行 `.\gradlew.bat :android:app:prepareNshCli` 或设置 `NSH_CLI` 指向同版本的可执行文件，再用 `.\scripts\dev.ps1 Standalone -Online`。独立版另需 Rust 工具链和 C 编译器。
+
+脚本默认给 Gradle、npm 和 NSH 的 Cargo 命令传递离线设置。Gradle 脚本下载的 NSH CLI、运行库以及 NSH 下载的 TypeScript 仍需提前缓存。`-Online` 不会改变沙箱权限。
+
+离线运行 Android 单测时，脚本会把 `~/.m2/repository/org/robolectric/android-all-instrumented` 下已有的 SDK 文件路径写入临时索引，让 Robolectric 直接读取 JAR，避免在只读的 Maven 目录创建下载锁。如果提示缺少某个 SDK，可用 `Test -Online` 补齐缓存。仅出现 `analytics.settings` 写入警告时，以 Gradle 最终结果为准。
+
+如果 Rust 安装在自定义位置，或沙箱内的 `LOCALAPPDATA` 随会话变化，可在本机创建 `scripts/dev.local.psd1`。这个文件由 Git 忽略。只填写需要的项，把尖括号占位符替换为本机实际值。已有环境变量优先，升级 NSH 后请核对对应的 TypeScript 版本。
+
+```powershell
+@{
+    CargoHome = '<Cargo 主目录>'
+    RustupHome = '<Rustup 主目录>'
+    NshTsc = @{
+        '<NSH 版本号>' = '<对应版本的 tsc.exe 绝对路径>'
+    }
+}
+```
 
 ## 在 Android 主应用里热重载
 
@@ -29,7 +59,7 @@ adb -s <模拟器序列号> install -r android/app/build/outputs/apk/live/app-li
 
 USB 真机使用 `.\gradlew.bat :android:app:assembleLive` 构建，安装到指定测试设备，并在每次重新连接 USB 后执行 `adb -s <设备序列号> reverse tcp:18790 tcp:18790`。模拟器通过 `10.0.2.2` 访问电脑的回环地址，真机通过 USB 转发使用 `127.0.0.1`。开发包的地址在构建时固定。
 
-使用 NSH CLI 0.11.1 在仓库根目录启动本机服务，然后打开「Sextant 开发版」。`embedded/Live.tsx` 加载同一份 `Android.tsx`，沿用 Android 宿主的能力声明。这个入口让开发服务只递归监听 `embedded`，并跟踪导入的共享源文件，无需构建或递归监听独立版的 Rust 产物。
+使用 NSH CLI 0.12.0 在仓库根目录启动本机服务，然后打开「Sextant 开发版」。`embedded/Live.tsx` 加载同一份 `Android.tsx`，沿用 Android 宿主的能力声明。这个入口让开发服务只递归监听 `embedded`，并跟踪导入的共享源文件，无需构建或递归监听独立版的 Rust 产物。
 
 ```powershell
 nsh dev crossplatform/embedded/Live.tsx --server-only --host 127.0.0.1 --port 18790 --auto-reload
@@ -64,7 +94,7 @@ Android 主应用可恢复旧版备份，恢复会重置自动记账配置和诊
 
 ## 开发与运行独立版
 
-在本目录运行。需要 NSH CLI 0.11.1、Rust 2024 工具链和 C 编译器。Android 还需要 JDK、SDK、NDK 和对应的 Rust 目标。
+在本目录运行。需要 NSH CLI 0.12.0、Rust 2024 工具链和 C 编译器。Android 还需要 JDK、SDK、NDK 和对应的 Rust 目标。
 
 ```sh
 cargo test --locked --manifest-path ext/sextant-native/Cargo.toml

@@ -4,19 +4,19 @@ import java.util.zip.ZipFile
 
 // Android embeds a local TSX bundle. The standalone app's Rust extension is
 // deliberately absent here. Room owns this app's ledger, including background writes.
-val nshVersion = "0.11.1"
+val nshVersion = "0.12.0"
 val cache = rootProject.file(".gradle/nsh/$nshVersion")
 val release = "https://github.com/longbridge/nsh/releases/download/v$nshVersion/"
 val app = rootProject.file("crossplatform")
 val generated = layout.buildDirectory.dir("generated/nsh")
 val nshCli = providers.environmentVariable("NSH_CLI").orNull?.takeIf { it.isNotBlank() }
 val cliArchives = mapOf(
-  "nsh-linux-arm64.tar.gz" to "e5e0d2682134d42f060d3e081e18db92f96632b795269995d5ddeb85867a2e23",
-  "nsh-linux-x86_64.tar.gz" to "2458511b198e31e2c561a5ca4ac34bc84d0f4bcf3359eff6980d3c23385087b5",
-  "nsh-macos-arm64.tar.gz" to "d9256eac09a4ace10a65efadf1b0251a7bd8da655676c7fa828d42bcad7ecbbd",
-  "nsh-macos-x86_64.tar.gz" to "e55aea7dc651340f83a15d0a3e35955ccd40bd8e31e25bb5a3bed71bae8aa607",
-  "nsh-windows-arm64.zip" to "b78a87133f4de4ce191f59957b5bffda5e6de70e1ff722b3b099801c599d24d2",
-  "nsh-windows-x86_64.zip" to "1fd76c6694523373cdcc0e7fdc9c9c18d3e8d4e8bd88e7c925d0a51134435be6",
+  "nsh-linux-arm64.tar.gz" to "f944b07238214d1e625d49dde7a15652d838f759e44524fbe62a3a9ba0d3cbf3",
+  "nsh-linux-x86_64.tar.gz" to "51bfac1ad4a0cda659142aa786fb90de2f141ef26c8c93571348c13a9a693cb0",
+  "nsh-macos-arm64.tar.gz" to "630bf19f5a5c056029a3d6d87053ba3432773b0d5abc936663c8932dd75ed5b2",
+  "nsh-macos-x86_64.tar.gz" to "c916ac8ee3759f7e00db51b7b743e4acc367d6373632f37e61d9b019d578a10f",
+  "nsh-windows-arm64.zip" to "d1f85ef423a95f34018ac3995e8ffd6a31f163f0d7d5bff82ad8c7e27293a606",
+  "nsh-windows-x86_64.zip" to "d2301b25c0356f74ff3fdbcf738a527f0eaec168ede43b5263639e7460073430",
 )
 
 fun verifiedRelease(name: String, sha: String): File {
@@ -58,7 +58,7 @@ fun attachRuntime(name: String, task: String, vararg builds: String) {
     outputs.file(runtime)
     doLast {
       val file = verifiedRelease("nsh-embed-android.zip",
-        "9102f125ad1effbe613f8ba07bb566d066819c179c7f1775907211337ca4e2c8")
+        "ee26cd193524c8117a3e01326942d1c3b61872ddf0dd88f1b31b57998711cf1c")
       ZipFile(file).use { zip ->
         val aar = runtime.get().asFile
         aar.parentFile.mkdirs()

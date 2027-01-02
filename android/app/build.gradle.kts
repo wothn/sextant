@@ -132,6 +132,10 @@ android {
     unitTests {
       isIncludeAndroidResources = true
       all {
+        providers.gradleProperty("robolectricDeps").orNull?.let { deps ->
+          it.inputs.file(deps)
+          it.systemProperty("robolectric-deps.properties", deps)
+        }
         it.jvmArgs(
           "--add-opens=java.base/java.lang=ALL-UNNAMED",
           "--add-opens=java.base/java.util=ALL-UNNAMED",
@@ -181,15 +185,15 @@ configurations.matching { it.name.endsWith("UnitTestRuntimeClasspath") }.configu
 }
 
 dependencies {
-  implementation("androidx.activity:activity:1.13.0")
+  implementation("androidx.activity:activity:1.13.1")
   implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.11.1")
   implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
   implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
   implementation("androidx.work:work-runtime:2.12.0")
-  implementation("io.github.dokar3:quickjs-kt:1.1.4")
-  piTestEngine("io.github.dokar3:quickjs-kt-jvm:1.1.4@jar")
+  implementation("io.github.dokar3:quickjs-kt:1.1.5")
+  piTestEngine("io.github.dokar3:quickjs-kt-jvm:1.1.5@jar")
   testRuntimeOnly(files(piTestEngine))
-  implementation("io.ktor:ktor-client-okhttp:3.6.2")
+  implementation("io.ktor:ktor-client-okhttp:3.6.3")
   implementation("androidx.javascriptengine:javascriptengine:1.1.1")
   implementation("androidx.concurrent:concurrent-futures-ktx:1.3.0")
   implementation("com.squareup.okhttp3:okhttp:5.5.1")
@@ -200,9 +204,9 @@ dependencies {
   implementation("androidx.room:room-ktx:2.8.5")
   ksp("androidx.room:room-compiler:2.8.5")
 
-  testImplementation("org.robolectric:robolectric:4.18.1")
+  testImplementation("org.robolectric:robolectric:4.19")
   testImplementation("junit:junit:4.13.2")
   androidTestImplementation("androidx.test:runner:1.7.0")
   androidTestImplementation("junit:junit:4.13.2")
-  testImplementation("io.ktor:ktor-client-mock:3.6.2")
+  testImplementation("io.ktor:ktor-client-mock:3.6.3")
 }

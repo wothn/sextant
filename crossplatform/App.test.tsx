@@ -60,11 +60,13 @@ test("刷新后收入和转账仍在，支出不变", async () => {
     await app.type("amount", value);
     await app.type("note", note);
     await app.press("保存");
-    await app.waitFor(note);
+    await app.waitUntil(() => app.texts().some(text => text.endsWith(note)));
   }
   await app.drag("tab-body", { y: 144 });
-  await app.waitFor("账户间转账");
-  expect(app.texts()).toContain("稿费");
-  expect(app.texts()).toContain("+¥12.34");
-  expect(app.texts()).toContain("¥0.00");
+  await app.waitFor("8.00");
+  const texts = app.texts();
+  expect(texts.some(text => text.endsWith(" · 账户间转账"))).toBe(true);
+  expect(texts).toContain("稿费");
+  expect(texts).toContain("+12.34");
+  expect(texts[texts.indexOf("本月支出") + 1]).toBe("¥0.00");
 });
