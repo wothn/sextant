@@ -244,6 +244,59 @@ test("概览突出今日支出，月度汇总和预算不跟着变，历史月�
   await app.waitFor("收支明细");
 });
 
+test("概览金额动画期间只读出目标值，连续切月和中途折返后停在最后选中的月份", async () => {
+  const time = new Date(2027, 0, 2, 12).getTime();
+  const book = blankBook();
+  book.transactions = [{ ...lunch, transactionDate: time },
+    { ...lunch, id: "dec", transactionDate: new Date(2026, 11, 30).getTime(), amountCents: 287460 },
+    { ...lunch, id: "nov", transactionDate: new Date(2026, 10, 30).getTime(), amountCents: 12946628907 }];
+  const app = await android({ book, time });
+  await app.setViewport(320, 760);
+  const clock = app.clock!;
+  clock.pause();
+  const rolling = () => !!app.layout("overview-roll");
+  const amount = () => app.texts("overview-amount");
+  expect(rolling()).toBe(false);
+  expect(amount()).toEqual(["¥16.80"]);
+  await app.press("上个月");
+  await clock.runFor(110);
+  expect(rolling()).toBe(true);
+  expect(amount()).toEqual(["¥2874.60"]);
+  await app.press("下个月");
+  await clock.runFor(60);
+  expect(amount()).toEqual(["¥16.80"]);
+  await app.press("上个月");
+  await clock.runFor(50);
+  await app.press("上个月");
+  await clock.runFor(200);
+  expect(rolling()).toBe(true);
+  expect(amount()).toEqual(["¥129466289.07"]);
+  await clock.runFor(320);
+  expect(rolling()).toBe(false);
+  expect(amount()).toEqual(["¥129466289.07"]);
+  await app.press("回到本月");
+  await clock.runFor(510);
+  expect(rolling()).toBe(false);
+  expect(amount()).toEqual(["¥16.80"]);
+});
+
+test("概览金额相同或系统减少动态效果时不滚动", async () => {
+  const time = new Date(2027, 0, 2, 12).getTime();
+  const book = blankBook();
+  book.transactions = [{ ...lunch, transactionDate: time },
+    { ...lunch, id: "dec", transactionDate: new Date(2026, 11, 30).getTime() }];
+  for (const reducedMotion of [false, true]) {
+    const app = await android({ book, time, reducedMotion });
+    app.clock!.pause();
+    await app.press("上个月");
+    expect(app.texts("overview-amount")).toEqual(["¥16.80"]);
+    expect(!!app.layout("overview-roll")).toBe(false);
+    await app.press("上个月");
+    expect(app.texts("overview-amount")).toEqual(["¥0.00"]);
+    expect(!!app.layout("overview-roll")).toBe(!reducedMotion);
+  }
+});
+
 test("概览下拉刷新和宿主自动通知都能重新计算今日金额", async () => {
   const book = blankBook();
   const app = await android({ book });

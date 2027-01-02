@@ -1,10 +1,11 @@
-import { Canvas, computed, reduceMotion, ShaderTransition, shadersAvailable, signal, Text, View } from "nsh";
+import { Canvas, computed, createAnimatedValue, Easing, effect, reduceMotion, signal, Text, View } from "nsh";
 import { groupDate, plusMonths, clockText, shortDate } from "./dates";
 import { kinds, money, period } from "./domain";
 import { groupDays, inRange, sum } from "./insights";
 import type { LedgerState } from "./ledger";
 import { emptyFilter, type Entry } from "./model";
 import { Icon, categorySymbol } from "./icons";
+import { OverviewAmount } from "./OverviewAmount";
 import { between, Button, center, Empty, GlassButtonGroup, Hint, Line, numeric, palette, Panel, press, row, Title } from "./ui";
 
 type Props = { s: LedgerState };
@@ -60,24 +61,6 @@ function Dial(p: { ratio: number }) {
       c.beginPath(); c.arc(0, 0, 3.5, 0, pi * 2); c.fillStyle = "#FFFFFF9C"; c.fill();
     }} />;
 }
-// The two snapshots contain only the old and the new total. Never animate
-// through made-up money values or change what a screen reader announces.
-const rollAmount = `
-struct Uniforms {
-  direction: f32,
-}
-fn shade(uv: vec2f) -> vec4f {
-  let t = smoothstep(0.14, 0.95, nsh.progress);
-  let oldY = uv.y + uniforms.direction * t;
-  let newY = uv.y - uniforms.direction * (1.0 - t);
-  if (oldY >= 0.0 && oldY < 1.0) {
-    let c = sample_from(vec2f(uv.x, oldY));
-    return vec4f(c.rgb, c.a * (1.0 - t * t));
-  }
-  let c = sample_to(vec2f(uv.x, newY));
-  return vec4f(c.rgb, c.a * t * (2.0 - t));
-}
-`;
 
 function Overview(props: Props) {
   const s = props.s;
@@ -86,10 +69,20 @@ function Overview(props: Props) {
   const primary = computed(() => current()
     ? sum(inRange(s.monthRows(), today().today, today().tomorrow), s.cat()).expense
     : s.summary().expense);
-  const canRoll = () => shadersAvailable() && !reduceMotion();
-  const direction = computed((last: { value: number; sign: number } | undefined) => ({
-    value: primary(), sign: last && primary() < last.value ? -1 : 1,
-  }));
+  const shift = createAnimatedValue(0);
+  let lastMonth = s.month().start;
+  effect(() => {
+    const month = s.month().start;
+    const direction = Math.sign(month - lastMonth);
+    lastMonth = month;
+    if (reduceMotion()) shift.set(0);
+    else if (direction) {
+      shift.set(direction);
+      void shift.timing(0, { duration: 280, easing: Easing.out(Easing.cubic) });
+    }
+  });
+  const reveal = { opacity: shift.interpolate({ inputRange: [-1, 0, 1], outputRange: [0.35, 1, 0.35] }),
+    transform: [{ translateX: shift.mul(6) }] };
   const metrics = { expense: "支出", income: "收入", net: "结余" };
   const columns = () => current() ? ["expense", "income", "net"] as const : ["income", "net"] as const;
   const stacked = () => columns().some(key => money(s.summary()[key]).length > 9);
@@ -100,12 +93,7 @@ function Overview(props: Props) {
     <Dial ratio={ratio()} />
     <View style={{ gap: 4 }}>
       <Text style={{ color: "#E0E1E4", fontSize: 15, fontWeight: "500" }}>{current() ? "今日支出" : "当月支出"}</Text>
-      <ShaderTransition value={primary()} source={canRoll() ? rollAmount : undefined}
-        uniforms={canRoll() ? { direction: direction().sign } : undefined}
-        duration={reduceMotion() ? 0 : 520} fallback={reduceMotion() ? "none" : "fade"}>
-        <Text testID="overview-amount" adjustsFontSizeToFit minimumFontScale={0.4}
-          style={{ ...numeric, color: "#FFFFFF", fontSize: 46, letterSpacing: -1.2, numberOfLines: 1 }}>{money(primary())}</Text>
-      </ShaderTransition>
+      <OverviewAmount cents={primary()} />
     </View>
     <View style={{ flexDirection: stacked() ? "column" : "row", gap: 8 }}>
       <Each of={columns()}>{key => (
@@ -114,7 +102,7 @@ function Overview(props: Props) {
             {(current() ? "本月" : "当月") + metrics[key()]}
           </Text>
           <Text testID={"monthly-" + key()} adjustsFontSizeToFit minimumFontScale={0.65}
-            style={{ ...numeric, color: "#FAFAFA", fontSize: 17, flexShrink: 1, numberOfLines: 1 }}>
+            style={{ ...numeric, ...reveal, color: "#FAFAFA", fontSize: 17, flexShrink: 1, numberOfLines: 1 }}>
             {money(s.summary()[key()])}
           </Text>
         </View>
