@@ -45,7 +45,7 @@ test("首次读失败不展示空账本，后续刷新失败保留已有数据�
     return book;
   } });
   await app.waitFor("账本未打开");
-  expect(app.shows("这个月还没有记录")).toBe(false);
+  expect(app.shows("还没有记录")).toBe(false);
   expect(app.shows("记一笔")).toBe(false);
   fail = false;
   await app.press("重试");
@@ -57,7 +57,7 @@ test("首次读失败不展示空账本，后续刷新失败保留已有数据�
   book.transactions = [];
   fail = false;
   await app.press("重试");
-  await app.waitFor("这个月还没有记录");
+  await app.waitFor("还没有记录");
   expect(app.shows("暂时无法读取")).toBe(false);
   expect(app.shows("午餐")).toBe(false);
 });
@@ -258,6 +258,75 @@ test("概览下拉刷新和宿主自动通知都能重新计算今日金额", as
   await app.waitFor("¥21.80");
 });
 
+test("首页明细按时间跨年连续展示，搜索默认查全部时间，筛选结果只标笔数", async () => {
+  const time = new Date(2027, 0, 1).getTime();
+  const book = blankBook();
+  book.transactions = [
+    { ...lunch, id: "last", description: "上月午餐", transactionDate: time - 1, amountCents: 1234567890 },
+    { ...lunch, id: "older", description: "年终奖", type: "income", transactionDate: new Date(2026, 10, 30).getTime() },
+    { ...lunch, transactionDate: time },
+  ];
+  const app = await android({ book, time, reducedMotion: true });
+  await app.setViewport(320, 1000);
+  const titles = () => app.texts().filter(t => ["午餐", "上月午餐", "年终奖"].includes(t));
+  expect(titles()).toEqual(["午餐", "上月午餐", "年终奖"]);
+  expect(app.texts()).toContain("昨天  周四");
+  expect(app.texts()).toContain("2026年11月30日  周一");
+  expect(app.texts("monthly-expense")).toEqual(["¥16.80"]);
+  expect(app.texts("monthly-income")).toEqual(["¥0.00"]);
+  await app.press("筛选");
+  await app.waitFor("全部时间");
+  await app.type("query", "午餐");
+  await app.press("应用筛选");
+  await app.waitFor("筛选结果");
+  expect(titles()).toEqual(["午餐", "上月午餐"]);
+  expect(app.texts()).toContain("2 笔");
+  expect(app.texts().some(t => t.includes("笔 · 支"))).toBe(false);
+  expect(app.texts("monthly-expense")).toEqual(["¥16.80"]);
+  await app.press("清除");
+  await app.waitFor("收支明细");
+  expect(titles()).toEqual(["午餐", "上月午餐", "年终奖"]);
+});
+
+test("筛选可限定面板月份或自选日期，清除后恢复全部流水", async () => {
+  const time = new Date(2027, 0, 1).getTime();
+  const book = blankBook();
+  book.transactions = [{ ...lunch, transactionDate: time }, { ...lunch, id: "last", transactionDate: time - 1 }];
+  const app = await android({ book, time, reducedMotion: true });
+  await app.press("上个月");
+  await app.press("筛选");
+  await app.press("全部时间");
+  await app.waitFor("2026 年 12 月");
+  await app.press("应用筛选");
+  await app.waitFor("筛选结果");
+  expect(app.shows("entry-last")).toBe(true);
+  expect(app.shows("entry-lunch")).toBe(false);
+  await app.press("筛选");
+  await app.press("2026 年 12 月");
+  await app.type("id:开始日期", "2027-01-01");
+  await app.press("应用筛选");
+  expect(app.shows("entry-lunch")).toBe(true);
+  expect(app.shows("entry-last")).toBe(false);
+  await app.press("筛选");
+  await app.press("清除筛选");
+  await app.waitFor("收支明细");
+  expect(app.shows("entry-lunch") && app.shows("entry-last")).toBe(true);
+});
+
+test("跨月明细按批展示，分页处的日小计包含当天尚未展开的流水", async () => {
+  const time = new Date(2027, 0, 1).getTime();
+  const book = blankBook();
+  book.transactions = Array.from({ length: 42 }, (_, i) => ({ ...lunch, id: "row" + i,
+    transactionDate: i === 41 ? new Date(2026, 11, 30).getTime() : time - i, amountCents: 100 }));
+  const app = await android({ book, time, reducedMotion: true });
+  expect(app.texts()).toContain("支 ¥40.00");
+  expect(app.shows("entry-row39")).toBe(true);
+  expect(app.shows("entry-row40")).toBe(false);
+  await app.press("再看 2 笔");
+  expect(app.shows("entry-row40") && app.shows("entry-row41")).toBe(true);
+  expect(app.texts()).toContain("支 ¥40.00");
+});
+
 test("跨日后回到前台只更新今日数字，月末跨月后月度统计同步更新", async () => {
   const time = new Date(2026, 11, 30, 18).getTime();
   const app = await android({ time, book: { ...blankBook(), transactions: [{ ...lunch, transactionDate: time }] } });
@@ -271,6 +340,7 @@ test("跨日后回到前台只更新今日数字，月末跨月后月度统计�
   await app.clock!.fastForward(31_000);
   await app.waitFor("2027 年 1 月");
   expect(app.texts().includes("¥16.80")).toBe(false);
+  expect(app.shows("entry-lunch")).toBe(true);
 });
 
 test("点按时玻璃只浮起一次，快速反向继续滑动，横竖屏切换时立即归位", async () => {

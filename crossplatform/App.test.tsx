@@ -46,7 +46,7 @@ test("设置预算、记账、刷新与撤销", async () => {
   await app.waitFor("午餐");
   expect(app.texts()).toContain("预算剩余 ¥73.50");
   await app.press("撤销刚才一笔");
-  await app.waitFor("这个月还没有记录");
+  await app.waitFor("还没有记录");
   await app.drag("tab-body", { y: 144 });
   await app.waitFor("预算剩余 ¥100.00");
 });

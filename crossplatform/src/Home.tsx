@@ -185,17 +185,9 @@ export function EntryRow(p: Props & { entry: Entry; showDate?: boolean }) {
 }
 export function EntryList(p: Props & { entries: Entry[]; empty?: string; flat?: boolean }) {
   const limit = signal(40);
-  const byDay = computed(() => groupDays(p.entries, p.s.cat()));
   const groups = computed(() => {
-    if (p.flat) return p.entries.length ? [{ day: -1, income: 0, expense: 0, entries: p.entries.slice(0, limit()) }] : [];
-    const visible = [];
-    let remaining = limit();
-    for (const group of byDay()) {
-      if (remaining <= 0) break;
-      visible.push({ ...group, entries: group.entries.slice(0, remaining) });
-      remaining -= group.entries.length;
-    }
-    return visible;
+    if (!p.flat) return groupDays(p.entries, p.s.cat(), limit());
+    return p.entries.length ? [{ day: -1, income: 0, expense: 0, entries: p.entries.slice(0, limit()) }] : [];
   });
   return <View style={{ gap: 16 }}>
     <If when={!p.entries.length}>
@@ -226,16 +218,14 @@ export function EntryList(p: Props & { entries: Entry[]; empty?: string; flat?: 
 }
 export function Home(props: Props) {
   const s = props.s;
-  const filtering = () => Object.values(s.filter()).some(Boolean);
-  const stats = () => sum(s.rows(), s.cat());
   return <>
     <MonthPicker s={s} />
     <Overview s={s} />
-    <Title text={filtering() ? "筛选结果" : "收支明细"} sub={filtering() ? `${s.rows().length} 笔 · 支 ${money(stats().expense)} · 收 ${money(stats().income)}` : undefined}>
-      <If when={filtering()}><Button label="清除" small plain press={() => s.filter.set(emptyFilter())} /></If>
+    <Title text={s.filtering() ? "筛选结果" : "收支明细"} sub={s.filtering() ? `${s.rows().length} 笔` : undefined}>
+      <If when={s.filtering()}><Button label="清除" small plain press={() => s.filter.set(emptyFilter())} /></If>
       <Button label="筛选" icon="filter" small press={() => s.go({ page: "filter" })} />
     </Title>
     <If when={s.undo()}><Button label={s.undo()!.label} small press={s.undoLast} /></If>
-    <EntryList s={s} entries={s.rows()} empty={filtering() ? undefined : "这个月还没有记录"} />
+    <EntryList s={s} entries={s.rows()} empty={s.filtering() ? undefined : "还没有记录"} />
   </>;
 }

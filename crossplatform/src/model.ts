@@ -122,8 +122,8 @@ export interface Filter {
   to: string;
   min: string;
   max: string;
-  allTime: boolean;
+  monthOnly: boolean;
 }
 export function emptyFilter(): Filter {
-  return { query: "", type: "", categoryId: "", paymentId: "", from: "", to: "", min: "", max: "", allTime: false };
+  return { query: "", type: "", categoryId: "", paymentId: "", from: "", to: "", min: "", max: "", monthOnly: false };
 }

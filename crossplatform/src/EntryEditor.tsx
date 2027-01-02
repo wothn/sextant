@@ -175,10 +175,11 @@ export function FilterEditor(props: Props) {
   const directory = entryCategories(s, { kind: type, cat, filter: true });
   const openCategory = categorySheet(s, directory);
   const from = signal(f.from), to = signal(f.to), min = signal(f.min), max = signal(f.max);
-  const whole = signal(f.allTime), message = signal("");
+  const monthOnly = signal(f.monthOnly), message = signal("");
+  const customDates = () => !!(from() || to());
   function apply() {
     const next = { query: query().trim(), type: type(), categoryId: cat(), paymentId: pay(), from: from(),
-      to: to(), min: min(), max: max(), allTime: whole() };
+      to: to(), min: min(), max: max(), monthOnly: monthOnly() && !customDates() };
     message.set(checkFilter(next));
     if (message()) return;
     s.filter.set(next); s.back();
@@ -198,7 +199,8 @@ export function FilterEditor(props: Props) {
     <Panel>
       <View style={between}>
         <Hint text="记账日期" />
-        <Button small label={whole() ? "全部时间" : period(s.anchor()).label} press={() => { whole.set(!whole()); from.set(""); to.set(""); }} />
+        <Button small label={customDates() ? "自定义" : monthOnly() ? s.month().label : "全部时间"}
+          press={() => { monthOnly.set(!customDates() && !monthOnly()); from.set(""); to.set(""); }} />
       </View>
       <View style={row}>
         <View style={{ flex: 1 }}><CalendarField s={s} label="开始日期" value={from} fallback={s.anchor()} /></View>

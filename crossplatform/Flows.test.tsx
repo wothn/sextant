@@ -122,7 +122,7 @@ test("从分类选择返回保留输入，关闭新增面板直接丢弃，再�
   await app.press("返回");
   await app.waitUntil(() => !app.layout("entry-sheet"));
   expect(app.shows("放弃这笔记录？")).toBe(false);
-  await app.waitFor("这个月还没有记录");
+  await app.waitFor("还没有记录");
 });
 test("按备注筛选、清除和分析下钻", async () => {
   const app = await open(memory);

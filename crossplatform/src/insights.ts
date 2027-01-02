@@ -43,15 +43,23 @@ export function sum(rows: readonly Entry[], cat: Catalog) {
   }
   return { income, expense, net: income - expense };
 }
-export function groupDays(rows: readonly Entry[], cat: Catalog) {
+// Paged lists are in time order. Finish the last visible day for its totals, then stop.
+export function groupDays(rows: readonly Entry[], cat: Catalog, limit = rows.length) {
   const days = new Map<number, Entry[]>();
-  for (const row of rows) {
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
     const day = period(row.transactionDate).today;
     const group = days.get(day);
     if (group) group.push(row);
-    else days.set(day, [row]);
+    else if (i < limit) days.set(day, [row]);
+    else break;
   }
-  return Array.from(days, ([day, entries]) => ({ day, entries, ...sum(entries, cat) }));
+  let remaining = limit;
+  return Array.from(days, ([day, entries]) => {
+    const visible = entries.length > remaining ? entries.slice(0, remaining) : entries;
+    remaining -= visible.length;
+    return { day, entries: visible, ...sum(entries, cat) };
+  });
 }
 export function checkFilter(f: Filter): string {
   const from = parseTime(f.from), to = parseTime(f.to);
@@ -63,12 +71,12 @@ export function checkFilter(f: Filter): string {
   return "";
 }
 export function filtered(book: Book, cat: Catalog, f: Filter, anchor: number) {
-  const month = period(anchor), unrestricted = f.allTime || f.from || f.to;
-  const start = f.from ? parseTime(f.from)! : unrestricted ? -Infinity : month.start;
-  const end = f.to ? plusDays(parseTime(f.to)!, 1) : unrestricted ? Infinity : month.end;
+  const month = f.monthOnly && !f.from && !f.to ? period(anchor) : undefined;
+  const start = f.from ? parseTime(f.from)! : month?.start ?? -Infinity;
+  const end = f.to ? plusDays(parseTime(f.to)!, 1) : month?.end ?? Infinity;
   const min = parseCents(f.min) ?? 0, max = parseCents(f.max) ?? Infinity;
   const q = f.query.trim().toLowerCase();
-  return inRange(book.transactions, start, end).filter(e =>
+  return book.transactions.filter(e => e.transactionDate >= start && e.transactionDate < end &&
     (!f.type || e.type === f.type) && e.amountCents >= min && e.amountCents <= max &&
     (!f.categoryId || e.categoryId === f.categoryId || cat.root(e.categoryId)?.id === f.categoryId) &&
     (!f.paymentId || f.paymentId === e.paymentMethodId) &&

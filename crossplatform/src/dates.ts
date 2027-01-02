@@ -18,9 +18,9 @@ export function shortDate(time: number) {
 export function groupDate(time: number, now: number) {
   const d = new Date(time);
   const t = period(now).today;
-  const label = time === t ? "今天" : time === plusDays(t, -1) ? "昨天" : shortDate(time);
-  return (d.getFullYear() === new Date(now).getFullYear() ? "" : d.getFullYear() + "年") + label +
-    "  周" + weekdays[(d.getDay() + 6) % 7];
+  const year = d.getFullYear() === new Date(now).getFullYear() ? "" : d.getFullYear() + "年";
+  const label = time === t ? "今天" : time === plusDays(t, -1) ? "昨天" : year + shortDate(time);
+  return label + "  周" + weekdays[(d.getDay() + 6) % 7];
 }
 export function parseTime(day: string, clock = "00:00"): number | null {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !/^\d{2}:\d{2}$/.test(clock)) return null;

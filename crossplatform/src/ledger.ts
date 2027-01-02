@@ -55,7 +55,8 @@ export function createLedger(platform: Platform) {
   const planTab = signal<"budget" | "recurring">("budget");
   const cat = computed(() => catalog(book()));
   const month = computed(() => period(anchor()));
-  const rows = computed(() => filtered(book(), cat(), filter(), anchor()));
+  const filtering = computed(() => Object.values(filter()).some(Boolean));
+  const rows = computed(() => filtering() ? filtered(book(), cat(), filter(), anchor()) : book().transactions);
   const monthRows = computed(() => inRange(book().transactions, month().start, month().end));
   const summary = computed(() => sum(monthRows(), cat()));
   const plans = computed(() => budgets(book(), cat(), anchor()));
@@ -163,7 +164,7 @@ export function createLedger(platform: Platform) {
   function tick() {
     const t = Date.now();
     if (period(t).start !== period(now()).start && period(anchor()).start === period(now()).start &&
-        !filter().from && !filter().to && !filter().allTime) anchor.set(t);
+        !filter().from && !filter().to && !filter().monthOnly) anchor.set(t);
     if (period(t).today !== period(now()).today) {
       if (period(analysisDate()).today === period(now()).today) analysisDate.set(t);
       now.set(t);
@@ -261,7 +262,7 @@ export function createLedger(platform: Platform) {
     if (!busy()) void refresh();
   });
   return { platform, native, storage, nav, sheet, tab, now, anchor, analysisDate, mode, metric, theme, book, cat, setting,
-    rows, month, monthRows, summary, filter, plans, total, planTab, analysis, ready, busy, error, notice, undo, prompt,
+    rows, month, monthRows, summary, filter, filtering, plans, total, planTab, analysis, ready, busy, error, notice, undo, prompt,
     toast, confirm, cancelPrompt, acceptPrompt, run, refresh, write, undoLast, go, page, top, back,
     watchDraft, dirty, requestBack, selectMonth, detail };
 }
